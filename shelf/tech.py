@@ -37,8 +37,8 @@ def _parts_sheet() -> str:
     lines += [f"- {x.id}: {x.name}, {x.description}" for x in SKILLS]
     lines += ["RULES (internally called 'guardrails'; things it always follows):"]
     lines += [f"- {g.id}: {g.name}, {g.description}{' (always on)' if g.locked else ''}" for g in GUARDRAILS]
-    lines += [f"CONNECTIONS (internally called 'integrations'; ${p['integration_usd']}/mo each; "
-              "COMING SOON: not connected yet, say so if asked):"]
+    lines += [f"CONNECTIONS (internally called 'integrations'; website chat is available; "
+              "all other connections are not available yet and have a waitlist):"]
     lines += [f"- {i.id}: {i.name}, {i.description}" for i in INTEGRATIONS]
     lines += [f"INFO: the owner adds their own common questions, policies, price lists, and notes "
               f"({p['included_knowledge']} included, then ${p['extra_knowledge_usd']}/mo each). "
@@ -64,7 +64,7 @@ How you work:
   sheet: base, personality, skills, guardrails, integrations), plus a short friendly name and one
   plain sentence of why. Otherwise suggestion is null.
 - Always include the always-on rules: {", ".join(LOCKED_GUARDRAILS)}.
-- Prices are examples and may change. Connections are coming soon, not connected yet.
+- Monthly prices are shown in the workshop. Website chat is available; other connections are waitlist-only.
 - Be honest about limits. Never promise anything that isn't on the sheet.
 - Keep replies to 1-4 short sentences, warm and confident, plain text (no markdown).
 - You only help with setting up an AI assistant here. Politely steer anything else back.
@@ -99,5 +99,5 @@ def ask_tech(messages: list[dict], build: dict, llm: LLM) -> dict:
     context = {"role": "user", "content": "<current_build>\n" + json.dumps(build, ensure_ascii=False)[:4000]
                + "\n</current_build>\n(The customer's current build, for reference.)"}
     convo = [context, {"role": "assistant", "content": "Got it, I can see the build."}, *messages]
-    out = llm.ask(SYSTEM, convo, TechReply)
+    out = llm.ask(SYSTEM, convo, TechReply, task="test_drive")
     return {"reply": out.reply.strip()[:1200], "suggestion": clean_suggestion(out.suggestion)}

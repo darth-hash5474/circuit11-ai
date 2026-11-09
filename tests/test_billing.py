@@ -101,7 +101,7 @@ def test_go_live_sends_code_and_starts_monthly_checkout(billing_app):
     assert started.status_code == 200 and started.json()["checkout_url"] == "https://checkout.stripe.test/session"
     params = billing_app.checkout_calls[0]
     assert params["mode"] == "subscription"
-    assert params["line_items"][0]["price_data"]["unit_amount"] == 2300
+    assert params["line_items"][0]["price_data"]["unit_amount"] == 14900
     assert params["line_items"][0]["price_data"]["recurring"] == {"interval": "month"}
     assert params["metadata"] == params["subscription_data"]["metadata"]
     assert params["customer_email"] == "owner@example.com"
@@ -126,7 +126,7 @@ def test_stripe_webhooks_control_activation_and_billing_portal(billing_app):
     assert active.status_code == 200 and active.json() == {"received": True}
     item = c.get(f"/api/assistants/{aid}").json()
     assert item["active"] is True and item["billing_status"] == "active"
-    assert item["billing_amount_cents"] == 2300
+    assert item["billing_amount_cents"] == 14900
     assert c.delete(f"/api/assistants/{aid}", headers=H).status_code == 400
     assert c.get(f"/api/assistants/{aid}").status_code == 200
 
@@ -144,6 +144,61 @@ def test_stripe_webhooks_control_activation_and_billing_portal(billing_app):
     item = c.get(f"/api/assistants/{aid}").json()
     assert item["active"] is False and item["billing_status"] == "canceled"
     assert c.delete(f"/api/assistants/{aid}", headers=H).status_code == 200
+
+
+def test_preview_checkout_starts_dynamic_assistant_subscription(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    response = c.post("/api/checkout", json={"assistant_id": aid}, headers=H)
+    assert response.status_code == 200
+    assert response.json()["checkout_url"] == "https://checkout.stripe.test/session"
+    params = billing_app.checkout_calls[0]
+    assert params["line_items"][0]["price_data"]["unit_amount"] == 14900
+    assert params["metadata"] == {"assistant_id": aid, "user_id": "1"}
+    assert c.post("/api/checkout", json={"assistant_id": aid}, headers=H).json() == response.json()
+    assert len(billing_app.checkout_calls) == 1
+
+
+def test_preview_checkout_is_authenticated_and_owner_scoped(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    assert c.post("/api/checkout", json={"assistant_id": aid}, headers=H).status_code == 200
+    other = TestClient(c.app, base_url="https://testserver")
+    other.post("/api/auth/signup", json={"email": "other@example.com", "password": PW}, headers=H)
+    assert other.post("/api/checkout", json={"assistant_id": aid}, headers=H).status_code == 404
+
+
+def test_preview_checkout_rejects_an_incomplete_assistant(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    c.put(f"/api/assistants/{aid}", json={"build": {"base": "scheduler"}}, headers=H)
+    response = c.post("/api/checkout", json={"assistant_id": aid}, headers=H)
+    assert response.status_code == 400
+    assert "personality" in response.json()["detail"].lower()
+    assert billing_app.checkout_calls == []
+
+
+def test_existing_subscription_keeps_its_legacy_price_lock(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    with billing_app.store._conn() as conn:
+        conn.execute(
+            "INSERT INTO assistant_billing (assistant_id, user_id, amount_cents, status, updated_at) "
+            "VALUES (?, 1, 2300, 'active', ?)", (aid, time.time()))
+        conn.execute("UPDATE assistants SET active = 1 WHERE id = ?", (aid,))
+    unchanged = c.put(f"/api/assistants/{aid}", json={"build": BUILD}, headers=H)
+    assert unchanged.status_code == 200
+    repriced = c.put(f"/api/assistants/{aid}", json={"build": {**BUILD, "base": "sales"}}, headers=H)
+    assert repriced.status_code == 400
+
+
+def test_waitlist_records_public_email_requests_once_per_connection(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    payload = {"email": "Visitor@example.com", "integration_id": "calendar"}
+    assert c.post("/api/waitlist", json=payload, headers=H).status_code == 201
+    assert c.post("/api/waitlist", json=payload, headers=H).status_code == 201
+    with billing_app.store._conn() as conn:
+        rows = conn.execute(
+            "SELECT email, integration FROM waitlist_requests WHERE user_id IS NULL"
+        ).fetchall()
+    assert [(row["email"], row["integration"]) for row in rows] == [("visitor@example.com", "calendar")]
+    assert c.post("/api/waitlist", json={**payload, "integration_id": "website_chat"}, headers=H).status_code == 422
 
 
 def test_webhook_rejects_bad_signatures_and_does_not_need_custom_header(billing_app):

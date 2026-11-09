@@ -162,6 +162,12 @@ class Publisher:
     def _conn(self) -> sqlite3.Connection:
         return self.store._conn()
 
+    def _enc(self, text: str):
+        return self.store.cipher.encrypt(text)
+
+    def _dec(self, blob) -> str:
+        return self.store.cipher.decrypt(blob) or ""
+
     @staticmethod
     def _row(r) -> dict:
         return {
@@ -172,8 +178,9 @@ class Publisher:
 
     # ----------------------------------------------------------------- owner side
     def get(self, user_id: int, aid: str) -> dict | None:
+        """The publication for an assistant. Callers check workspace access first (user_id kept for audit)."""
         with self._conn() as c:
-            r = c.execute("SELECT * FROM publications WHERE assistant_id = ? AND user_id = ?", (aid, user_id)).fetchone()
+            r = c.execute("SELECT * FROM publications WHERE assistant_id = ?", (aid,)).fetchone()
         return self._row(r) if r else None
 
     def has_consent(self, user_id: int, aid: str, now: float | None = None) -> bool:
@@ -199,14 +206,20 @@ class Publisher:
         now, snapshot = time.time(), json.dumps(build)
         with self._conn() as c:
             if current is None:
+                # The publication belongs to the assistant's owner, even when an operator publishes it.
                 c.execute("INSERT INTO publications (assistant_id, user_id, site_key, snapshot_json, version, "
-                          "allowed_origins, status, published_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, 'live', ?, ?)",
-                          (aid, user_id, new_site_key(), snapshot, json.dumps(origins), now, now))
+                          "allowed_origins, status, published_at, updated_at) SELECT id, user_id, ?, ?, 1, ?, 'live', ?, ? "
+                          "FROM assistants WHERE id = ?",
+                          (new_site_key(), snapshot, json.dumps(origins), now, now, aid))
                 c.execute("DELETE FROM go_live_codes WHERE assistant_id = ? AND user_id = ?", (aid, user_id))  # used up
             else:
                 c.execute("UPDATE publications SET snapshot_json = ?, version = version + 1, allowed_origins = ?, "
-                          "updated_at = ? WHERE assistant_id = ? AND user_id = ?",
-                          (snapshot, json.dumps(origins), now, aid, user_id))
+                          "updated_at = ? WHERE assistant_id = ?",
+                          (snapshot, json.dumps(origins), now, aid))
+        workspace_id = self.store.workspace_id_for_assistant(user_id, aid)
+        if workspace_id is not None:
+            self.store.log_audit(user_id, workspace_id, "assistant.published", "assistant", aid,
+                                 {"version": current["version"] + 1 if current else 1})
         return self.get(user_id, aid)
 
     def update(self, user_id: int, aid: str, allowed_origins: list[str] | None = None, status: str | None = None) -> dict | None:
@@ -223,18 +236,29 @@ class Publisher:
             sets.append("status = ?")
             args.append(status)
         with self._conn() as c:
-            c.execute(f"UPDATE publications SET {', '.join(sets)} WHERE assistant_id = ? AND user_id = ?", (*args, aid, user_id))
+            c.execute(f"UPDATE publications SET {', '.join(sets)} WHERE assistant_id = ?", (*args, aid))
+        workspace_id = self.store.workspace_id_for_assistant(user_id, aid)
+        if workspace_id is not None:
+            self.store.log_audit(user_id, workspace_id, "publication.updated", "assistant", aid,
+                                 {"status": status} if status is not None else {})
         return self.get(user_id, aid)
 
     def rotate_key(self, user_id: int, aid: str) -> dict | None:
         with self._conn() as c:
-            cur = c.execute("UPDATE publications SET site_key = ?, updated_at = ? WHERE assistant_id = ? AND user_id = ?",
-                            (new_site_key(), time.time(), aid, user_id))
+            cur = c.execute("UPDATE publications SET site_key = ?, updated_at = ? WHERE assistant_id = ?",
+                            (new_site_key(), time.time(), aid))
+        workspace_id = self.store.workspace_id_for_assistant(user_id, aid) if cur.rowcount else None
+        if workspace_id is not None:
+            self.store.log_audit(user_id, workspace_id, "publication.key_rotated", "assistant", aid)
         return self.get(user_id, aid) if cur.rowcount else None
 
     def unpublish(self, user_id: int, aid: str) -> bool:
         with self._conn() as c:
-            return c.execute("DELETE FROM publications WHERE assistant_id = ? AND user_id = ?", (aid, user_id)).rowcount == 1
+            cur = c.execute("DELETE FROM publications WHERE assistant_id = ?", (aid,))
+        workspace_id = self.store.workspace_id_for_assistant(user_id, aid) if cur.rowcount else None
+        if workspace_id is not None:
+            self.store.log_audit(user_id, workspace_id, "assistant.unpublished", "assistant", aid)
+        return cur.rowcount == 1
 
     def monthly_limit(self, aid: str) -> int:
         with self._conn() as c:
@@ -251,7 +275,9 @@ class Publisher:
     def summary_for_user(self, user_id: int) -> dict:
         """{assistant_id: {"status", "version"}} for the shelf list."""
         with self._conn() as c:
-            rows = c.execute("SELECT assistant_id, status, version FROM publications WHERE user_id = ?", (user_id,)).fetchall()
+            rows = c.execute("SELECT p.assistant_id, p.status, p.version FROM publications p "
+                             "JOIN assistants a ON a.id = p.assistant_id WHERE EXISTS (SELECT 1 FROM memberships m "
+                             "WHERE m.workspace_id = a.workspace_id AND m.user_id = ?)", (user_id,)).fetchall()
         return {r["assistant_id"]: {"status": r["status"], "version": r["version"], "usage": self.usage(r["assistant_id"])}
                 for r in rows}
 
@@ -261,10 +287,15 @@ class Publisher:
         if not site_key or not site_key.startswith("pk_") or len(site_key) > 64:
             return None
         with self._conn() as c:
-            r = c.execute("SELECT * FROM publications WHERE site_key = ?", (site_key,)).fetchone()
+            r = c.execute(
+                "SELECT p.*, a.workspace_id FROM publications p "
+                "JOIN assistants a ON a.id = p.assistant_id WHERE p.site_key = ?",
+                (site_key,),
+            ).fetchone()
         if not r:
             return None
-        return {**self._row(r), "user_id": r["user_id"], "build": json.loads(r["snapshot_json"])}
+        return {**self._row(r), "user_id": r["user_id"], "workspace_id": r["workspace_id"],
+                "build": json.loads(r["snapshot_json"])}
 
     def take_message(self, aid: str, now: float | None = None) -> bool:
         """Atomically count one customer message against this month's allowance."""
@@ -286,7 +317,7 @@ class Publisher:
         with self._conn() as c:
             c.execute("DELETE FROM chat_questions WHERE asked_at < ?", (now - QUESTION_LOG_DAYS * 86400,))
             c.execute("INSERT INTO chat_questions (assistant_id, asked_at, question, reply, answered) VALUES (?, ?, ?, ?, ?)",
-                      (aid, now, question.strip()[:500], reply.strip()[:600], int(bool(answered))))
+                      (aid, now, self._enc(question.strip()[:500]), self._enc(reply.strip()[:600]), int(bool(answered))))
 
     def questions(self, aid: str, now: float | None = None) -> dict:
         since = (now or time.time()) - QUESTION_LOG_DAYS * 86400
@@ -297,7 +328,8 @@ class Publisher:
             total, missed = c.execute("SELECT COUNT(*), COALESCE(SUM(1 - answered), 0) FROM chat_questions "
                                       "WHERE assistant_id = ?", (aid,)).fetchone()
         return {"days": QUESTION_LOG_DAYS, "total": total, "unanswered": missed,
-                "items": [{**dict(r), "answered": bool(r["answered"])} for r in rows]}
+                "items": [{**dict(r), "question": self._dec(r["question"]), "reply": self._dec(r["reply"]),
+                           "answered": bool(r["answered"])} for r in rows]}
 
     # ----------------------------------------------------------------- messages customers leave
     def save_customer_message(self, aid: str, name: str, contact: str, message: str, emailed: bool,
@@ -306,7 +338,8 @@ class Publisher:
         with self._conn() as c:
             c.execute("DELETE FROM customer_messages WHERE created_at < ?", (now - QUESTION_LOG_DAYS * 86400,))
             c.execute("INSERT INTO customer_messages (assistant_id, created_at, name, contact, message, emailed) "
-                      "VALUES (?, ?, ?, ?, ?, ?)", (aid, now, name, contact, message, int(emailed)))
+                      "VALUES (?, ?, ?, ?, ?, ?)", (aid, now, self._enc(name), self._enc(contact), self._enc(message),
+                                                    int(emailed)))
 
     def customer_messages(self, aid: str, now: float | None = None) -> list[dict]:
         since = (now or time.time()) - QUESTION_LOG_DAYS * 86400
@@ -315,7 +348,8 @@ class Publisher:
             rows = c.execute("SELECT id, created_at, name, contact, message, emailed FROM customer_messages "
                              "WHERE assistant_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
                              (aid, QUESTION_LOG_SHOWN)).fetchall()
-        return [{**dict(r), "emailed": bool(r["emailed"])} for r in rows]
+        return [{**dict(r), "name": self._dec(r["name"]), "contact": self._dec(r["contact"]),
+                 "message": self._dec(r["message"]), "emailed": bool(r["emailed"])} for r in rows]
 
     def clear_customer_messages(self, aid: str) -> None:
         with self._conn() as c:

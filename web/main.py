@@ -8,6 +8,9 @@ daily spend cap. No key or no budget -> 503 with fallback=true; the page then us
 simulated replies.
 """
 import hashlib
+import json
+import logging
+import math
 import os
 import re
 import secrets
@@ -27,15 +30,34 @@ from shelf.accounts import AccountError, Store
 from shelf.catalog import Build, PRICING, catalog, quote, readiness, validate
 from shelf.demo import demo_reply
 from shelf.emailer import EmailDeliveryError, resend_configured, send_email, send_go_live_code
-from shelf.llm import LLM, BudgetExceeded, ClaudeLLM, LLMError, SpendLedger
-from shelf.publishing import PublishError, Publisher, launch_problems
+from shelf.execution import (
+    CreditsExhausted, DuplicateUsageRequest, ExecutionLimitReached, WorkspaceBudgetExceeded,
+    execute_logged,
+)
+from shelf.llm import (
+    LLM, BudgetExceeded, ClaudeLLM, LLMError, SpendLedger, model_for_task, request_reserve_usd,
+)
+from shelf.evals import Evals
+from shelf.handoff import looks_like_contact
+from shelf.hours import describe as describe_hours
+from shelf.inbox import Inbox, InboxError
+from shelf.notify import Maintenance, Notifier
+from shelf.plans import booking_url, managed_plan
+from shelf.publishing import FREE_MONTHLY_MESSAGES, PAID_MONTHLY_MESSAGES, PublishError, Publisher, launch_problems
+from shelf.runtime import ChatRuntime
 from shelf.scenarios import SCENARIOS, offline_reply, scenario_build, starter_from_scenario
 from shelf.tech import ask_tech
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-REQUEST_RESERVE_USD = 0.10   # headroom a single AI request needs before it starts
 SESSION_COOKIE = "shelf_session"
+access_log = logging.getLogger("cortexmods.access")
+if not access_log.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(message)s"))
+    access_log.addHandler(_handler)
+    access_log.setLevel(logging.INFO)
+    access_log.propagate = False
 ON_BREAK = "The setup helper isn't available right now. You can keep building, and the test drive will use practice replies."
 
 
@@ -83,6 +105,11 @@ class AuthIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class MembershipIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    role: Literal["operator", "client_owner", "client_reviewer"]
+
+
 class DeleteAccountIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
@@ -100,6 +127,15 @@ class GoLiveCodeIn(BaseModel):
     code: str = Field(min_length=1, max_length=100)
 
 
+class CheckoutIn(BaseModel):
+    assistant_id: str = Field(min_length=1, max_length=64)
+
+
+class WaitlistIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    integration_id: Literal["sms", "calendar", "payments", "other"]
+
+
 class AssistantIn(BaseModel):
     build: BuildIn | None = None
     active: bool | None = None
@@ -115,6 +151,7 @@ class AssistantIn(BaseModel):
 class ChatIn(BaseModel):
     build: BuildIn
     messages: list[Msg] = Field(min_length=1, max_length=16)
+    assistant_id: str | None = Field(default=None, max_length=64)
 
 
 class PublicChatIn(BaseModel):
@@ -144,11 +181,26 @@ class CustomerMessageIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     contact: str = Field(min_length=3, max_length=120)
     message: str = Field(min_length=1, max_length=1000)
+    conversation_id: str | None = Field(default=None, max_length=64)
+    visitor_token: str | None = Field(default=None, max_length=128)
 
 
 class LiveChatIn(BaseModel):
     key: str = Field(min_length=3, max_length=64)
     messages: list[Msg] = Field(min_length=1, max_length=16)
+    conversation_id: str | None = Field(default=None, max_length=64)
+    visitor_token: str | None = Field(default=None, max_length=128)
+
+
+class VisitorIn(BaseModel):
+    key: str = Field(min_length=3, max_length=64)
+    conversation_id: str | None = Field(default=None, max_length=64)
+    visitor_token: str | None = Field(default=None, max_length=128)
+
+
+class VisitorContactIn(VisitorIn):
+    contact: str = Field(default="", max_length=120)
+    consent: bool = False
 
 
 # --------------------------------------------------------------------------- per-visitor limits
@@ -180,16 +232,16 @@ class RateLimiter:
             self._hits[key] = hits
             return True
 
-
 def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger | None = None,
                limiter: RateLimiter | None = None, store: Store | None = None,
                email_sender: Callable[[str, str, str], None] | None = None,
                mailer: Callable[[str, str, str], None] | None = None,
                alert_background: bool = True,
-               stripe_client_factory: Callable[[str], object] | None = None) -> FastAPI:
+               stripe_client_factory: Callable[[str], object] | None = None,
+               background_jobs: bool | None = None) -> FastAPI:
     load_dotenv()
     ledger = budget or SpendLedger.from_env()
-    limits = limiter or RateLimiter()
+    limits = limiter or RateLimiter(per_day=250)
     db = store or Store.from_env()
     if store is None and (os.environ.get("FLY_APP_NAME") or os.environ.get("CORTEXMODS_BACKUPS") == "1"):
         from shelf.backup import start_daily_backups
@@ -198,6 +250,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     login_limits = RateLimiter(per_window=10, window_s=900, per_day=100)   # failed logins per IP
     signup_limits = RateLimiter(per_window=5, window_s=3600, per_day=20)   # signups per IP
     go_live_limits = RateLimiter(per_window=3, window_s=600, per_day=8)
+    checkout_limits = RateLimiter(per_window=5, window_s=600, per_day=20)
+    waitlist_limits = RateLimiter(per_window=5, window_s=3600, per_day=15)
     go_live_verify_limits = RateLimiter(per_window=10, window_s=600, per_day=30)
     demo_site_limits = RateLimiter(per_window=12, window_s=600, per_day=60)
     live_chat_limits = RateLimiter(per_window=15, window_s=600, per_day=60)   # per visitor, per site key
@@ -214,11 +268,17 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 
-    def ai_available() -> bool:
+    def ai_available(task: str = "test_drive") -> bool:
         if llm_factory is None and not os.environ.get("ANTHROPIC_API_KEY"):
             return False
+        if llm_factory is None:
+            if not model_for_task(task):
+                env_name = "CORTEXMODS_MODEL_LIVE" if task == "live_chat" else "CORTEXMODS_MODEL_TEST"
+                alerts.notify(f"AI model configuration:{env_name}", "An AI model isn't configured",
+                              f"Set {env_name} or the legacy CORTEXMODS_MODEL.")
+                return False
         try:
-            ledger.check(REQUEST_RESERVE_USD)
+            ledger.check(request_reserve_usd())
         except BudgetExceeded:
             alerts.notify(f"budget:{ledger.today()}", "Today's AI budget is used up",
                           f"The whole service has spent its daily AI budget (${ledger.limit:.2f}, "
@@ -226,14 +286,26 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                           "live assistants ask customers to contact the business directly.\n\nIf this is normal "
                           "growth, raise the budget with: fly secrets set CORTEXMODS_DAILY_BUDGET_USD=<amount>")
             return False
+        except LLMError as exc:
+            alerts.notify("AI budget configuration", "AI request budgeting is misconfigured", str(exc))
+            return False
         return True
+
+    def user_daily_budget_usd() -> float:
+        try:
+            limit = float(os.environ.get("CORTEXMODS_USER_DAILY_BUDGET_USD") or 3.0)
+        except ValueError:
+            raise LLMError("the account AI budget isn't configured correctly") from None
+        if not math.isfinite(limit) or limit < 0:
+            raise LLMError("the account AI budget must be a non-negative amount")
+        return limit
 
     def make_llm() -> LLM:
         if llm_factory:
             return llm_factory()
         if "client" not in shared:
             import anthropic
-            shared["client"] = anthropic.Anthropic(timeout=60.0, max_retries=2)
+            shared["client"] = anthropic.Anthropic(timeout=60.0, max_retries=0)
         return ClaudeLLM(budget=ledger, client=shared["client"])
 
     def public_url() -> str | None:
@@ -312,14 +384,27 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                         max_age=30 * 24 * 3600, path="/")
         return resp
 
-    def guard_ai(request: Request) -> JSONResponse | None:
+    def guard_ai(request: Request, task: str = "test_drive") -> JSONResponse | None:
         who = f"user:{require_user(request)['id']}"
         if not limits.allow(who):
             return JSONResponse({"error": "You're going fast! Give it a few minutes and try again.", "fallback": True},
                                 status_code=429)
-        if not ai_available():
+        if not ai_available(task):
             return JSONResponse({"error": ON_BREAK, "fallback": True}, status_code=503)
         return None
+
+    def ai_request_id(request: Request, endpoint: str, user_id: int | None = None) -> str:
+        supplied = request.headers.get("x-request-id")
+        if supplied is not None:
+            if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", supplied):
+                raise HTTPException(400, "The request ID must be 1-128 safe characters.")
+            return f"{endpoint}:{user_id or 'anonymous'}:{supplied}"
+        return f"{endpoint}:{user_id or 'anonymous'}:{secrets.token_urlsafe(24)}"
+
+    def ai_workspace_id(user_id: int, assistant_id: str | None) -> int | None:
+        if assistant_id:
+            return db.workspace_id_for_assistant(user_id, assistant_id)
+        return db.workspace_id_for_user(user_id)
 
     def checked_build(body: ChatIn) -> dict:
         build = body.build.to_build()
@@ -330,10 +415,147 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         data["knowledge"] = [k.model_dump() for k in body.build.knowledge]
         return data
 
+    def checked_assistant_id(body: ChatIn, user_id: int) -> str | None:
+        if body.assistant_id and not db.get_assistant(user_id, body.assistant_id):
+            raise HTTPException(404, "That assistant isn't on your shelf.")
+        return body.assistant_id
+
     def messages_of(body: ChatIn) -> list[dict]:
         if body.messages[-1].role != "user":
             raise HTTPException(422, "the last message must be from the user")
         return [m.model_dump() for m in body.messages]
+
+    # ------------------------------------------------------------- managed service: inbox, evals, runtime
+    inbox = Inbox(db, db.cipher)
+    evals = Evals(inbox)
+    notifier = Notifier(inbox, send_mail if (mailer is not None or resend_configured()) else None,
+                        lambda: public_url() or "", immediate=not alert_background)
+    eval_limits = RateLimiter(per_window=4, window_s=900, per_day=30)
+    app.state.inbox, app.state.evals, app.state.notifier = inbox, evals, notifier
+
+    def run_customer(pub: dict, kind: str, operation):
+        """A customer-facing AI reply: reserves a workspace credit, applies limits and spend ceilings."""
+        return execute_logged(
+            db, pub["user_id"], pub["assistant_id"],
+            f"{kind}:{pub['assistant_id']}:{secrets.token_urlsafe(18)}", kind, user_daily_budget_usd(), make_llm,
+            operation, request_reserve_usd(), on_usage=lambda cost: pubs.add_spend(pub["assistant_id"], cost),
+            workspace_id=pub["workspace_id"],
+        )
+
+    def run_internal(wid: int, user_id: int, aid: str | None, kind: str, operation, on_cost=None):
+        """Staff-side AI work (summaries, corrections, evals): spend ceilings apply, no customer credit."""
+        return execute_logged(
+            db, user_id, aid, f"{kind}:{wid}:{secrets.token_urlsafe(18)}", kind, user_daily_budget_usd(), make_llm,
+            operation, request_reserve_usd(), on_usage=on_cost, workspace_id=wid, meter_credits=False,
+        )
+
+    def business_name(pub: dict) -> str:
+        return (inbox.settings(pub["workspace_id"]) or {}).get("name") or public_profile(pub)["name"]
+
+    runtime = ChatRuntime(inbox, pubs, notifier, run_customer, run_internal, ai_available, business_name)
+
+    def start_evals(actor: int, wid: int, aid: str, triggered_by: str) -> int:
+        def ai_call(kind, operation, on_cost):
+            return run_internal(wid, actor, aid, kind, operation, on_cost)
+        return evals.start_run(actor, wid, aid, ai_call, triggered_by, background=alert_background)
+
+    def rerun_stale_evals() -> None:
+        if not ai_available("live_chat"):
+            return
+        for wid, aid in evals.stale_agents():
+            owners = db.owner_ids(wid) or {None}
+            actor = next(iter(owners))
+            if actor is None:
+                continue
+            try:
+                start_evals(actor, wid, aid, "auto")
+            except InboxError:
+                pass
+
+    def held_reminders() -> None:
+        for item in inbox.overdue_held():
+            notifier.held_reminder(item["workspace_id"], item["id"], item["name"])
+            inbox.mark_sla_notified(item["id"])
+
+    def billing_grace() -> None:
+        for wid in inbox.downgrade_after_grace():
+            notifier.owner_notice(wid, "Your managed plan was downgraded",
+                                  "We couldn't collect payment and the grace period has ended, so your assistant's "
+                                  "managed plan was downgraded and it has no message credits. Update your payment "
+                                  "method from the billing page to restore it.", f"downgraded:{wid}")
+
+    maintenance = Maintenance(notifier, {
+        "retention": (3600, inbox.purge_expired),
+        "held_reminders": (300, held_reminders),
+        "billing_grace": (3600, billing_grace),
+        "eval_reruns": (300, rerun_stale_evals),
+    })
+    app.state.maintenance = maintenance
+    if background_jobs if background_jobs is not None else store is None:
+        maintenance.start()
+
+    def send_invite(email: str, workspace_name: str, request: Request) -> bool:
+        if not mail_ready():
+            return False
+        found_reset = db.create_password_reset(email)
+        if not found_reset:
+            return False
+        _, token = found_reset
+        try:
+            send_mail(email, f"You're invited to manage {workspace_name} on Cortex Mods",
+                      f"Your AI assistant for {workspace_name} is being set up by the Cortex Mods team.\n\n"
+                      f"Choose a password to sign in (this link works for 30 minutes, once; you can request a new "
+                      f"one from the login page):\n{site_base(request)}/app#/reset/{token}\n\n"
+                      "Once you're in, open the Team console to review conversations and approve go-live.")
+            return True
+        except EmailDeliveryError:
+            return False
+
+    def managed_checkout(user: dict, wid: int) -> dict:
+        plan = managed_plan()
+        if not stripe_configured():
+            raise HTTPException(503, "Checkout isn't configured yet.")
+        if not plan["available"]:
+            raise HTTPException(400, "The managed plan price isn't set yet. Please book a setup call.")
+        settings = inbox.settings(wid)
+        if settings["billing_status"] in ("active", "past_due"):
+            raise HTTPException(409, "This workspace already has a plan. Use Manage billing to change it.")
+        if not checkout_limits.allow(f"user:{user['id']}"):
+            raise HTTPException(429, "Too many checkout attempts. Please wait a few minutes.")
+        metadata = {"kind": "managed", "workspace_id": str(wid)}
+        items = [{"quantity": 1, "price_data": {
+            "currency": PRICING["currency"].lower(), "unit_amount": int(round(plan["monthly_usd"] * 100)),
+            "recurring": {"interval": "month"},
+            "product_data": {"name": "Cortex Mods managed assistant plan",
+                             "description": f"Set up, tested and maintained. Includes {plan['monthly_credits']} "
+                                            "customer messages a month."}}}]
+        if plan["setup_fee_usd"] >= 0.5:
+            items.append({"quantity": 1, "price_data": {
+                "currency": PRICING["currency"].lower(), "unit_amount": int(round(plan["setup_fee_usd"] * 100)),
+                "product_data": {"name": "Cortex Mods one-time setup"}}})
+        import stripe
+        try:
+            session = make_stripe_client().v1.checkout.sessions.create({
+                "mode": "subscription", "customer_email": user["email"], "client_reference_id": f"workspace-{wid}",
+                "line_items": items, "metadata": metadata, "subscription_data": {"metadata": metadata},
+                "success_url": f"{public_url()}/console#/w/{wid}/billing?checkout=success",
+                "cancel_url": f"{public_url()}/console#/w/{wid}/billing?checkout=cancelled",
+            })
+        except stripe.StripeError:
+            raise HTTPException(502, "Stripe couldn't start checkout. Please try again later.") from None
+        if not getattr(session, "url", None):
+            raise HTTPException(502, "Stripe returned an incomplete checkout session.")
+        db.log_audit(user["id"], wid, "billing.managed_checkout_started", "workspace", str(wid))
+        return {"checkout_url": session.url}
+
+    from types import SimpleNamespace
+    from web import console as console_routes
+    console_routes.register(app, SimpleNamespace(
+        db=db, inbox=inbox, evals=evals, notifier=notifier, pubs=pubs, require_user=require_user,
+        ai_available=ai_available, run_internal=run_internal, start_evals=start_evals, eval_limits=eval_limits,
+        mail_ready=mail_ready, stripe_configured=stripe_configured, make_stripe_client=make_stripe_client,
+        public_url=public_url, managed_checkout=managed_checkout, send_invite=send_invite,
+    ))
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -342,7 +564,14 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                 and not request.url.path.startswith("/api/public/")
                 and request.headers.get("x-cortexmods") != "1"):
             return JSONResponse({"error": "missing x-cortexmods header"}, status_code=403)
+        started = time.monotonic()
         resp = await call_next(request)
+        # Structured access log: no query strings (they can carry tokens), no bodies, no message content.
+        access_log.info(json.dumps({"method": request.method, "path": request.url.path, "status": resp.status_code,
+                                    "ms": int((time.monotonic() - started) * 1000)}))
+        if secure_cookie:
+            resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["Referrer-Policy"] = "same-origin"
@@ -352,9 +581,44 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         )
         return resp
 
+    def home_context() -> dict:
+        prices = sorted(b["price_usd"] for b in catalog()["bases"])
+        return {"site": public_url() or "", "contact": contact_email(), "from_price": prices[0],
+                "to_price": prices[-1], "free_messages": FREE_MONTHLY_MESSAGES, "paid_messages": PAID_MONTHLY_MESSAGES,
+                "bases": catalog()["bases"], "scenarios": [{"id": k, **v} for k, v in SCENARIOS.items()],
+                "booking": booking_url(contact_email()) if os.environ.get("CORTEXMODS_BOOKING_URL") else None,
+                "pricing": PRICING}
+
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
+        """Signed-in people get the app; everyone else (and search engines) get the public homepage."""
+        if current_user(request):
+            return templates.TemplateResponse(request, "index.html", {})
+        return templates.TemplateResponse(request, "home.html", home_context())
+
+    @app.get("/app", response_class=HTMLResponse)
+    def app_page(request: Request):
         return templates.TemplateResponse(request, "index.html", {})
+
+    @app.get("/console", response_class=HTMLResponse)
+    def console_page(request: Request):
+        return templates.TemplateResponse(request, "console.html", {})
+
+    @app.get("/robots.txt")
+    def robots(request: Request):
+        base = site_base(request)
+        return Response("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /app\nDisallow: /console\n"
+                        "Disallow: /chat/\nDisallow: /waitlist/\n"
+                        f"Sitemap: {base}/sitemap.xml\n", media_type="text/plain")
+
+    @app.get("/sitemap.xml")
+    def sitemap(request: Request):
+        base = site_base(request)
+        paths = ["/", "/demos", *[f"/demos/{k}" for k in SCENARIOS], "/privacy", "/terms"]
+        urls = "".join(f"<url><loc>{base}{p}</loc></url>" for p in paths)
+        return Response('<?xml version="1.0" encoding="UTF-8"?>'
+                        f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>',
+                        media_type="application/xml")
 
     def contact_email() -> str:
         """Where people can reach us: CORTEXMODS_CONTACT_EMAIL, else the address we send email from."""
@@ -367,6 +631,13 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     @app.get("/privacy", response_class=HTMLResponse)
     def privacy(request: Request):
         return templates.TemplateResponse(request, "privacy.html", {"contact": contact_email()})
+
+    @app.get("/waitlist/unsubscribe", response_class=HTMLResponse)
+    def unsubscribe_waitlist(token: str = ""):
+        if db.unsubscribe_waitlist(token):
+            return HTMLResponse("<main><h1>You're unsubscribed</h1><p>You won't receive a waitlist launch notice for this connection.</p></main>")
+        return HTMLResponse("<main><h1>Link not valid</h1><p>This unsubscribe link is no longer valid.</p></main>",
+                            status_code=400)
 
     @app.get("/terms", response_class=HTMLResponse)
     def terms(request: Request):
@@ -388,6 +659,11 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
 
     @app.get("/health")
     def health():
+        try:
+            with db._conn() as c:
+                c.execute("SELECT 1").fetchone()
+        except Exception:
+            return JSONResponse({"ok": False}, status_code=503)
         return {"ok": True}
 
     @app.get("/api/catalog")
@@ -432,7 +708,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         found_reset = db.create_password_reset(body.email)
         if found_reset:
             email, token = found_reset
-            link = f"{site_base(request)}/#/reset/{token}"
+            link = f"{site_base(request)}/app#/reset/{token}"
             try:
                 send_mail(email, "Reset your Cortex Mods password",
                           f"Someone (hopefully you) asked to reset the password for {email}.\n\n"
@@ -497,11 +773,49 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     def me(request: Request):
         return {"user": require_user(request)}
 
+    @app.get("/api/workspaces")
+    def list_workspaces(request: Request):
+        return {"workspaces": db.list_workspaces(require_user(request)["id"])}
+
+    @app.get("/api/workspaces/{workspace_id}/members")
+    def list_workspace_members(request: Request, workspace_id: int):
+        members = db.list_members(require_user(request)["id"], workspace_id)
+        if members is None:
+            raise HTTPException(404, "That workspace isn't available.")
+        return {"members": members}
+
+    @app.post("/api/workspaces/{workspace_id}/members", status_code=201)
+    def add_workspace_member(request: Request, workspace_id: int, body: MembershipIn):
+        try:
+            added = db.add_member(require_user(request)["id"], workspace_id, body.email, body.role)
+        except AccountError as exc:
+            raise HTTPException(400, str(exc)) from None
+        if not added:
+            raise HTTPException(404, "That workspace isn't available.")
+        return {"added": True}
+
     # ------------------------------------------------------------- the shelf
     def found(item: dict | None) -> dict:
         if item is None:
             raise HTTPException(404, "That assistant isn't on your shelf.")
         return item
+
+    def managed_item(user: dict, aid: str) -> dict:
+        """Owner/operator only: reviewers can read an assistant but can't publish, bill, or unpublish it."""
+        item = found(db.get_assistant(user["id"], aid))
+        if not db.can_manage_assistant(user["id"], aid):
+            raise HTTPException(403, "Only the workspace owner can do that.")
+        return item
+
+    def go_live_gate(item: dict) -> None:
+        """Managed workspaces go live only after the onboarding checklist, including the client owner's OK."""
+        wid = item.get("workspace_id")
+        settings = inbox.settings(wid) if wid else None
+        if settings and settings["managed_by_operator"]:
+            checklist = evals.checklist(wid, item["id"], db.owner_ids(wid))
+            if checklist and not checklist["ready"]:
+                missing = [i["label"] for i in checklist["items"] if not i["done"]]
+                raise HTTPException(400, "Finish the go-live checklist in the Team console first: " + "; ".join(missing))
 
     @app.get("/api/assistants")
     def list_assistants(request: Request):
@@ -561,6 +875,84 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             raise HTTPException(404, "That assistant isn't on your shelf.")
         return {"ok": True}
 
+    @app.post("/api/checkout")
+    def create_checkout(request: Request, body: CheckoutIn):
+        """Create a subscription checkout for the signed-in user's saved assistant."""
+        user = require_user(request)
+        if not checkout_limits.allow(f"user:{user['id']}"):
+            raise HTTPException(429, "Too many checkout attempts. Please wait a few minutes.")
+        if not stripe_configured():
+            raise HTTPException(503, "Checkout isn't configured yet.")
+        assistant = found(db.get_assistant(user["id"], body.assistant_id))
+        if not db.owns_assistant(user["id"], body.assistant_id):
+            raise HTTPException(404, "That assistant isn't on your shelf.")
+        if assistant["active"]:
+            raise HTTPException(409, "This assistant already has an active subscription.")
+        billing = db.billing_for(user["id"], body.assistant_id)
+        if billing and billing["status"] == "checkout_pending" and billing["checkout_url"] \
+                and billing["checkout_expires_at"] and billing["checkout_expires_at"] > time.time():
+            return {"checkout_url": billing["checkout_url"]}
+
+        build = Build(**assistant["build"])
+        problems = launch_problems(assistant["build"])
+        if problems:
+            raise HTTPException(400, "Finish setting up this assistant before checkout: " + " ".join(problems))
+        amount_cents = int(quote(build)["total_usd"] * 100)
+        if amount_cents < 50:
+            raise HTTPException(400, "Choose a paid assistant setup before starting checkout.")
+        public = public_url()
+        if not public:
+            raise HTTPException(503, "The site owner needs to configure the public website URL.")
+        name = build.name.strip() or "AI assistant"
+        base = next((item for item in catalog()["bases"] if item["id"] == build.base), None)
+        metadata = {"assistant_id": body.assistant_id, "user_id": str(user["id"])}
+        import stripe
+        try:
+            session = make_stripe_client().v1.checkout.sessions.create({
+                "mode": "subscription",
+                "customer_email": user["email"],
+                "client_reference_id": body.assistant_id,
+                "line_items": [{
+                    "quantity": 1,
+                    "price_data": {
+                        "currency": PRICING["currency"].lower(),
+                        "unit_amount": amount_cents,
+                        "recurring": {"interval": "month"},
+                        "product_data": {
+                            "name": f"Cortex Mods: {name}",
+                            "description": base["tagline"] if base else "Custom AI assistant",
+                        },
+                    },
+                }],
+                "metadata": metadata,
+                "subscription_data": {"metadata": metadata},
+                "success_url": f"{public}/app#/shelf?checkout=success",
+                "cancel_url": f"{public}/app#/shelf?checkout=cancelled",
+            })
+        except stripe.StripeError:
+            raise HTTPException(502, "Stripe couldn't start checkout. Please try again later.") from None
+        session_id = getattr(session, "id", None)
+        checkout_url = getattr(session, "url", None)
+        expires_at = getattr(session, "expires_at", None) or (time.time() + 3600)
+        if not session_id or not checkout_url:
+            raise HTTPException(502, "Stripe returned an incomplete checkout session.")
+        db.save_checkout(user["id"], body.assistant_id, session_id, checkout_url, float(expires_at), amount_cents)
+        return {"checkout_url": checkout_url}
+
+    @app.post("/api/waitlist", status_code=201)
+    def join_waitlist(request: Request, body: WaitlistIn):
+        if not waitlist_limits.allow(client_ip(request)):
+            raise HTTPException(429, "Too many waitlist requests. Please try again later.")
+        user = current_user(request)
+        linked_user_id = (
+            user["id"] if user and body.email.strip().lower() == user["email"].lower() else None
+        )
+        try:
+            db.request_waitlist(body.email, linked_user_id, body.integration_id)
+        except AccountError as exc:
+            raise HTTPException(400, str(exc)) from None
+        return {"requested": True}
+
     @app.post("/api/assistants/{aid}/go-live")
     def begin_go_live(request: Request, aid: str):
         user = require_user(request)
@@ -568,7 +960,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             raise HTTPException(503, "Go-live isn't configured yet. Ask the site owner to finish Stripe and email setup.")
         if not go_live_limits.allow(f"user:{user['id']}"):
             raise HTTPException(429, "Too many go-live requests. Please wait a few minutes.")
-        assistant = found(db.get_assistant(user["id"], aid))
+        assistant = managed_item(user, aid)
         if assistant["active"]:
             raise HTTPException(409, "This assistant is already live.")
         build = Build(**assistant["build"])
@@ -591,7 +983,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             raise HTTPException(503, "Go-live isn't configured yet. Ask the site owner to finish Stripe and email setup.")
         if not go_live_verify_limits.allow(f"user:{user['id']}"):
             raise HTTPException(429, "Too many code attempts. Please wait a few minutes.")
-        assistant = found(db.get_assistant(user["id"], aid))
+        assistant = managed_item(user, aid)
         if assistant["active"]:
             raise HTTPException(409, "This assistant is already live.")
         if not db.verify_go_live_code(user["id"], aid, body.code.strip()):
@@ -635,8 +1027,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                 }],
                 "metadata": metadata,
                 "subscription_data": {"metadata": metadata},
-                "success_url": f"{public}/#/shelf?checkout=success",
-                "cancel_url": f"{public}/#/shelf?checkout=cancelled",
+                "success_url": f"{public}/app#/shelf?checkout=success",
+                "cancel_url": f"{public}/app#/shelf?checkout=cancelled",
             }, {"idempotency_key": idempotency_key})
         except stripe.StripeError:
             raise HTTPException(502, "Stripe couldn't start checkout. Please try again later.") from None
@@ -653,7 +1045,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         user = require_user(request)
         if not stripe_configured():
             raise HTTPException(503, "Stripe billing isn't configured yet.")
-        found(db.get_assistant(user["id"], aid))
+        managed_item(user, aid)
         billing = db.billing_for(user["id"], aid)
         if not billing or not billing["stripe_customer_id"]:
             raise HTTPException(400, "There isn't a Stripe subscription to manage yet.")
@@ -669,6 +1061,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
 
     @app.post("/api/stripe/webhook")
     async def stripe_webhook(request: Request):
+        """Stripe is the source of truth for access. Signature verified; each event id processed once."""
         secret = os.environ.get("STRIPE_WEBHOOK_SECRET")
         if not secret:
             raise HTTPException(503, "Stripe webhook isn't configured.")
@@ -680,54 +1073,114 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             raise HTTPException(400, "Invalid Stripe webhook signature.") from None
 
         def field(value, key, default=None):
+            if value is None:
+                return default
             return value.get(key, default) if isinstance(value, dict) else getattr(value, key, default)
 
         def object_id(value):
             return value if isinstance(value, str) else field(value, "id")
 
+        event_id = field(event, "id")
         event_type = field(event, "type", "")
+        if event_id and inbox.stripe_event_seen(event_id):
+            return {"received": True, "duplicate": True}
         event_created = int(field(event, "created", 0) or 0)
         data = field(field(event, "data", {}), "object", {})
+        plan = managed_plan()
+
+        def managed_workspace(metadata) -> int | None:
+            if field(metadata, "kind") != "managed":
+                return None
+            try:
+                wid = int(field(metadata, "workspace_id"))
+            except (TypeError, ValueError):
+                return None
+            return wid if inbox.settings(wid) else None
+
+        def invoice_subscription(invoice):
+            """Older API versions put the subscription on the invoice; newer ones under parent."""
+            details = field(field(invoice, "parent"), "subscription_details") or field(invoice, "subscription_details")
+            sub = object_id(field(invoice, "subscription")) or object_id(field(details, "subscription"))
+            return sub, (field(details, "metadata") or {})
+
         if event_type in ("checkout.session.completed", "checkout.session.async_payment_succeeded",
                           "checkout.session.async_payment_failed"):
             if field(data, "mode") != "subscription":
+                inbox.record_stripe_event(event_id, event_type)
                 return {"received": True}
             metadata = field(data, "metadata", {}) or {}
-            aid, uid = field(metadata, "assistant_id"), field(metadata, "user_id")
             subscription_id = object_id(field(data, "subscription"))
-            if not aid or not uid or not subscription_id:
-                return {"received": True}
-            try:
-                user_id = int(uid)
-            except (TypeError, ValueError):
-                return {"received": True}
             if event_type == "checkout.session.async_payment_succeeded" or field(data, "payment_status") == "paid":
                 status = "active"
             elif event_type == "checkout.session.async_payment_failed":
                 status = "unpaid"
             else:
                 status = "incomplete"
-            db.apply_subscription_event(aid, user_id, object_id(field(data, "customer")),
-                                        subscription_id, status, event_created)
+            wid = managed_workspace(metadata)
+            if wid is not None:
+                inbox.apply_workspace_subscription(wid, object_id(field(data, "customer")), subscription_id,
+                                                   status, event_created)
+            else:
+                aid, uid = field(metadata, "assistant_id"), field(metadata, "user_id")
+                try:
+                    user_id = int(uid)
+                except (TypeError, ValueError):
+                    user_id = None
+                if aid and user_id and subscription_id:
+                    db.apply_subscription_event(aid, user_id, object_id(field(data, "customer")),
+                                                subscription_id, status, event_created)
         elif event_type in ("customer.subscription.created", "customer.subscription.updated",
                             "customer.subscription.deleted"):
             metadata = field(data, "metadata", {}) or {}
-            aid, uid = field(metadata, "assistant_id"), field(metadata, "user_id")
             subscription_id = object_id(field(data, "id"))
-            if not aid or not uid or not subscription_id:
-                return {"received": True}
-            try:
-                user_id = int(uid)
-            except (TypeError, ValueError):
-                return {"received": True}
             status = "canceled" if event_type.endswith(".deleted") else field(data, "status", "inactive")
-            db.apply_subscription_event(aid, user_id, object_id(field(data, "customer")),
-                                        subscription_id, status, event_created)
+            wid = managed_workspace(metadata) or (inbox.workspace_by_subscription(subscription_id)
+                                                  if subscription_id else None)
+            if wid is not None:
+                inbox.apply_workspace_subscription(wid, object_id(field(data, "customer")), subscription_id,
+                                                   status, event_created)
+            else:
+                aid, uid = field(metadata, "assistant_id"), field(metadata, "user_id")
+                try:
+                    user_id = int(uid)
+                except (TypeError, ValueError):
+                    user_id = None
+                if aid and user_id and subscription_id:
+                    db.apply_subscription_event(aid, user_id, object_id(field(data, "customer")),
+                                                subscription_id, status, event_created)
         elif event_type in ("invoice.paid", "invoice.payment_failed"):
-            subscription_id = object_id(field(data, "subscription"))
-            if subscription_id:
+            subscription_id, metadata = invoice_subscription(data)
+            wid = managed_workspace(metadata) or (inbox.workspace_by_subscription(subscription_id)
+                                                  if subscription_id else None)
+            if wid is not None:
+                if event_type == "invoice.paid":
+                    inbox.apply_workspace_subscription(wid, object_id(field(data, "customer")), subscription_id,
+                                                       "active", event_created)
+                    inbox.top_up_credits(wid, plan["monthly_credits"], f"invoice:{object_id(data)}")
+                else:
+                    grace = inbox.payment_failed(wid, plan["grace_days"], event_created)
+                    if grace:
+                        when = time.strftime("%B %d", time.gmtime(grace))
+                        notifier.owner_notice(
+                            wid, "Payment failed for your Cortex Mods plan",
+                            f"We couldn't collect your latest payment. Your assistant keeps working until {when}. "
+                            f"Please update your payment method:\n{public_url() or ''}/console#/w/{wid}/billing\n\n"
+                            "If it isn't updated by then, the plan is downgraded and the assistant stops answering.",
+                            f"payment-failed:{object_id(data)}")
+            elif subscription_id:
                 status = "active" if event_type == "invoice.paid" else "past_due"
                 db.update_subscription_status(subscription_id, status, event_created)
+        elif event_type == "charge.refunded":
+            customer = object_id(field(data, "customer"))
+            amount, refunded = int(field(data, "amount", 0) or 0), int(field(data, "amount_refunded", 0) or 0)
+            wid = inbox.workspace_by_customer(customer) if customer else None
+            if wid is not None:
+                inbox.refunded(wid, refunded >= amount > 0, object_id(data) or "")
+            alerts.notify(f"refund:{object_id(data)}", "A Stripe charge was refunded",
+                          f"Charge {object_id(data)} was refunded ({refunded} of {amount} cents). "
+                          + ("A full refund ended the workspace's plan credits." if wid and refunded >= amount
+                             else "Check whether any access should change."))
+        inbox.record_stripe_event(event_id, event_type)
         return {"received": True}
 
     @app.post("/api/quote")
@@ -738,29 +1191,85 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
 
     @app.post("/api/tech")
     def tech(request: Request, body: ChatIn):
-        require_user(request)
+        user = require_user(request)
         build, msgs = checked_build(body), messages_of(body)
-        blocked = guard_ai(request)
+        assistant_id = checked_assistant_id(body, user["id"])
+        blocked = guard_ai(request, "setup_helper")
         if blocked:
             return blocked
         try:
-            return ask_tech(msgs, build, make_llm())
+            return execute_logged(
+                db, user["id"], assistant_id, ai_request_id(request, "tech", user["id"]),
+                "setup_helper", user_daily_budget_usd(), make_llm,
+                lambda llm: ask_tech(msgs, build, llm),
+                request_reserve_usd(),
+                workspace_id=ai_workspace_id(user["id"], assistant_id),
+                meter_credits=False,
+            )
+        except ExecutionLimitReached as exc:
+            return JSONResponse({"status": exc.status}, status_code=429)
+        except WorkspaceBudgetExceeded:
+            return JSONResponse({"error": "This account has reached its daily AI budget. Try again tomorrow.",
+                                 "fallback": True}, status_code=429)
+        except DuplicateUsageRequest:
+            return JSONResponse({"status": "request_already_processed"}, status_code=409)
         except LLMError as exc:
             return JSONResponse({"error": f"The setup helper couldn't answer ({exc}).", "fallback": True}, status_code=503)
 
     @app.post("/api/demo")
     def demo(request: Request, body: ChatIn):
-        require_user(request)
+        user = require_user(request)
         build, msgs = checked_build(body), messages_of(body)
+        assistant_id = checked_assistant_id(body, user["id"])
         if not build["base"]:
             raise HTTPException(422, "choose a job before the test drive")
+        if assistant_id:
+            item = db.get_assistant(user["id"], assistant_id)
+            if item:
+                build["custom_rules"] = inbox.agent(item["workspace_id"], assistant_id)["custom_rules"]
         blocked = guard_ai(request)
         if blocked:
             return blocked
+        request_id = ai_request_id(request, "demo", user["id"])
+        usage = db.test_drive_usage(user["id"])
+        reservation = db.reserve_test_drive(user["id"], request_id, usage["limit"])
+        if reservation == "limited":
+            return {
+                "limit_reached": True,
+                "fallback": True,
+                "notice": "You've used today's AI test messages. Practice replies are on until tomorrow, or upgrade for more.",
+                "test_drive": usage,
+            }
+        if reservation != "reserved":
+            return JSONResponse({"status": "request_already_processed"}, status_code=409)
         try:
-            return demo_reply(build, msgs, make_llm())
+            result = execute_logged(
+                db, user["id"], assistant_id, request_id, "test_drive",
+                user_daily_budget_usd(), make_llm,
+                lambda llm: demo_reply(build, msgs, llm),
+                request_reserve_usd(),
+                workspace_id=ai_workspace_id(user["id"], assistant_id),
+                meter_credits=False,
+            )
+        except WorkspaceBudgetExceeded:
+            db.finish_test_drive(user["id"], request_id, success=False)
+            return {
+                "limit_reached": True,
+                "fallback": True,
+                "notice": "AI replies have reached the account's daily spending limit. Practice replies are still available.",
+                "test_drive": db.test_drive_usage(user["id"]),
+            }
+        except DuplicateUsageRequest:
+            db.finish_test_drive(user["id"], request_id, success=False)
+            return JSONResponse({"status": "request_already_processed"}, status_code=409)
+        except ExecutionLimitReached as exc:
+            db.finish_test_drive(user["id"], request_id, success=False)
+            return JSONResponse({"status": exc.status}, status_code=429)
         except LLMError as exc:
+            db.finish_test_drive(user["id"], request_id, success=False)
             return JSONResponse({"error": f"The test drive hit a problem ({exc}).", "fallback": True}, status_code=503)
+        db.finish_test_drive(user["id"], request_id, success=True)
+        return {**result, "test_drive": db.test_drive_usage(user["id"])}
 
     @app.post("/api/demo-sites/{scenario_id}/chat")
     def demo_site_chat(request: Request, scenario_id: str, body: PublicChatIn):
@@ -775,11 +1284,17 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                 {"error": "This sample assistant has reached its practice limit. Please try again later."},
                 status_code=429,
             )
-        if not ai_available():
+        if not ai_available("demo_site"):
             return {"reply": offline_reply(scenario_id, messages[-1]["content"]), "fallback": True}
         try:
-            result = demo_reply(build, messages, make_llm())
+            result = execute_logged(
+                db, None, f"demo:{scenario_id}", f"demo-site:{scenario_id}:{secrets.token_urlsafe(24)}",
+                "demo_site", 0.0, make_llm,
+                lambda llm: demo_reply(build, messages, llm), request_reserve_usd(),
+            )
             return {"reply": result["reply"], "fallback": False}
+        except ExecutionLimitReached as exc:
+            return JSONResponse({"status": exc.status}, status_code=429)
         except LLMError as exc:
             return {
                 "reply": offline_reply(scenario_id, messages[-1]["content"]),
@@ -819,7 +1334,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             raise HTTPException(503, "Email isn't set up on this server yet, so we can't send a confirmation code.")
         if not go_live_limits.allow(f"user:{user['id']}"):
             raise HTTPException(429, "Too many codes requested. Please wait a few minutes.")
-        assistant = found(db.get_assistant(user["id"], aid))
+        assistant = managed_item(user, aid)
         problems = launch_problems(assistant["build"])
         if problems:
             raise HTTPException(400, "Almost ready. " + " ".join(problems))
@@ -838,11 +1353,12 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         user = require_user(request)
         if not go_live_verify_limits.allow(f"user:{user['id']}"):
             raise HTTPException(429, "Too many code attempts. Please wait a few minutes.")
-        assistant = found(db.get_assistant(user["id"], aid))
+        assistant = managed_item(user, aid)
+        go_live_gate(assistant)
         if not db.verify_go_live_code(user["id"], aid, body.code.strip()):
             raise HTTPException(400, "That code is wrong or expired. Request a new one and try again.")
         try:
-            pub = pubs.publish(user["id"], aid, assistant["build"], body.allowed_websites)
+            pub = pubs.publish(user["id"], aid, inbox.full_build(assistant["workspace_id"], aid), body.allowed_websites)
         except PublishError as exc:
             raise HTTPException(400, str(exc)) from None
         return publication_json(request, aid, pub)
@@ -851,9 +1367,10 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     def publish(request: Request, aid: str, body: PublishIn):
         """First launch, or "update live version": freezes the current setup for customers."""
         user = require_user(request)
-        assistant = found(db.get_assistant(user["id"], aid))
+        assistant = managed_item(user, aid)
+        go_live_gate(assistant)
         try:
-            pub = pubs.publish(user["id"], aid, assistant["build"], body.allowed_websites)
+            pub = pubs.publish(user["id"], aid, inbox.full_build(assistant["workspace_id"], aid), body.allowed_websites)
         except PublishError as exc:
             raise HTTPException(400, str(exc)) from None
         return publication_json(request, aid, pub)
@@ -868,7 +1385,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     @app.put("/api/assistants/{aid}/publication")
     def update_publication(request: Request, aid: str, body: PublicationUpdateIn):
         user = require_user(request)
-        found(db.get_assistant(user["id"], aid))
+        managed_item(user, aid)
         try:
             pub = pubs.update(user["id"], aid, body.allowed_websites, body.status)
         except PublishError as exc:
@@ -890,6 +1407,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     def clear_customer_messages(request: Request, aid: str):
         user = require_user(request)
         found(db.get_assistant(user["id"], aid))
+        if not db.can_manage_assistant(user["id"], aid):
+            raise HTTPException(404, "That assistant isn't on your shelf.")
         pubs.clear_customer_messages(aid)
         return {"ok": True}
 
@@ -903,6 +1422,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     def clear_customer_questions(request: Request, aid: str):
         user = require_user(request)
         found(db.get_assistant(user["id"], aid))
+        if not db.can_manage_assistant(user["id"], aid):
+            raise HTTPException(404, "That assistant isn't on your shelf.")
         pubs.clear_questions(aid)
         return {"ok": True}
 
@@ -910,7 +1431,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     def rotate_publication_key(request: Request, aid: str):
         """Retire the old key (e.g. it was copied somewhere it shouldn't be). The old snippet stops working."""
         user = require_user(request)
-        found(db.get_assistant(user["id"], aid))
+        managed_item(user, aid)
         pub = pubs.rotate_key(user["id"], aid)
         if pub is None:
             raise HTTPException(404, "This assistant isn't on a website yet.")
@@ -920,7 +1441,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     def unpublish(request: Request, aid: str):
         """Take it back to the shelf: the key stops working immediately."""
         user = require_user(request)
-        found(db.get_assistant(user["id"], aid))
+        managed_item(user, aid)
         if not pubs.unpublish(user["id"], aid):
             raise HTTPException(404, "This assistant isn't on a website yet.")
         return {"ok": True}
@@ -938,8 +1459,9 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             resp.headers["Vary"] = "Origin"
         return resp
 
-    def live_error(message: str, status: int, origin: str | None = None) -> JSONResponse:
-        return cors(JSONResponse({"error": message}, status_code=status), origin)
+    def live_error(message: str | dict, status: int, origin: str | None = None) -> JSONResponse:
+        payload = message if isinstance(message, dict) else {"error": message}
+        return cors(JSONResponse(payload, status_code=status), origin)
 
     def public_profile(pub: dict) -> dict:
         """What customers may see about a published assistant: nothing about the owner or its info."""
@@ -952,6 +1474,21 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             "color": base["color"] if base else "#2F6FED",
             "status": pub["status"],
             "messages": "handoff" in build.get("skills", []),
+            **visitor_settings(pub),
+        }
+
+    def visitor_settings(pub: dict) -> dict:
+        """What the widget needs to be honest: AI disclosure, human hours, consent wording, branding."""
+        settings = inbox.settings(pub["workspace_id"]) or {}
+        hours = describe_hours(settings.get("business_hours", {}))
+        return {
+            "disclosure": settings.get("ai_disclosure_text") or "You're chatting with an AI assistant.",
+            "human_hours": hours,
+            "handoff": True,
+            "consent_notice": (f"We'll share this with {settings.get('name') or 'the business'} only so a person can "
+                               f"reply about this conversation. It's deleted after {settings.get('retention_days', 30)} "
+                               "days, and you can remove it any time."),
+            "hide_branding": bool(settings.get("hide_branding")),
         }
 
     @app.get("/api/public/assistant")
@@ -977,13 +1514,21 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
 
     @app.options("/api/public/chat")
     @app.options("/api/public/message")
+    @app.options("/api/public/handoff")
+    @app.options("/api/public/contact")
+    @app.options("/api/public/conversation")
     def public_chat_preflight(request: Request):
         """Browsers ask before cross-site JSON posts. The real per-site check happens on the POST."""
         resp = cors(Response(status_code=204), request.headers.get("origin"))
-        resp.headers["Access-Control-Allow-Methods"] = "POST"
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST"
         resp.headers["Access-Control-Allow-Headers"] = "content-type"
         resp.headers["Access-Control-Max-Age"] = "600"
         return resp
+
+    def allowed_origin(request: Request, pub: dict) -> str | None:
+        origin = request.headers.get("origin")
+        allowed = set(pub["allowed_origins"]) | own_origins(request)
+        return origin if origin and origin.rstrip("/").lower() in allowed else None
 
     @app.post("/api/public/chat")
     def public_chat(request: Request, body: LiveChatIn):
@@ -992,8 +1537,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         pub = pubs.by_key(body.key)
         if pub is None:
             return live_error("This assistant isn't available.", 404, origin)
-        allowed = set(pub["allowed_origins"]) | own_origins(request)
-        if not origin or origin.rstrip("/").lower() not in allowed:
+        if not allowed_origin(request, pub):
             # Not one of the owner's websites: no CORS header, so other sites' pages can't read the answer.
             return JSONResponse({"error": "This assistant isn't set up for this website."}, status_code=403)
         if pub["status"] != "live":
@@ -1003,25 +1547,69 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             return live_error("The last message must be from the customer.", 422, origin)
         if not live_chat_limits.allow(f"{pub['site_key']}:{client_ip(request)}"):
             return live_error("You're sending messages very quickly. Please wait a few minutes.", 429, origin)
-        if not ai_available():
-            return live_error("The assistant isn't available right now. Please contact the business directly.", 503, origin)
-        if pubs.over_daily_cap(pub["assistant_id"]):
-            return live_error("The assistant has answered a lot of questions today. Please try again tomorrow, "
-                              "or contact the business directly.", 429, origin)
-        if not pubs.take_message(pub["assistant_id"]):
-            return live_error("The assistant has reached its message limit for this month. "
-                              "Please contact the business directly.", 429, origin)
-        try:
-            llm = make_llm()
-            result = demo_reply(pub["build"], messages, llm, live=True)
-            pubs.add_spend(pub["assistant_id"], getattr(llm, "last_cost", 0.0))
-        except LLMError:
-            pubs.refund_message(pub["assistant_id"])
-            return live_error("The assistant isn't available right now. Please contact the business directly.", 503, origin)
-        pubs.log_question(pub["assistant_id"], messages[-1]["content"], result["reply"], result["answered"])
-        tell_owner_about_usage(pub, request)
-        offer = "handoff" in pub["build"].get("skills", []) and not result["answered"]
-        return cors(JSONResponse({"reply": result["reply"], "offer_message": offer}), origin)
+        status, payload = runtime.web_chat(pub, messages, body.conversation_id, body.visitor_token)
+        if status == 200:
+            tell_owner_about_usage(pub, request)   # only emails at the 80% / 100% monthly marks
+        return cors(JSONResponse(payload, status_code=status), origin)
+
+    visitor_limits = RateLimiter(per_window=60, window_s=600, per_day=600)
+
+    @app.post("/api/public/handoff")
+    def public_handoff(request: Request, body: VisitorIn):
+        """The widget's "Talk to a person" button."""
+        origin = request.headers.get("origin")
+        pub = pubs.by_key(body.key)
+        if pub is None:
+            return live_error("This assistant isn't available.", 404, origin)
+        if not allowed_origin(request, pub):
+            return JSONResponse({"error": "This assistant isn't set up for this website."}, status_code=403)
+        if not customer_message_limits.allow(f"handoff:{pub['site_key']}:{client_ip(request)}"):
+            return live_error("You've asked for a person already. The team will get back to you.", 429, origin)
+        return cors(JSONResponse(runtime.ask_for_person(pub, body.conversation_id, body.visitor_token)), origin)
+
+    @app.post("/api/public/contact")
+    def public_contact(request: Request, body: VisitorContactIn):
+        """Contact details so a person can reply after the customer leaves. Requires explicit consent;
+        an empty contact removes what was stored (the customer's opt-out)."""
+        origin = request.headers.get("origin")
+        pub = pubs.by_key(body.key)
+        if pub is None:
+            return live_error("This assistant isn't available.", 404, origin)
+        if not allowed_origin(request, pub):
+            return JSONResponse({"error": "This assistant isn't set up for this website."}, status_code=403)
+        conv = inbox.visitor_conversation(pub["assistant_id"], body.conversation_id, body.visitor_token)
+        if conv is None:
+            return live_error("Start a chat first.", 404, origin)
+        if not visitor_limits.allow(f"contact:{client_ip(request)}"):
+            return live_error("Please wait a few minutes and try again.", 429, origin)
+        contact = body.contact.strip()
+        if not contact:
+            inbox.forget_contact(conv["id"])
+            return cors(JSONResponse({"ok": True, "message": "Your contact details were removed."}), origin)
+        if not body.consent:
+            return live_error("Please tick the box to agree to be contacted.", 422, origin)
+        if not looks_like_contact(contact):
+            return live_error("Please enter an email address or phone number.", 422, origin)
+        inbox.save_contact(conv["id"], contact)
+        return cors(JSONResponse({"ok": True, "message": "Thanks. The team can reach you there about this "
+                                                         "conversation."}), origin)
+
+    @app.get("/api/public/conversation")
+    def public_conversation(request: Request, key: str = "", conversation_id: str = "", visitor_token: str = "",
+                            after: int = 0):
+        """The widget polls this while a person has the conversation, to show their replies."""
+        origin = request.headers.get("origin")
+        pub = pubs.by_key(key)
+        if pub is None:
+            return live_error("This assistant isn't available.", 404, origin)
+        if not allowed_origin(request, pub):
+            return JSONResponse({"error": "This assistant isn't set up for this website."}, status_code=403)
+        if not visitor_limits.allow(f"poll:{client_ip(request)}"):
+            return live_error("Please wait a moment.", 429, origin)
+        conv = inbox.visitor_conversation(pub["assistant_id"], conversation_id, visitor_token)
+        if conv is None:
+            return live_error("That conversation isn't available.", 404, origin)
+        return cors(JSONResponse({"status": conv["status"], "messages": inbox.visible_since(conv["id"], after)}), origin)
 
     def tell_owner_about_usage(pub: dict, request: Request) -> None:
         """Email the owner once a month at 80% and at 100% of their customer messages."""
@@ -1041,7 +1629,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             subject = f"{name} has used {u['used']} of {u['limit']} customer messages"
             lead = f"{name} has answered {u['used']} of its {u['limit']} customer messages this month."
         text = (f"{lead}\n\n" + ("Upgrade from your shelf to get 2,000 messages a month: " if free
-                                    else "Your shelf: ") + f"{site_base(request)}/#/shelf\n\n"
+                                    else "Your shelf: ") + f"{site_base(request)}/app#/shelf\n\n"
                 "You're getting this because you have an assistant on your website. We'll only email about this "
                 "at most twice a month.")
 
@@ -1075,20 +1663,34 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             return live_error("Please add your name, a message, and an email address or phone number.", 422, origin)
         if not customer_message_limits.allow(f"{pub['site_key']}:{client_ip(request)}"):
             return live_error("You've sent a few messages already. The business will get back to you.", 429, origin)
-        owner = db.get_user(pub["user_id"])
         profile = public_profile(pub)
+        recipients = inbox.reviewer_emails(pub["workspace_id"]) or \
+            ([db.get_user(pub["user_id"])["email"]] if db.get_user(pub["user_id"]) else [])
+        cid = runtime.leave_message(pub, name, contact, note, body.conversation_id, body.visitor_token)
         emailed = False
-        if owner and mail_ready():
-            try:
-                send_mail(owner["email"], f"New message from a customer: {name}",
-                          f"Someone left a message with {profile['name']}, your AI assistant.\n\n"
-                          f"Name: {name}\nHow to reach them: {contact}\n\nMessage:\n{note}\n\n"
-                          "Please reply to them directly. You can also see this in Cortex Mods, under Website "
-                          "settings for this assistant. Messages are kept for 30 days.")
-                emailed = True
-            except EmailDeliveryError:
-                emailed = False
+        if recipients and mail_ready():
+            for to in recipients:
+                try:
+                    send_mail(to, f"New message from a customer: {name}",
+                              f"Someone left a message with {profile['name']}, your AI assistant.\n\n"
+                              f"Name: {name}\nHow to reach them: {contact}\n\nMessage:\n{note}\n\n"
+                              f"Reply from your Team console (the conversation is there with the full chat):\n"
+                              f"{site_base(request)}/console#/w/{pub['workspace_id']}/c/{cid}\n\n"
+                              "Or reply to them directly. Messages are kept according to your retention setting.")
+                    emailed = True
+                except EmailDeliveryError:
+                    pass
         pubs.save_customer_message(pub["assistant_id"], name, contact, note, emailed)
+
+        def draft():
+            try:
+                runtime.draft_follow_up(pub, cid)
+            except Exception as exc:
+                alerts.server_error("DRAFT", "/api/public/message", exc)
+        if alert_background:
+            threading.Thread(target=draft, name="follow-up-draft", daemon=True).start()
+        else:
+            draft()
         return cors(JSONResponse({"ok": True, "message": "Thanks! Your message was sent. The business will get back to you."}), origin)
 
     return app

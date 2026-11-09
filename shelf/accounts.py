@@ -18,9 +18,12 @@ import re
 import secrets
 import sqlite3
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .catalog import LOCKED_GUARDRAILS, Build, quote, validate
+from .crypto import Cipher
+from .migrations import migrate
 
 SESSION_TTL_S = 30 * 24 * 3600
 MAX_ASSISTANTS = 25
@@ -76,6 +79,14 @@ CREATE TABLE IF NOT EXISTS go_live_codes (
     attempts INTEGER NOT NULL DEFAULT 0,
     verified_at REAL,
     created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS beta_waitlist (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+    integration_id TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    PRIMARY KEY (user_id, assistant_id, integration_id)
 );
 """
 
@@ -151,11 +162,14 @@ class Store:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.cipher = Cipher.from_env(self.path.parent)
         with self._conn() as c:
             c.executescript(SCHEMA)
             upgrade_old_tables(c)
+            migrate(c)
             c.execute("UPDATE assistants SET active = 0 WHERE NOT EXISTS "
                       "(SELECT 1 FROM assistant_billing b WHERE b.assistant_id = assistants.id AND b.status = 'active')")
+        self.sync_operator_memberships()
 
     @classmethod
     def from_env(cls) -> "Store":
@@ -167,6 +181,213 @@ class Store:
         c.row_factory = sqlite3.Row
         c.execute("PRAGMA foreign_keys = ON")
         return c
+
+    def sync_operator_memberships(self) -> None:
+        """Grant the configured operator access to every workspace without exposing a public admin route."""
+        email = normalize_email(os.environ.get("CORTEXMODS_OPERATOR_EMAIL", ""))
+        if not email:
+            return
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            user = c.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+            if user:
+                for workspace in c.execute("SELECT id FROM workspaces").fetchall():
+                    inserted = c.execute(
+                        "INSERT OR IGNORE INTO memberships (workspace_id, user_id, role, created_at) "
+                        "VALUES (?, ?, 'operator', ?)",
+                        (workspace["id"], user["id"], time.time()),
+                    ).rowcount
+                    if inserted:
+                        self._write_audit(c, workspace["id"], user["id"], "membership.added",
+                                          "membership", str(user["id"]), {"role": "operator"})
+            c.execute("COMMIT")
+
+    @staticmethod
+    def _workspace_roles(c, user_id: int, workspace_id: int) -> set[str]:
+        rows = c.execute(
+            "SELECT role FROM memberships WHERE user_id = ? AND workspace_id = ?",
+            (user_id, workspace_id),
+        ).fetchall()
+        return {row["role"] for row in rows}
+
+    def roles(self, user_id: int, workspace_id: int) -> set[str]:
+        with self._conn() as c:
+            return self._workspace_roles(c, user_id, workspace_id)
+
+    def is_operator(self, user_id: int) -> bool:
+        """Platform operator: holds the operator role (granted from CORTEXMODS_OPERATOR_EMAIL)."""
+        with self._conn() as c:
+            return c.execute("SELECT 1 FROM memberships WHERE user_id = ? AND role = 'operator' LIMIT 1",
+                             (user_id,)).fetchone() is not None
+
+    def owner_ids(self, workspace_id: int) -> set[int]:
+        with self._conn() as c:
+            rows = c.execute("SELECT user_id FROM memberships WHERE workspace_id = ? AND role = 'client_owner'",
+                             (workspace_id,)).fetchall()
+        return {r["user_id"] for r in rows}
+
+    def all_workspace_ids(self) -> list[int]:
+        with self._conn() as c:
+            return [r["id"] for r in c.execute("SELECT id FROM workspaces ORDER BY id").fetchall()]
+
+    def create_managed_workspace(self, operator_id: int, name: str, owner_email: str) -> tuple[int, bool]:
+        """Operator onboarding: a managed client workspace plus its client owner. Returns (id, new account?).
+
+        A new owner account gets an unusable random password; they choose their own through the
+        password-reset email the web layer sends."""
+        name = " ".join((name or "").split())[:80]
+        if not name:
+            raise AccountError("Give the client workspace a name.")
+        email = normalize_email(owner_email)
+        if len(email) > 254 or not EMAIL_RE.match(email):
+            raise AccountError("Enter the client owner's email address.")
+        if not self.is_operator(operator_id):
+            raise AccountError("Only the platform operator can create client workspaces.")
+        created_account = False
+        with self._conn() as c:
+            existing = c.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        if existing:
+            owner_id = existing["id"]
+        else:
+            owner_id = self.create_user(email, secrets.token_urlsafe(32))
+            created_account = True
+        now = time.time()
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            wid = c.execute("INSERT INTO workspaces (name, managed_by_operator, created_by, created_at) "
+                            "VALUES (?, 1, ?, ?)", (name, owner_id, now)).lastrowid
+            c.execute("INSERT INTO memberships (workspace_id, user_id, role, created_at) VALUES (?, ?, 'client_owner', ?)",
+                      (wid, owner_id, now))
+            self._write_audit(c, wid, operator_id, "workspace.created", "workspace", str(wid), {"managed": True})
+            c.execute("COMMIT")
+        self.sync_operator_memberships()
+        with self._conn() as c:
+            c.execute("INSERT OR IGNORE INTO memberships (workspace_id, user_id, role, created_at) "
+                      "VALUES (?, ?, 'operator', ?)", (wid, operator_id, now))
+        return wid, created_account
+
+    def workspace_id_for_user(self, user_id: int) -> int | None:
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT workspace_id FROM memberships WHERE user_id = ? "
+                "ORDER BY CASE role WHEN 'client_owner' THEN 0 WHEN 'operator' THEN 1 ELSE 2 END, "
+                "workspace_id LIMIT 1",
+                (user_id,),
+            ).fetchone()
+        return int(row["workspace_id"]) if row else None
+
+    @staticmethod
+    def _writable_workspace_id(c, user_id: int) -> int | None:
+        row = c.execute(
+            "SELECT workspace_id FROM memberships WHERE user_id = ? "
+            "AND role IN ('client_owner', 'operator') "
+            "ORDER BY CASE role WHEN 'client_owner' THEN 0 ELSE 1 END, workspace_id LIMIT 1",
+            (user_id,),
+        ).fetchone()
+        return int(row["workspace_id"]) if row else None
+
+    def workspace_id_for_assistant(self, user_id: int, assistant_id: str) -> int | None:
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT workspace_id FROM assistants WHERE id = ? AND EXISTS "
+                "(SELECT 1 FROM memberships m WHERE m.workspace_id = assistants.workspace_id "
+                "AND m.user_id = ?)",
+                (assistant_id, user_id),
+            ).fetchone()
+        return int(row["workspace_id"]) if row else None
+
+    def owns_assistant(self, user_id: int, assistant_id: str) -> bool:
+        with self._conn() as c:
+            return c.execute(
+                "SELECT 1 FROM assistants a WHERE a.id = ? AND a.user_id = ? AND EXISTS "
+                "(SELECT 1 FROM memberships m WHERE m.workspace_id = a.workspace_id "
+                "AND m.user_id = ? AND m.role = 'client_owner')",
+                (assistant_id, user_id, user_id),
+            ).fetchone() is not None
+
+    def can_manage_assistant(self, user_id: int, assistant_id: str) -> bool:
+        with self._conn() as c:
+            return c.execute(
+                "SELECT 1 FROM assistants a WHERE a.id = ? AND EXISTS "
+                "(SELECT 1 FROM memberships m WHERE m.workspace_id = a.workspace_id "
+                "AND m.user_id = ? AND m.role IN ('client_owner', 'operator'))",
+                (assistant_id, user_id),
+            ).fetchone() is not None
+
+    def list_workspaces(self, user_id: int) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT w.id, w.name, w.subscription_tier, w.managed_by_operator, "
+                "group_concat(m.role) AS roles "
+                "FROM workspaces w JOIN memberships m ON m.workspace_id = w.id "
+                "WHERE m.user_id = ? GROUP BY w.id ORDER BY w.id",
+                (user_id,),
+            ).fetchall()
+        return [
+            {**dict(row), "managed_by_operator": bool(row["managed_by_operator"]),
+             "roles": row["roles"].split(",")}
+            for row in rows
+        ]
+
+    def list_members(self, actor_user_id: int, workspace_id: int) -> list[dict] | None:
+        with self._conn() as c:
+            if not self._workspace_roles(c, actor_user_id, workspace_id):
+                return None
+            rows = c.execute(
+                "SELECT u.id, u.email, m.role, m.created_at FROM memberships m "
+                "JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? "
+                "ORDER BY u.email, m.role",
+                (workspace_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def add_member(self, actor_user_id: int, workspace_id: int, email: str, role: str) -> bool:
+        if role not in {"operator", "client_owner", "client_reviewer"}:
+            raise AccountError("Choose a valid workspace role.")
+        email = normalize_email(email)
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            actor_roles = self._workspace_roles(c, actor_user_id, workspace_id)
+            if not actor_roles or not ({"client_owner", "operator"} & actor_roles):
+                c.execute("ROLLBACK")
+                return False
+            if role == "operator" and "operator" not in actor_roles:
+                c.execute("ROLLBACK")
+                raise AccountError("Only the platform operator can add an operator.")
+            if "operator" not in actor_roles and role != "client_reviewer":
+                c.execute("ROLLBACK")
+                raise AccountError("Workspace owners can add client reviewers only.")
+            member = c.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+            if not member:
+                c.execute("ROLLBACK")
+                raise AccountError("That email doesn't have an account yet.")
+            inserted = c.execute(
+                "INSERT OR IGNORE INTO memberships (workspace_id, user_id, role, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (workspace_id, member["id"], role, time.time()),
+            ).rowcount
+            if inserted:
+                self._write_audit(
+                    c, workspace_id, actor_user_id, "membership.added", "membership",
+                    str(member["id"]), {"role": role},
+                )
+            c.execute("COMMIT")
+        return True
+
+    @staticmethod
+    def _write_audit(c, workspace_id: int, actor_user_id: int | None, action: str,
+                     entity_type: str, entity_id: str | None, details: dict | None = None) -> None:
+        c.execute(
+            "INSERT INTO audit_log (workspace_id, actor_user_id, action, entity_type, entity_id, "
+            "details_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (workspace_id, actor_user_id, action, entity_type, entity_id,
+             json.dumps(details or {}, separators=(",", ":"), sort_keys=True), time.time()),
+        )
+
+    def log_audit(self, actor_user_id: int | None, workspace_id: int, action: str,
+                  entity_type: str, entity_id: str | None, details: dict | None = None) -> None:
+        with self._conn() as c:
+            self._write_audit(c, workspace_id, actor_user_id, action, entity_type, entity_id, details)
 
     # ----------------------------------------------------------------- users
     @staticmethod
@@ -183,9 +404,31 @@ class Store:
         self._check_new_password(email, password)
         try:
             with self._conn() as c:
-                cur = c.execute("INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)",
-                                (email, hash_password(password), time.time()))
-                return cur.lastrowid
+                c.execute("BEGIN IMMEDIATE")
+                last_user_id = c.execute(
+                    "SELECT MAX(value) FROM ("
+                    "SELECT COALESCE(MAX(id), 0) AS value FROM users "
+                    "UNION ALL SELECT COALESCE(MAX(actor_user_id), 0) AS value FROM audit_log)"
+                ).fetchone()[0]
+                user_id = last_user_id + 1
+                c.execute(
+                    "INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
+                    (user_id, email, hash_password(password), time.time()),
+                )
+                workspace_id = c.execute(
+                    "INSERT INTO workspaces (name, created_by, created_at) VALUES (?, ?, ?)",
+                    ("My workspace", user_id, time.time()),
+                ).lastrowid
+                c.execute(
+                    "INSERT INTO memberships (workspace_id, user_id, role, created_at) "
+                    "VALUES (?, ?, 'client_owner', ?)",
+                    (workspace_id, user_id, time.time()),
+                )
+                self._write_audit(c, workspace_id, user_id, "workspace.created",
+                                  "workspace", str(workspace_id))
+                c.execute("COMMIT")
+            self.sync_operator_memberships()
+            return user_id
         except sqlite3.IntegrityError:
             raise AccountError("An account with this email already exists. Try logging in.") from None
 
@@ -201,7 +444,9 @@ class Store:
 
     def get_user(self, user_id: int) -> dict | None:
         with self._conn() as c:
-            row = c.execute("SELECT id, email FROM users WHERE id = ?", (user_id,)).fetchone()
+            row = c.execute(
+                "SELECT id, email FROM users WHERE id = ?", (user_id,)
+            ).fetchone()
         return dict(row) if row else None
 
     # ----------------------------------------------------------------- deleting an account
@@ -220,7 +465,17 @@ class Store:
     def delete_user(self, user_id: int) -> bool:
         """Delete the account and everything under it (assistants, publications, sessions, codes)."""
         with self._conn() as c:
-            return c.execute("DELETE FROM users WHERE id = ?", (user_id,)).rowcount == 1
+            c.execute("BEGIN IMMEDIATE")
+            # Only workspaces this person solely owns; a managed client's workspace survives its operator.
+            workspace_ids = [row["id"] for row in c.execute(
+                "SELECT w.id FROM workspaces w WHERE w.created_by = ? AND NOT EXISTS (SELECT 1 FROM memberships m "
+                "WHERE m.workspace_id = w.id AND m.role = 'client_owner' AND m.user_id != ?)", (user_id, user_id)
+            ).fetchall()]
+            deleted = c.execute("DELETE FROM users WHERE id = ?", (user_id,)).rowcount == 1
+            if deleted:
+                c.executemany("DELETE FROM workspaces WHERE id = ?", ((wid,) for wid in workspace_ids))
+            c.execute("COMMIT")
+        return deleted
 
     # ----------------------------------------------------------------- password reset
     def create_password_reset(self, email: str) -> tuple[str, str] | None:
@@ -264,10 +519,312 @@ class Store:
             return None
         with self._conn() as c:
             row = c.execute(
-                "SELECT u.id, u.email FROM sessions s JOIN users u ON u.id = s.user_id "
+                "SELECT u.id, u.email "
+                "FROM sessions s JOIN users u ON u.id = s.user_id "
                 "WHERE s.token_hash = ? AND s.expires_at > ?",
                 (hashlib.sha256(token.encode()).hexdigest(), time.time())).fetchone()
         return dict(row) if row else None
+
+    @staticmethod
+    def _utc_day(now: float | None = None) -> str:
+        return datetime.fromtimestamp(time.time() if now is None else now, timezone.utc).date().isoformat()
+
+    @staticmethod
+    def _day_start(day: str) -> float:
+        return datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
+
+    def test_drive_limit(self, user_id: int) -> int:
+        """Return the higher daily test allowance when the account has an active paid assistant."""
+        with self._conn() as c:
+            paid = c.execute(
+                "SELECT 1 FROM assistants a JOIN assistant_billing b ON b.assistant_id = a.id "
+                "WHERE a.user_id = ? AND b.status IN ('active', 'past_due') LIMIT 1",
+                (user_id,),
+            ).fetchone()
+        return 200 if paid else 30
+
+    def test_drive_usage(self, user_id: int, now: float | None = None) -> dict:
+        day = self._utc_day(now)
+        with self._conn() as c:
+            used = c.execute(
+                "SELECT COUNT(*) FROM test_drive_reservations "
+                "WHERE user_id = ? AND day = ? AND status IN ('reserved', 'completed')",
+                (user_id, day),
+            ).fetchone()[0]
+        limit = self.test_drive_limit(user_id)
+        return {"used": used, "limit": limit, "remaining": max(0, limit - used)}
+
+    def reserve_test_drive(self, user_id: int, request_id: str, limit: int,
+                           now: float | None = None) -> str:
+        """Reserve an account's daily test message atomically and reject duplicate request IDs."""
+        now = time.time() if now is None else now
+        day = self._utc_day(now)
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            existing = c.execute(
+                "SELECT status FROM test_drive_reservations WHERE user_id = ? AND request_id = ?",
+                (user_id, request_id),
+            ).fetchone()
+            if existing:
+                c.execute("COMMIT")
+                return "duplicate"
+            used = c.execute(
+                "SELECT COUNT(*) FROM test_drive_reservations "
+                "WHERE user_id = ? AND day = ? AND status IN ('reserved', 'completed')",
+                (user_id, day),
+            ).fetchone()[0]
+            if used >= limit:
+                c.execute("COMMIT")
+                return "limited"
+            c.execute(
+                "INSERT INTO test_drive_reservations (user_id, request_id, day, status, created_at) "
+                "VALUES (?, ?, ?, 'reserved', ?)",
+                (user_id, request_id, day, now),
+            )
+            c.execute("COMMIT")
+        return "reserved"
+
+    def finish_test_drive(self, user_id: int, request_id: str, success: bool) -> bool:
+        status = "completed" if success else "refunded"
+        with self._conn() as c:
+            return c.execute(
+                "UPDATE test_drive_reservations SET status = ? "
+                "WHERE user_id = ? AND request_id = ? AND status = 'reserved'",
+                (status, user_id, request_id),
+            ).rowcount == 1
+
+    def reserve_api_usage(self, user_id: int, request_id: str, reserve_usd: float,
+                          daily_limit_usd: float, now: float | None = None,
+                          workspace_id: int | None = None) -> str:
+        """Reserve per-account daily spend atomically before an AI call."""
+        now = time.time() if now is None else now
+        day = self._utc_day(now)
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            existing = c.execute(
+                "SELECT 1 FROM api_usage_reservations WHERE user_id = ? AND request_id = ?",
+                (user_id, request_id),
+            ).fetchone()
+            if existing or c.execute(
+                "SELECT 1 FROM api_usage_logs WHERE request_id = ?", (request_id,)
+            ).fetchone():
+                c.execute("COMMIT")
+                return "duplicate"
+            if workspace_id is not None:
+                member = c.execute(
+                    "SELECT 1 FROM memberships WHERE workspace_id = ? AND user_id = ? LIMIT 1",
+                    (workspace_id, user_id),
+                ).fetchone()
+                if not member:
+                    c.execute("ROLLBACK")
+                    return "limited"
+                spent = c.execute(
+                    "SELECT COALESCE(SUM(cost_usd), 0) FROM api_usage_logs "
+                    "WHERE workspace_id = ? AND created_at >= ?",
+                    (workspace_id, self._day_start(day)),
+                ).fetchone()[0]
+                reserved = c.execute(
+                    "SELECT COALESCE(SUM(reserved_usd), 0) FROM api_usage_reservations "
+                    "WHERE workspace_id = ? AND day = ?",
+                    (workspace_id, day),
+                ).fetchone()[0]
+            else:
+                spent = c.execute(
+                    "SELECT COALESCE(SUM(cost_usd), 0) FROM api_usage_logs "
+                    "WHERE user_id = ? AND created_at >= ?",
+                    (user_id, self._day_start(day)),
+                ).fetchone()[0]
+                reserved = c.execute(
+                    "SELECT COALESCE(SUM(reserved_usd), 0) FROM api_usage_reservations "
+                    "WHERE user_id = ? AND day = ?",
+                    (user_id, day),
+                ).fetchone()[0]
+            if reserve_usd <= 0 or daily_limit_usd < 0 or spent + reserved + reserve_usd > daily_limit_usd:
+                c.execute("COMMIT")
+                return "limited"
+            c.execute(
+                "INSERT INTO api_usage_reservations "
+                "(user_id, request_id, day, reserved_usd, created_at, workspace_id) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (user_id, request_id, day, reserve_usd, now, workspace_id),
+            )
+            c.execute("COMMIT")
+        return "reserved"
+
+    def reserve_workspace_credit(self, user_id: int, workspace_id: int, request_id: str,
+                                 assistant_id: str | None, kind: str = "chat") -> str:
+        """Atomically reserve one credit for managed workspaces; legacy workspaces keep their quotas."""
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            workspace = c.execute(
+                "SELECT message_credits_remaining, managed_by_operator FROM workspaces WHERE id = ? "
+                "AND EXISTS (SELECT 1 FROM memberships m WHERE m.workspace_id = workspaces.id "
+                "AND m.user_id = ?)",
+                (workspace_id, user_id),
+            ).fetchone()
+            if not workspace:
+                c.execute("ROLLBACK")
+                return "limited"
+            if not workspace["managed_by_operator"]:
+                c.execute("COMMIT")
+                return "legacy"
+            existing = c.execute(
+                "SELECT status FROM execution_reservations WHERE workspace_id = ? AND request_id = ?",
+                (workspace_id, request_id),
+            ).fetchone()
+            if existing:
+                c.execute("COMMIT")
+                return "duplicate"
+            if workspace["message_credits_remaining"] <= 0:
+                c.execute("COMMIT")
+                return "limited"
+            changed = c.execute(
+                "UPDATE workspaces SET message_credits_remaining = message_credits_remaining - 1 "
+                "WHERE id = ? AND message_credits_remaining > 0",
+                (workspace_id,),
+            ).rowcount
+            if changed != 1:
+                c.execute("ROLLBACK")
+                return "limited"
+            now = time.time()
+            c.execute(
+                "INSERT INTO execution_reservations "
+                "(user_id, workspace_id, agent_id, request_id, kind, status, created_at) "
+                "VALUES (?, ?, ?, ?, ?, 'reserved', ?)",
+                (user_id, workspace_id, assistant_id, request_id, kind, now),
+            )
+            c.execute(
+                "INSERT INTO credit_ledger (user_id, workspace_id, delta, reason, request_id, created_at) "
+                "VALUES (?, ?, -1, 'execution', ?, ?)",
+                (user_id, workspace_id, request_id, now),
+            )
+            c.execute("COMMIT")
+        return "reserved"
+
+    def finish_workspace_execution(self, user_id: int, request_id: str, success: bool) -> bool:
+        """Settle a reserved credit or issue an idempotent refund after a failed execution."""
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute(
+                "SELECT workspace_id, status FROM execution_reservations "
+                "WHERE user_id = ? AND request_id = ?",
+                (user_id, request_id),
+            ).fetchone()
+            if not row or row["status"] != "reserved":
+                c.execute("COMMIT")
+                return False
+            if success:
+                c.execute(
+                    "UPDATE execution_reservations SET status = 'settled', completed_at = ? "
+                    "WHERE user_id = ? AND request_id = ? AND status = 'reserved'",
+                    (time.time(), user_id, request_id),
+                )
+            else:
+                now = time.time()
+                c.execute(
+                    "UPDATE execution_reservations SET status = 'refunded', completed_at = ? "
+                    "WHERE user_id = ? AND request_id = ? AND status = 'reserved'",
+                    (now, user_id, request_id),
+                )
+                c.execute(
+                    "UPDATE workspaces SET message_credits_remaining = message_credits_remaining + 1 "
+                    "WHERE id = ?",
+                    (row["workspace_id"],),
+                )
+                c.execute(
+                    "INSERT INTO credit_ledger "
+                    "(user_id, workspace_id, delta, reason, request_id, created_at) "
+                    "VALUES (?, ?, 1, 'refund', ?, ?)",
+                    (user_id, row["workspace_id"], request_id, now),
+                )
+            c.execute("COMMIT")
+        return True
+
+    def release_api_usage(self, user_id: int, request_id: str) -> None:
+        with self._conn() as c:
+            c.execute(
+                "DELETE FROM api_usage_reservations WHERE user_id = ? AND request_id = ?",
+                (user_id, request_id),
+            )
+
+    def record_api_usage(self, user_id: int | None, assistant_id: str | None, request_id: str,
+                         model: str, input_tokens: int, output_tokens: int,
+                         cache_read_tokens: int, cache_creation_tokens: int,
+                         cost_usd: float, kind: str, success: bool = True,
+                         workspace_id: int | None = None) -> None:
+        """Persist provider usage only; never store the request, reply, or prompt content."""
+        now = time.time()
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            c.execute(
+                "INSERT OR IGNORE INTO api_usage_logs "
+                "(user_id, workspace_id, assistant_id, request_id, model, input_tokens, output_tokens, "
+                "cache_read_tokens, cache_creation_tokens, cost_usd, kind, status, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (user_id, workspace_id, assistant_id, request_id, model,
+                 max(0, input_tokens), max(0, output_tokens),
+                 max(0, cache_read_tokens), max(0, cache_creation_tokens), max(0.0, cost_usd),
+                 kind, "success" if success else "failed", now),
+            )
+            if user_id is not None:
+                c.execute("DELETE FROM api_usage_reservations WHERE user_id = ? AND request_id = ?",
+                          (user_id, request_id))
+            c.execute("COMMIT")
+
+    def request_waitlist(self, email: str, user_id: int | None, integration: str) -> bool:
+        email = normalize_email(email)
+        if len(email) > 254 or not EMAIL_RE.match(email):
+            raise AccountError("Please enter a valid email address.")
+        if integration not in {"sms", "calendar", "payments", "other"}:
+            raise AccountError("That connection isn't available for the waitlist.")
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO waitlist_requests (email, user_id, integration, created_at) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT(email, integration) DO UPDATE SET "
+                "user_id = COALESCE(excluded.user_id, waitlist_requests.user_id), "
+                "notified_at = CASE WHEN waitlist_requests.unsubscribed_at IS NOT NULL THEN NULL "
+                "ELSE waitlist_requests.notified_at END, unsubscribe_token_hash = NULL, unsubscribed_at = NULL",
+                (email, user_id, integration, time.time()),
+            )
+        return True
+
+    def pending_waitlist(self, integration: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, email, integration FROM waitlist_requests "
+                "WHERE integration = ? AND notified_at IS NULL AND unsubscribed_at IS NULL ORDER BY id",
+                (integration,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def issue_waitlist_unsubscribe_token(self, request_id: int) -> str | None:
+        token = secrets.token_urlsafe(32)
+        with self._conn() as c:
+            changed = c.execute(
+                "UPDATE waitlist_requests SET unsubscribe_token_hash = ? "
+                "WHERE id = ? AND notified_at IS NULL AND unsubscribed_at IS NULL",
+                (hashlib.sha256(token.encode()).hexdigest(), request_id),
+            ).rowcount
+        return token if changed else None
+
+    def mark_waitlist_notified(self, request_id: int) -> bool:
+        with self._conn() as c:
+            return c.execute(
+                "UPDATE waitlist_requests SET notified_at = ? "
+                "WHERE id = ? AND notified_at IS NULL AND unsubscribed_at IS NULL",
+                (time.time(), request_id),
+            ).rowcount == 1
+
+    def unsubscribe_waitlist(self, token: str) -> bool:
+        if not token or len(token) > 128:
+            return False
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        with self._conn() as c:
+            return c.execute(
+                "UPDATE waitlist_requests SET unsubscribed_at = ?, unsubscribe_token_hash = NULL "
+                "WHERE unsubscribe_token_hash = ? AND unsubscribed_at IS NULL",
+                (time.time(), digest),
+            ).rowcount == 1
 
     def end_session(self, token: str | None) -> None:
         if token:
@@ -278,6 +835,7 @@ class Store:
     @staticmethod
     def _row(r) -> dict:
         return {"id": r["id"], "build": json.loads(r["build_json"]), "active": bool(r["active"]),
+                "workspace_id": r["workspace_id"],
                 "billing_status": r["billing_status"], "billing_amount_cents": r["billing_amount_cents"],
                 "created_at": r["created_at"],
                 "updated_at": r["updated_at"]}
@@ -288,7 +846,9 @@ class Store:
                 "SELECT a.*, COALESCE(b.status, 'inactive') AS billing_status, "
                 "b.amount_cents AS billing_amount_cents FROM assistants a "
                 "LEFT JOIN assistant_billing b ON b.assistant_id = a.id "
-                "WHERE a.user_id = ? ORDER BY a.updated_at DESC", (user_id,)).fetchall()
+                "WHERE EXISTS (SELECT 1 FROM memberships m "
+                "WHERE m.workspace_id = a.workspace_id AND m.user_id = ?) "
+                "ORDER BY a.updated_at DESC", (user_id,)).fetchall()
         return [self._row(r) for r in rows]
 
     def get_assistant(self, user_id: int, aid: str) -> dict | None:
@@ -297,45 +857,79 @@ class Store:
                 "SELECT a.*, COALESCE(b.status, 'inactive') AS billing_status, "
                 "b.amount_cents AS billing_amount_cents FROM assistants a "
                 "LEFT JOIN assistant_billing b ON b.assistant_id = a.id "
-                "WHERE a.id = ? AND a.user_id = ?", (aid, user_id)).fetchone()
+                "WHERE a.id = ? AND EXISTS (SELECT 1 FROM memberships m "
+                "WHERE m.workspace_id = a.workspace_id AND m.user_id = ?)", (aid, user_id)).fetchone()
         return self._row(r) if r else None
 
-    def create_assistant(self, user_id: int, build: dict | None = None) -> dict:
+    def create_assistant(self, user_id: int, build: dict | None = None, workspace_id: int | None = None) -> dict:
         data = clean_build(build or blank_build())
         with self._conn() as c:
             c.execute("BEGIN IMMEDIATE")
-            count = c.execute("SELECT COUNT(*) FROM assistants WHERE user_id = ?", (user_id,)).fetchone()[0]
+            if workspace_id is not None:
+                if not ({"client_owner", "operator"} & self._workspace_roles(c, user_id, workspace_id)):
+                    workspace_id = None
+            else:
+                workspace_id = self._writable_workspace_id(c, user_id)
+            if workspace_id is None:
+                c.execute("ROLLBACK")
+                raise AccountError("Only a client owner or platform operator can add an assistant.")
+            count = c.execute("SELECT COUNT(*) FROM assistants WHERE workspace_id = ?", (workspace_id,)).fetchone()[0]
             if count >= MAX_ASSISTANTS:
                 c.execute("ROLLBACK")
                 raise AccountError(f"Your shelf holds up to {MAX_ASSISTANTS} assistants. Delete one to add another.")
             aid, now = secrets.token_urlsafe(9), time.time()
-            c.execute("INSERT INTO assistants (id, user_id, build_json, active, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)",
-                      (aid, user_id, json.dumps(data), now, now))
+            c.execute("INSERT INTO assistants "
+                      "(id, user_id, workspace_id, build_json, active, created_at, updated_at) "
+                      "VALUES (?, ?, ?, ?, 0, ?, ?)",
+                      (aid, user_id, workspace_id, json.dumps(data), now, now))
+            self._write_audit(c, workspace_id, user_id, "assistant.created", "assistant", aid,
+                              {"base": data.get("base")})
             c.execute("COMMIT")
         return self.get_assistant(user_id, aid)
 
     def update_assistant(self, user_id: int, aid: str, build: dict | None = None, active: bool | None = None) -> dict | None:
         with self._conn() as c:
             row = c.execute(
-                "SELECT a.build_json, b.status, b.amount_cents FROM assistants a "
+                "SELECT a.build_json, a.workspace_id, b.status, b.amount_cents FROM assistants a "
                 "LEFT JOIN assistant_billing b ON b.assistant_id = a.id "
-                "WHERE a.id = ? AND a.user_id = ?", (aid, user_id)).fetchone()
+                "WHERE a.id = ? AND EXISTS (SELECT 1 FROM memberships m "
+                "WHERE m.workspace_id = a.workspace_id AND m.user_id = ?) "
+                "AND EXISTS (SELECT 1 FROM memberships m WHERE m.workspace_id = a.workspace_id "
+                "AND m.user_id = ? AND m.role IN ('client_owner', 'operator'))",
+                (aid, user_id, user_id)).fetchone()
         if not row:
             return None
         sets, args = ["updated_at = ?"], [time.time()]
+        changed_fields = []
         if build is not None:
             data = clean_build(build)
+            previous = json.loads(row["build_json"])
+            changed_fields = [
+                key for key in ("name", "base", "personality", "skills", "knowledge", "guardrails", "integrations")
+                if previous.get(key) != data.get(key)
+            ]
             billed = row["amount_cents"]
             if row["status"] in ("active", "checkout_pending") and billed is not None:
-                amount = int(quote(Build(**data))["total_usd"] * 100)
-                if amount != billed:
+                previous_amount = int(quote(Build(**previous))["total_usd"] * 100)
+                next_amount = int(quote(Build(**data))["total_usd"] * 100)
+                previous_shape = (previous.get("base"), len(previous.get("skills", [])),
+                                  len(previous.get("knowledge", [])), tuple(sorted(previous.get("integrations", []))))
+                next_shape = (data.get("base"), len(data.get("skills", [])),
+                              len(data.get("knowledge", [])), tuple(sorted(data.get("integrations", []))))
+                price_changed = (next_amount != billed if previous_amount == billed
+                                 else next_shape != previous_shape)
+                if price_changed:
                     raise AccountError("This assistant's monthly price is locked while checkout or a subscription is active.")
             sets.append("build_json = ?")
             args.append(json.dumps(data))
         if active is not None and bool(active) != bool(row["status"] == "active"):
             raise AccountError("Live status follows the Stripe subscription. Manage billing from your shelf.")
         with self._conn() as c:
-            cur = c.execute(f"UPDATE assistants SET {', '.join(sets)} WHERE id = ? AND user_id = ?", (*args, aid, user_id))
+            cur = c.execute(f"UPDATE assistants SET {', '.join(sets)} WHERE id = ? AND workspace_id = ?",
+                            (*args, aid, row["workspace_id"]))
+            if cur.rowcount:
+                self._write_audit(c, row["workspace_id"], user_id, "assistant.updated", "assistant", aid,
+                                  {"changed_fields": changed_fields})
         return self.get_assistant(user_id, aid) if cur.rowcount else None
 
     def duplicate_assistant(self, user_id: int, aid: str) -> dict | None:
@@ -349,9 +943,12 @@ class Store:
     def delete_assistant(self, user_id: int, aid: str) -> bool:
         with self._conn() as c:
             row = c.execute(
-                "SELECT b.status, b.checkout_expires_at, b.stripe_subscription_id FROM assistants a "
+                "SELECT a.workspace_id, b.status, b.checkout_expires_at, b.stripe_subscription_id "
+                "FROM assistants a "
                 "LEFT JOIN assistant_billing b ON b.assistant_id = a.id "
-                "WHERE a.id = ? AND a.user_id = ?", (aid, user_id)).fetchone()
+                "WHERE a.id = ? AND EXISTS (SELECT 1 FROM memberships m "
+                "WHERE m.workspace_id = a.workspace_id AND m.user_id = ? "
+                "AND m.role IN ('client_owner', 'operator'))", (aid, user_id)).fetchone()
             if not row:
                 return False
             if row["stripe_subscription_id"] and row["status"] not in ("canceled", "incomplete_expired"):
@@ -359,7 +956,9 @@ class Store:
             if row["status"] == "checkout_pending" and row["checkout_expires_at"] \
                     and row["checkout_expires_at"] > time.time():
                 raise AccountError("Finish or wait for checkout to expire before deleting this assistant.")
-            return c.execute("DELETE FROM assistants WHERE id = ? AND user_id = ?", (aid, user_id)).rowcount == 1
+            self._write_audit(c, row["workspace_id"], user_id, "assistant.deleted", "assistant", aid)
+            return c.execute("DELETE FROM assistants WHERE id = ? AND workspace_id = ?",
+                             (aid, row["workspace_id"])).rowcount == 1
 
     def issue_go_live_code(self, user_id: int, aid: str, code: str, ttl_s: int = 600) -> bool:
         now = time.time()
@@ -413,6 +1012,11 @@ class Store:
                       expires_at: float, amount_cents: int) -> None:
         now = time.time()
         with self._conn() as c:
+            assistant = c.execute(
+                "SELECT workspace_id FROM assistants WHERE id = ? AND user_id = ?", (aid, user_id)
+            ).fetchone()
+            if not assistant:
+                return
             c.execute(
                 "INSERT INTO assistant_billing (assistant_id, user_id, checkout_session_id, checkout_url, "
                 "checkout_expires_at, amount_cents, status, updated_at) SELECT id, user_id, ?, ?, ?, ?, 'checkout_pending', ? "
@@ -423,6 +1027,8 @@ class Store:
                 "status = CASE WHEN assistant_billing.status = 'active' THEN 'active' ELSE 'checkout_pending' END, "
                 "updated_at = excluded.updated_at",
                 (session_id, url, expires_at, amount_cents, now, aid, user_id))
+            self._write_audit(c, assistant["workspace_id"], user_id, "billing.checkout_started",
+                              "assistant", aid, {"amount_cents": amount_cents})
 
     def apply_subscription_event(self, aid: str, user_id: int, customer_id: str | None,
                                 subscription_id: str, status: str, event_created: int) -> bool:
@@ -430,7 +1036,8 @@ class Store:
         active = status == "active"
         with self._conn() as c:
             c.execute("BEGIN IMMEDIATE")
-            owned = c.execute("SELECT 1 FROM assistants WHERE id = ? AND user_id = ?", (aid, user_id)).fetchone()
+            owned = c.execute("SELECT workspace_id FROM assistants WHERE id = ? AND user_id = ?",
+                              (aid, user_id)).fetchone()
             if not owned:
                 c.execute("ROLLBACK")
                 return False
@@ -449,6 +1056,8 @@ class Store:
             c.execute("UPDATE assistants SET active = ?, updated_at = ? WHERE id = ? AND user_id = ?",
                       (int(active), now, aid, user_id))
             c.execute("DELETE FROM go_live_codes WHERE assistant_id = ? AND user_id = ?", (aid, user_id))
+            self._write_audit(c, owned["workspace_id"], user_id, "billing.subscription_updated",
+                              "assistant", aid, {"status": status})
             c.execute("COMMIT")
         return True
 
@@ -458,8 +1067,9 @@ class Store:
         with self._conn() as c:
             c.execute("BEGIN IMMEDIATE")
             row = c.execute(
-                "SELECT assistant_id, user_id, event_created FROM assistant_billing "
-                "WHERE stripe_subscription_id = ?", (subscription_id,)).fetchone()
+                "SELECT b.assistant_id, b.user_id, b.event_created, a.workspace_id "
+                "FROM assistant_billing b JOIN assistants a ON a.id = b.assistant_id "
+                "WHERE b.stripe_subscription_id = ?", (subscription_id,)).fetchone()
             if not row:
                 c.execute("COMMIT")
                 return False
@@ -470,5 +1080,7 @@ class Store:
                       "WHERE stripe_subscription_id = ?", (status, event_created, now, subscription_id))
             c.execute("UPDATE assistants SET active = ?, updated_at = ? WHERE id = ? AND user_id = ?",
                       (int(active), now, row["assistant_id"], row["user_id"]))
+            self._write_audit(c, row["workspace_id"], row["user_id"], "billing.subscription_updated",
+                              "assistant", row["assistant_id"], {"status": status})
             c.execute("COMMIT")
         return True

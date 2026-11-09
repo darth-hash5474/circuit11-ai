@@ -33,12 +33,12 @@
   <!-- Log in / sign up -->
   <section class="auth-view" id="auth-view" hidden>
     <div class="auth-pitch">
-      <h1>Build your own <span class="hl">AI assistant</span>.</h1>
-      <p class="lead">Pick a job, give it a personality, teach it about your business, and try it out before you pay anything. Your assistants live on your own shelf.</p>
+      <h1>Build a business-ready <span class="hl">AI assistant</span> without code.</h1>
+      <p class="lead">Build a business assistant without code, add the information it needs, and try it with AI each day.</p>
       <ul class="auth-points">
         <li>No tech skills needed</li>
-        <li>Try every assistant for free first</li>
-        <li>Keep as many as you need on your shelf</li>
+        <li>Practice replies remain available when AI testing is limited</li>
+        <li>Clear monthly pricing before checkout</li>
       </ul>
     </div>
     <div class="panel auth-card">
@@ -98,6 +98,24 @@
         <button type="submit" class="btn danger-fill" id="delete-confirm">Delete everything</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog class="panel waitlist-dialog" id="waitlist-dialog" aria-labelledby="waitlist-title">
+    <div class="waitlist-dialog-head">
+      <div>
+        <p class="eyebrow">Join the waitlist</p>
+        <h2 id="waitlist-title">Join the waitlist</h2>
+      </div>
+      <button class="icon-btn" id="waitlist-close" type="button" aria-label="Close"></button>
+    </div>
+    <p id="waitlist-copy">This connection isn't available yet. Leave your email and we'll let you know once when it launches.</p>
+    <label class="label" for="waitlist-email">Email</label>
+    <input id="waitlist-email" type="email" autocomplete="email" maxlength="254" required>
+    <p class="auth-error" id="waitlist-error" role="alert"></p>
+    <div class="waitlist-actions">
+      <button class="btn" id="waitlist-submit" type="button">Join the waitlist</button>
+      <button class="btn ghost" id="waitlist-cancel" type="button">Not now</button>
+    </div>
   </dialog>
 
   <div id="workshop-view" hidden>
@@ -166,7 +184,7 @@
       <div class="price">
         <div class="price-total"><span id="price-total">$0</span><small>/month</small></div>
         <ul id="price-lines" class="price-lines"></ul>
-        <p class="muted tiny">Example prices. Final prices may change.</p>
+        <p class="muted tiny">Monthly price shown before checkout. Optional add-ons are itemized.</p>
       </div>
 
       <div class="booth-card">
@@ -174,7 +192,7 @@
           <b>Try it out</b>
           <span class="pill" id="ai-pill">Checking…</span>
         </div>
-        <p class="muted small">Try your AI assistant the way a customer would, before you pay anything.</p>
+        <p class="muted small">Try the AI each day. Practice replies are available when AI testing is limited.</p>
         <button class="btn booth-btn" id="booth-open" type="button">Test drive</button>
       </div>
     </aside>
@@ -246,7 +264,10 @@
     <div class="booth-stage">
       <div class="spotlight"><svg id="booth-figure" viewBox="0 0 260 340" aria-hidden="true"></svg></div>
       <div class="booth-chat">
-        <div class="booth-log" id="booth-log" aria-live="polite"></div>
+        <div class="booth-history">
+          <div class="booth-log" id="booth-log" aria-live="polite"></div>
+        </div>
+        <div class="booth-turn-count" id="booth-turn-count" aria-live="polite">AI test replies are subject to a daily account limit. Practice replies remain available.</div>
         <div class="samples">
           <span class="samples-label">Try asking</span>
           <div class="chips" id="booth-samples"></div>

@@ -6,22 +6,32 @@ choose where it works, and try it out before you pay anything. Every assistant y
 on your own shelf, ready to customize, test, or turn on and off.
 
 > Status: **workshop and demo prototype.** People can sign up, build AI assistants, and try six
-> fictional business websites with sample assistants. Per-assistant Stripe subscriptions and
-> go-live email verification are wired for testing; publishing a customer's own assistant and
-> connecting real business tools are not ready.
+> fictional business websites with sample assistants. Published website chat and per-assistant
+> Stripe subscriptions are wired for testing. Email, calendar, SMS, payments, and other external
+> connections are not implemented; waitlist requests are stored for a future one-time launch notice.
 
 ## Your account and shelf
 
-- Sign up or log in with an email and password. Each account sees only its own assistants.
+- Sign up or log in with an email and password. You see assistants in workspaces where you are a member.
+- Each account starts with a private workspace and a `client_owner` membership. Owners can add
+  existing accounts as `client_reviewer`; set `CORTEXMODS_OPERATOR_EMAIL` to grant the platform
+  operator role across workspaces. Reviewer inbox and client portal features are not implemented.
 - **My Shelf** is the home screen after login. Filter assistants by active status, customize,
   test drive, duplicate, delete, or turn them on and off.
 - **Add new assistant** opens the workshop. Changes are saved to that assistant on your shelf
   automatically.
 - Passwords are stored as scrypt hashes. Session tokens are random, stored hashed in SQLite,
   and sent in an HttpOnly, SameSite=Lax cookie.
-- Go-live uses an assistant-specific, one-time email code, followed by a monthly Stripe Checkout
-  subscription. The subscription becomes active only after a signed Stripe webhook confirms
-  payment. Subscription price is fixed while checkout is pending or active.
+- Checkout uses the configured monthly price for the selected job and add-ons. The shelf's Go live
+  flow uses a one-time email code before opening Stripe Checkout.
+  Subscriptions become active only after a signed Stripe webhook confirms payment, and the price is
+  fixed while checkout is pending or active.
+- The signed-in workshop test drive gets 30 AI messages per day on free accounts and 200 on accounts
+  with an active paid assistant. The count is server-side; practice replies remain available when
+  the daily AI allowance or service budget is used up.
+- Managed workspaces have atomic credit reservations, a ledger, and failure refunds. Existing
+  self-serve accounts keep their current per-assistant monthly message limits until managed billing
+  is introduced; workspace credit enforcement is applied only to operator-managed workspaces.
 - Account email verification and password reset are not available yet. Do not use this prototype
   as an account system for sensitive or production data.
 
@@ -116,16 +126,16 @@ external systems.
 
 ## Publishing to a customer's website or app
 
-That workflow is **not implemented yet**. At present, Go live verifies an email and processes a
-test subscription; it does not deploy the assistant. The Demo Lab demonstrates the six business
-problems, but it does not publish an assistant built in a customer's account.
+Website chat publishing is implemented for test use: it provides an owner-controlled snapshot,
+allowed-domain checks, and a public chat API. It does not connect external email, calendar, SMS, or
+payment services. The Demo Lab demonstrates the six business problems, but it does not connect
+those third-party tools.
 
-A practical website launch should provide a hosted assistant page and a copy/paste website chat
-widget, with a public chat API, allowed-domain controls, per-assistant rate and spend limits, and
-an owner-controlled pause/unpublish action. App integrations such as calendar booking or sending
-email must be connected and permissioned separately; the current skills describe capabilities but
-do not perform those actions. Do not promise production deployment or real-world actions until
-those pieces are built and tested.
+The current website-chat implementation includes a hosted assistant page, copy/paste widget,
+public chat API, allowed-domain checks, per-assistant rate and spend limits, and owner-controlled
+pause/unpublish. It remains a prototype and should be load-tested and reviewed before production.
+App integrations such as calendar booking or sending email must be connected and permissioned
+separately; the current skills describe capabilities but do not perform those actions.
 
 ## The setup helper and the test drive
 
@@ -135,19 +145,30 @@ those pieces are built and tested.
 - **Test drive:** talk to your assistant the way a customer would, before you pay anything. It
   runs on the real AI using your setup. "Try asking" offers one-click sample questions, and the
   **parts in use** tiles light up whenever your assistant uses a piece of info, a skill, or a rule.
+- Test-drive messages are counted per account and reset at midnight UTC. Failed AI calls don't
+  consume an allowance. Provider model, token, cache, and cost metadata are logged without message
+  text. The setup helper has its own usage kind and does not consume test-drive messages.
 - Without `ANTHROPIC_API_KEY` (or once the daily budget is used up), the setup helper takes a
   break and the test drive switches to clearly labeled practice replies.
 
 **Cost controls** (every visitor's message costs API money): a daily spend cap
-(`CORTEXMODS_DAILY_BUDGET_USD`, default $3, fails closed), a per-visitor rate limit, size
-limits on messages and builds, and a required `x-cortexmods` header on API calls.
+(`CORTEXMODS_DAILY_BUDGET_USD`, default $3, fails closed), a per-account daily spend cap
+(`CORTEXMODS_USER_DAILY_BUDGET_USD`), workspace spend reservations, per-assistant daily spend limits
+for live chat, per-visitor rate limits, size limits on messages and builds, and a required
+`x-cortexmods` header on API calls. `MODEL_CHEAP` routes greetings, classifications, and formatting;
+`MODEL_PREMIUM` handles other tasks, including unknown task kinds; and `MODEL_EMBEDDING` is reserved
+for embedding work. Model IDs must be supported by the configured Anthropic provider. Legacy
+`CORTEXMODS_MODEL_LIVE`, `CORTEXMODS_MODEL_TEST`, and `CORTEXMODS_MODEL` settings remain fallbacks.
+`MAX_STEPS` (default 8), `CORTEXMODS_TOKEN_BUDGET`, and
+`CORTEXMODS_EXECUTION_TIMEOUT_SECONDS` bound each model invocation. Vector retrieval and embedding
+calls are not implemented yet.
 
 ## Run it
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
-cp .env.example .env                 # add ANTHROPIC_API_KEY for the setup helper + test drive
+cp .env.example .env                 # configure model settings and ANTHROPIC_API_KEY
 python -m uvicorn web.main:app --reload    # then open http://127.0.0.1:8000
 python -m pytest -q
 ```
@@ -160,7 +181,9 @@ shelf/catalog.py        the parts bin: bases, personalities, skills, knowledge t
 shelf/tech.py           setup helper: parts sheet prompt, suggested setups, suggestion cleaning
 shelf/demo.py           test drive: the assistant's prompt from the setup, parts-in-use signals
 shelf/scenarios.py      fictional sample businesses and grounded practice replies
-shelf/llm.py            Claude wrapper, daily spend cap, fake model for tests
+shelf/llm.py            Claude wrapper, daily spend cap, usage/cost reporting, fake model
+shelf/execution.py      workspace spend/credit reservations, run limits, and content-free usage logging
+shelf/migrations.py     versioned, reversible SQLite schema upgrades
 web/main.py             FastAPI: workshop, billing, demo sites, and chat APIs
 web/templates/          the workshop page
 web/static/

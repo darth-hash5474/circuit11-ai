@@ -9,11 +9,11 @@ Build-a-Bear for AI agents:
   integrations -> the display stand (where it lives and what it connects to)
 
 This file is the single source of truth: the page fetches it from /api/catalog, and
-quote() prices a build with the same numbers. Prices are EXAMPLES until real pricing is set.
+quote() prices a build with the same numbers.
 """
 from dataclasses import asdict, dataclass, field
 
-# --------------------------------------------------------------------------- pricing (examples)
+# --------------------------------------------------------------------------- pricing
 PRICING = {
     "currency": "USD",
     "included_skills": 2,        # skills included in the base price
@@ -80,26 +80,38 @@ class Integration:
     name: str
     description: str
     icon: str
-    status: str = "preview"   # nothing is wired up yet; the UI says so
+    status: str = "available"
 
 
 BASES = (
-    Base("support", "Customer Helper", "Answers your customers' questions, day or night", "#2F6FED", "headset", 19,
+    Base("support", "Website FAQ & Lead Handoff",
+         "Answers from the business info you provide and lets customers leave a message for follow-up.",
+         "#2F6FED", "headset", 149,
          ("answer_faq", "handoff"), "Hi! How can I help you today?",
          ("What are your hours?", "My order arrived damaged. What now?", "Can I talk to a real person?")),
-    Base("sales", "Sales Helper", "Talks with people interested in buying and sets up calls", "#E8553D", "chart", 29,
+    Base("sales", "Inbound Sales Qualification Assistant",
+         "Answers product questions and asks qualifying questions of visitors who contact your business.",
+         "#E8553D", "chart", 199,
          ("qualify_leads", "book_meetings"), "Hey there! What brings you in today?",
          ("How much does it cost?", "We're a team of 12. Is this a fit?", "Can I see a demo this week?")),
-    Base("scheduler", "Appointment Booker", "Books, moves, and confirms appointments", "#1AAE7A", "calendar", 19,
+    Base("scheduler", "Appointment Request Assistant",
+         "Collects appointment requests; it can't check a calendar, book, or send confirmations.",
+         "#1AAE7A", "calendar", 149,
          ("book_meetings", "send_reminders"), "Hi! Want to book a time?",
          ("Can I book something for Tuesday afternoon?", "I need to move my appointment.", "Do you take walk-ins?")),
-    Base("tutor", "Tutor", "Helps students learn by giving hints, not answers", "#8B5CF6", "book", 19,
+    Base("tutor", "Guided Learning Assistant",
+         "Explains information you provide and offers practice questions; no course platform is connected.",
+         "#8B5CF6", "book", 149,
          ("explain_concepts", "quiz"), "Hi! What are you working on?",
          ("Just give me the answer to number 3.", "I don't get fractions at all.", "Can you quiz me before my test?")),
-    Base("ops", "Office Helper", "Handles everyday paperwork and emails for you", "#F2A900", "gear", 24,
+    Base("ops", "Internal Onboarding & Knowledge Assistant",
+         "Answers team questions from documents you provide; it doesn't sync with other workspaces.",
+         "#F2A900", "gear", 249,
          ("summarize", "draft_emails"), "Ready to help. What needs doing?",
          ("Summarize this week's customer emails.", "Draft a reply to a late-payment email.", "What's on my plate today?")),
-    Base("researcher", "Research Helper", "Looks things up and gives you a short summary", "#0EA5B7", "magnifier", 24,
+    Base("researcher", "Business Information Summary Assistant",
+         "Summarizes information you provide; it can't browse the web or search a vector database.",
+         "#0EA5B7", "magnifier", 249,
          ("summarize", "answer_faq"), "Hi! What should I look into?",
          ("What do our customers complain about most?", "Find me three competitors.", "Summarize our refund policy.")),
 )
@@ -129,12 +141,12 @@ PERSONALITIES = (
 SKILLS = (
     Skill("answer_faq", "Answer common questions", "Uses the info you give it to answer customers", "chat"),
     Skill("handoff", "Pass to a person", "Sends tricky questions to you or your staff", "hand"),
-    Skill("book_meetings", "Book appointments", "Finds an open time and books it", "calendar"),
-    Skill("send_reminders", "Send reminders", "Reminds people before their appointment", "bell"),
-    Skill("qualify_leads", "Find good customers", "Asks a few questions to see if someone is a good fit", "filter"),
-    Skill("draft_emails", "Write emails", "Writes email replies for you to check and send", "mail"),
-    Skill("summarize", "Sum things up", "Turns long emails and documents into short notes", "lines"),
-    Skill("take_orders", "Take orders", "Takes down what a customer wants to order", "cart"),
+    Skill("book_meetings", "Collect booking requests", "Helps a customer describe a request; it doesn't check a calendar or book.", "calendar"),
+    Skill("send_reminders", "Draft reminder text", "Writes a reminder for you to review; it doesn't send it.", "bell"),
+    Skill("qualify_leads", "Ask qualifying questions", "Asks visitors who contact your business a few questions about what they need.", "filter"),
+    Skill("draft_emails", "Draft email replies", "Writes email text in the chat for you to review and send.", "mail"),
+    Skill("summarize", "Summarize provided info", "Summarizes text and documents you add to the assistant.", "lines"),
+    Skill("take_orders", "Discuss order requests", "Helps a customer describe an order; it doesn't place orders or take payment.", "cart"),
     Skill("explain_concepts", "Explain things", "Explains ideas with hints and examples", "bulb"),
     Skill("quiz", "Practice questions", "Asks practice questions to check understanding", "check"),
 )
@@ -158,12 +170,12 @@ GUARDRAILS = (
 
 INTEGRATIONS = (
     Integration("website_chat", "Website chat", "A chat box on your website", "bubble"),
-    Integration("email", "Email", "Helps answer your email", "mail"),
-    Integration("calendar", "Calendar", "Works with Google Calendar or Outlook", "calendar"),
-    Integration("team_chat", "Team chat", "Sends alerts to your team in Slack or Discord", "team"),
-    Integration("sms", "Text messages", "Texts back and forth with customers", "phone"),
-    Integration("payments", "Payments", "Takes deposits and payments online", "card"),
-    Integration("webhooks", "Other apps", "Connects to other tools you use (setup help needed)", "plug"),
+    Integration("email", "Email", "Not available yet. Join the waitlist.", "mail", "waitlist"),
+    Integration("calendar", "Calendar", "Not available yet. Join the waitlist.", "calendar", "waitlist"),
+    Integration("team_chat", "Team chat", "Not available yet. Join the waitlist.", "team", "waitlist"),
+    Integration("sms", "Text messages", "Not available yet. Join the waitlist.", "phone", "waitlist"),
+    Integration("payments", "Payments", "Not available yet. Join the waitlist.", "card", "waitlist"),
+    Integration("webhooks", "Other apps", "Not available yet. Join the waitlist.", "plug", "waitlist"),
 )
 
 
@@ -190,6 +202,7 @@ class Build:
     knowledge: list[dict] = field(default_factory=list)   # {"type": "faq", "label": ..., "text": ...}
     guardrails: list[str] = field(default_factory=list)
     integrations: list[str] = field(default_factory=list)
+    custom_rules: list[str] = field(default_factory=list)   # accepted corrections; stored outside the build
 
 
 _IDS = {
@@ -200,6 +213,7 @@ _IDS = {
     "guardrails": {g.id for g in GUARDRAILS},
     "integrations": {i.id for i in INTEGRATIONS},
 }
+MAX_CUSTOM_RULES = 30
 LOCKED_GUARDRAILS = tuple(g.id for g in GUARDRAILS if g.locked)
 
 
@@ -227,6 +241,8 @@ def validate(build: Build) -> list[str]:
     missing = [g for g in LOCKED_GUARDRAILS if g not in build.guardrails]
     if missing:
         problems.append(f"required guardrails missing: {', '.join(missing)}")
+    if len(build.custom_rules) > MAX_CUSTOM_RULES or any(len(str(r)) > 300 for r in build.custom_rules):
+        problems.append(f"at most {MAX_CUSTOM_RULES} custom rules of 300 characters")
     if len(build.name) > 40:
         problems.append("name is too long (40 characters max)")
     return problems
@@ -246,9 +262,10 @@ def quote(build: Build) -> dict:
     if extra_knowledge:
         lines.append({"label": f"{extra_knowledge} extra piece(s) of info",
                       "usd": extra_knowledge * p["extra_knowledge_usd"]})
-    if build.integrations:
-        lines.append({"label": f"{len(build.integrations)} connection(s)",
-                      "usd": len(build.integrations) * p["integration_usd"]})
+    paid_integrations = [item for item in build.integrations if item == "website_chat"]
+    if paid_integrations:
+        lines.append({"label": "Website chat connection",
+                      "usd": len(paid_integrations) * p["integration_usd"]})
     return {"lines": lines, "total_usd": sum(line["usd"] for line in lines)}
 
 

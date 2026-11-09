@@ -46,8 +46,26 @@ def test_quote_itemizes():
     b = Build(base="support", skills=["answer_faq", "handoff", "summarize", "quiz"],
               knowledge=[{"type": "faq"}] * 4, integrations=["email", "calendar"], guardrails=LOCKED)
     q = quote(b)
-    assert q["total_usd"] == 19 + 2 * 5 + 1 * 2 + 2 * 4
-    assert [line["usd"] for line in q["lines"]] == [19, 10, 2, 8]
+    assert q["total_usd"] == 149 + 2 * 5 + 1 * 2
+    assert [line["usd"] for line in q["lines"]] == [149, 10, 2]
+
+
+def test_catalog_uses_business_tier_pricing():
+    prices = {base.id: base.price_usd for base in c.BASES}
+    assert prices == {
+        "support": 149, "sales": 199, "scheduler": 149,
+        "tutor": 149, "ops": 249, "researcher": 249,
+    }
+
+
+def test_unavailable_connections_are_waitlist_only_and_not_charged():
+    b = Build(base="support", integrations=["calendar", "sms", "payments"], guardrails=LOCKED)
+    assert quote(b)["total_usd"] == 149
+    assert quote(Build(base="support", integrations=["website_chat"], guardrails=LOCKED))["total_usd"] == 153
+    statuses = {item.id: item.status for item in c.INTEGRATIONS}
+    assert statuses["website_chat"] == "available"
+    assert all(statuses[item] == "waitlist" for item in ("email", "calendar", "team_chat", "sms", "payments", "webhooks"))
+    assert all("waitlist" in item.description.lower() for item in c.INTEGRATIONS if item.status == "waitlist")
 
 
 def test_empty_build_costs_nothing():

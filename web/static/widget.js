@@ -5,8 +5,10 @@
  * Bubble mode (default): a chat button in the bottom-right corner opens a chat panel.
  * Page mode (data-mode="page"): fills #cm-root on the hosted chat page.
  *
- * Safety: renders inside a shadow root (no clashes with the host site's CSS), all text is set
- * with textContent (never HTML), and the conversation lives only in memory.
+ * Honesty: the header always says "AI assistant" (this label can't be turned off), a disclosure line
+ * opens every chat, and "Talk to a person" hands the conversation to the business's team.
+ * Safety: renders inside a shadow root (no clashes with the host site's CSS), all text is set with
+ * textContent (never HTML). The conversation id and its secret token live only in memory.
  */
 (function () {
   "use strict";
@@ -18,12 +20,26 @@
   var API = new URL(script.src, location.href).origin;
   var history = [];
   var busy = false;
+  var convo = { id: null, token: null, lastSeen: 0, polling: null, withTeam: false, contactSaved: false };
 
   function el(tag, cls, text) {
     var node = document.createElement(tag);
     if (cls) node.className = cls;
     if (text != null) node.textContent = text;
     return node;
+  }
+
+  function post(path, body) {
+    return fetch(API + path, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) { return { ok: r.ok, status: r.status, data: data }; });
+    });
+  }
+
+  function remember(data) {
+    if (data && data.conversation_id) convo.id = data.conversation_id;
+    if (data && data.visitor_token) convo.token = data.visitor_token;
   }
 
   function mount(profile) {
@@ -44,7 +60,7 @@
     var wrap = el("div", pageMode ? "cm page" : "cm");
     var panel = el("section", "cm-panel");
     panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "Chat with " + profile.name);
+    panel.setAttribute("aria-label", "Chat with " + profile.name + ", an AI assistant");
     if (!pageMode) panel.hidden = true;
 
     var head = el("header", "cm-head");
@@ -55,6 +71,10 @@
     titles.appendChild(el("span", null, "AI assistant"));
     head.appendChild(dot);
     head.appendChild(titles);
+    var personBtn = el("button", "cm-person", "Talk to a person");
+    personBtn.type = "button";
+    personBtn.addEventListener("click", askForPerson);
+    head.appendChild(personBtn);
     if (!pageMode) {
       var close = el("button", "cm-close", "×");
       close.type = "button";
@@ -76,12 +96,14 @@
     form.appendChild(input);
     form.appendChild(send);
 
-    var foot = el("a", "cm-foot", "AI assistant by CortexMods");
-    foot.href = API + "/";
-    foot.target = "_blank";
-    foot.rel = "noopener";
+    var foot = null;
+    if (!profile.hide_branding) {
+      foot = el("a", "cm-foot", "Powered by CortexMods");
+      foot.href = "https://cortexmods.com";
+      foot.target = "_blank";
+      foot.rel = "noopener noreferrer";
+    }
 
-    // "Leave a message": the customer's name and contact details go to the business by email.
     var msgBar = null;
     var msgForm = null;
     if (profile.messages) {
@@ -96,14 +118,14 @@
     if (msgForm) panel.appendChild(msgForm);
     panel.appendChild(form);
     if (msgBar) panel.appendChild(msgBar);
-    panel.appendChild(foot);
+    if (foot) panel.appendChild(foot);
     wrap.appendChild(panel);
 
     var launcher = null;
     if (!pageMode) {
       launcher = el("button", "cm-launcher");
       launcher.type = "button";
-      launcher.setAttribute("aria-label", "Chat with " + profile.name);
+      launcher.setAttribute("aria-label", "Chat with " + profile.name + " (AI assistant)");
       launcher.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" ' +
         'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>';
       launcher.addEventListener("click", function () { toggle(panel.hidden); });
@@ -111,13 +133,14 @@
     }
     root.appendChild(wrap);
 
-    function field(label, input) {
+    function field(label, control) {
       var wrapLabel = el("label", "cm-field");
       wrapLabel.appendChild(el("span", null, label));
-      wrapLabel.appendChild(input);
+      wrapLabel.appendChild(control);
       return wrapLabel;
     }
 
+    // ---------------------------------------------------------------- leave a message
     function buildMessageForm() {
       var box = el("form", "cm-leave-form");
       box.hidden = true;
@@ -136,6 +159,8 @@
       box.appendChild(field("Your name", name));
       box.appendChild(field("How to reach you", contact));
       box.appendChild(field("Your message", note));
+      box.appendChild(el("p", "cm-consent-note", profile.consent_notice ||
+        "Your details are shared only with the business so they can reply."));
       box.appendChild(status);
       box.appendChild(actions);
       cancel.addEventListener("click", function () { showMessageForm(false); });
@@ -145,16 +170,14 @@
         busy = true;
         submit.disabled = true;
         status.textContent = "Sending…";
-        fetch(API + "/api/public/message", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ key: key, name: name.value.trim(), contact: contact.value.trim(), message: note.value.trim() }),
-        }).then(function (r) {
-          return r.json().catch(function () { return {}; }).then(function (data) { return { ok: r.ok, data: data }; });
+        post("/api/public/message", {
+          key: key, name: name.value.trim(), contact: contact.value.trim(), message: note.value.trim(),
+          conversation_id: convo.id, visitor_token: convo.token,
         }).then(function (res) {
           if (res.ok) {
             name.value = ""; contact.value = ""; note.value = "";
             status.textContent = "";
+            convo.contactSaved = true;
             showMessageForm(false);
             bubble("note", res.data.message || "Thanks! Your message was sent.");
           } else {
@@ -185,8 +208,117 @@
       if (open) msgForm.prefill(); else input.focus();
     }
 
-    function bubble(who, text) {
-      var b = el("div", "cm-msg " + who, text);
+    // ---------------------------------------------------------------- handoff: contact with consent
+    function offerContactForm() {
+      if (convo.contactSaved || log.querySelector(".cm-contact")) return;
+      var box = el("form", "cm-contact");
+      box.appendChild(el("p", "cm-contact-title", "Want the team to reach you if you leave this page?"));
+      var contact = el("input");
+      contact.maxLength = 120;
+      contact.placeholder = "Email or phone number";
+      contact.setAttribute("aria-label", "Email or phone number");
+      contact.autocomplete = "email";
+      var consentLabel = el("label", "cm-consent");
+      var consent = el("input");
+      consent.type = "checkbox";
+      consentLabel.appendChild(consent);
+      consentLabel.appendChild(el("span", null, profile.consent_notice ||
+        "Share this with the business so a person can reply about this conversation."));
+      var save = el("button", "cm-send", "Share");
+      save.type = "submit";
+      var status = el("p", "cm-leave-status");
+      box.appendChild(contact);
+      box.appendChild(consentLabel);
+      box.appendChild(save);
+      box.appendChild(status);
+      box.addEventListener("submit", function (e) {
+        e.preventDefault();
+        if (!consent.checked) { status.textContent = "Please tick the box to agree first."; return; }
+        save.disabled = true;
+        post("/api/public/contact", {
+          key: key, conversation_id: convo.id, visitor_token: convo.token, contact: contact.value.trim(), consent: true,
+        }).then(function (res) {
+          if (res.ok) {
+            convo.contactSaved = true;
+            box.remove();
+            bubble("note", res.data.message || "Thanks. The team can reach you there.");
+            addRemoveLink();
+          } else {
+            status.textContent = res.data.error || "Couldn't save that. Please try again.";
+            save.disabled = false;
+          }
+        }).catch(function () { status.textContent = "Couldn't reach the business."; save.disabled = false; });
+      });
+      log.appendChild(box);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function addRemoveLink() {
+      var remove = el("button", "cm-offer", "Remove my contact details");
+      remove.type = "button";
+      remove.addEventListener("click", function () {
+        post("/api/public/contact", { key: key, conversation_id: convo.id, visitor_token: convo.token, contact: "" })
+          .then(function (res) {
+            if (res.ok) { convo.contactSaved = false; remove.remove(); bubble("note", res.data.message); }
+          });
+      });
+      log.appendChild(remove);
+    }
+
+    function handoffStarted(data) {
+      convo.withTeam = true;
+      personBtn.disabled = true;
+      personBtn.textContent = "Team notified";
+      if (data.ask_contact) offerContactForm();
+      startPolling();
+    }
+
+    function askForPerson() {
+      if (convo.withTeam) return;
+      personBtn.disabled = true;
+      post("/api/public/handoff", { key: key, conversation_id: convo.id, visitor_token: convo.token })
+        .then(function (res) {
+          if (res.ok) {
+            remember(res.data);
+            bubble("bot", res.data.reply);
+            handoffStarted(res.data);
+          } else {
+            personBtn.disabled = false;
+            bubble("note", res.data.error || "Couldn't reach the team. Please try again.");
+          }
+        }).catch(function () {
+          personBtn.disabled = false;
+          bubble("note", "Couldn't reach the team. Check your connection and try again.");
+        });
+    }
+
+    // Show team replies (and approved drafts) while a person has the conversation.
+    function startPolling() {
+      if (convo.polling || !convo.id || !convo.token) return;
+      var tries = 0;
+      convo.polling = setInterval(function () {
+        if (++tries > 360) { clearInterval(convo.polling); convo.polling = null; return; }   // stop after ~30 min
+        var url = API + "/api/public/conversation?key=" + encodeURIComponent(key) +
+          "&conversation_id=" + encodeURIComponent(convo.id) + "&visitor_token=" + encodeURIComponent(convo.token) +
+          "&after=" + convo.lastSeen;
+        fetch(url).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+          if (!data) return;
+          (data.messages || []).forEach(function (m) {
+            convo.lastSeen = Math.max(convo.lastSeen, m.id);
+            if (m.sender === "human") {
+              bubble("human", m.content, "Team member");
+              history.push({ role: "assistant", content: m.content.slice(0, 1000) });
+            }
+          });
+          if (data.status === "resolved") { clearInterval(convo.polling); convo.polling = null; }
+        }).catch(function () {});
+      }, 5000);
+    }
+
+    function bubble(who, text, label) {
+      var b = el("div", "cm-msg " + who);
+      if (label) b.appendChild(el("small", "cm-who", label));
+      b.appendChild(document.createTextNode(text));
       log.appendChild(b);
       log.scrollTop = log.scrollHeight;
       return b;
@@ -198,6 +330,8 @@
       if (open) input.focus();
     }
 
+    bubble("note", (profile.disclosure || "You're chatting with an AI assistant.") +
+      (profile.human_hours ? " People on the team reply during business hours (" + profile.human_hours + ")." : ""));
     bubble("bot", profile.greeting);
     if (profile.status === "paused") bubble("note", "This assistant is taking a break right now. Please contact the business directly.");
 
@@ -210,18 +344,17 @@
       bubble("you", text);
       busy = true;
       send.disabled = true;
-      var typing = bubble("bot typing", "…");
-      fetch(API + "/api/public/chat", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ key: key, messages: history.slice(-12) }),
-      }).then(function (r) {
-        return r.json().catch(function () { return {}; }).then(function (data) { return { ok: r.ok, data: data }; });
+      var typing = convo.withTeam ? null : bubble("bot typing", "…");
+      post("/api/public/chat", {
+        key: key, messages: history.slice(-12), conversation_id: convo.id, visitor_token: convo.token,
       }).then(function (res) {
-        typing.remove();
+        if (typing) typing.remove();
+        remember(res.data);
         if (res.ok && res.data.reply) {
           history.push({ role: "assistant", content: res.data.reply.slice(0, 1000) });
           bubble("bot", res.data.reply);
+          if (res.data.handoff_note) bubble("bot", res.data.handoff_note);
+          if (res.data.handoff) handoffStarted(res.data);
           if (res.data.offer_message && msgForm) {
             var offer = el("button", "cm-offer", "Leave a message for the business");
             offer.type = "button";
@@ -231,10 +364,17 @@
           }
         } else {
           history.pop();  // let them try again
-          bubble("note", res.data.error || "Something went wrong. Please try again.");
+          if (res.data.handoff_note) {
+            bubble("bot", res.data.handoff_note);
+            handoffStarted(res.data);
+          } else if (res.status === 402 || res.data.status) {
+            bubble("note", "The assistant can't answer right now. Please contact the business directly.");
+          } else {
+            bubble("note", res.data.error || "Something went wrong. Please try again.");
+          }
         }
       }).catch(function () {
-        typing.remove();
+        if (typing) typing.remove();
         history.pop();
         bubble("note", "Couldn't reach the assistant. Check your connection and try again.");
       }).then(function () {
@@ -255,6 +395,10 @@
       color: script.getAttribute("data-color"),
       status: script.getAttribute("data-status"),
       messages: script.getAttribute("data-messages") === "on",
+      disclosure: script.getAttribute("data-disclosure"),
+      human_hours: script.getAttribute("data-hours"),
+      consent_notice: script.getAttribute("data-consent"),
+      hide_branding: script.getAttribute("data-hide-branding") === "on",
     });
     return;
   }

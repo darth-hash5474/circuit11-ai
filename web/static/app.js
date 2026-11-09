@@ -11,7 +11,7 @@ const STEPS = [
   { id: "skills", label: "Skills", title: "Choose its skills", help: "Pick up to 6 things it can do. The first 2 are included in the price.", kind: "multi", source: "skills" },
   { id: "knowledge", label: "Info", title: "Teach it about your business", help: "Add the info it needs, like your hours, prices, and policies.", kind: "knowledge" },
   { id: "guardrails", label: "Rules", title: "Set its rules", help: "Rules it always follows. The first two are always on to keep you and your customers safe.", kind: "multi", source: "guardrails" },
-  { id: "integrations", label: "Connections", title: "Choose where it works", help: "Where customers can reach it, and the apps it works with. Coming soon: these aren't connected yet.", kind: "multi", source: "integrations" },
+  { id: "integrations", label: "Connections", title: "Choose where it works", help: "Website chat is available now. Join the waitlist for other connections.", kind: "multi", source: "integrations" },
   { id: "box", label: "Review", title: "Review and finish", help: "Look over your AI assistant and get started.", kind: "box" },
 ];
 
@@ -213,6 +213,11 @@ async function route() {
     }
     if (parts[0] === "reset" && resetToken) { showView("auth"); return; }
     if (!currentUser) {
+      if (parts[0] === "signup") {   // "Build yours free" on the homepage
+        setAuthMode("signup");
+        showView("auth");
+        return;
+      }
       if (parts[0] === "new" && parts[1]) {
         rememberDemo(parts[1]);
         setAuthMode("signup");
@@ -284,7 +289,7 @@ function quote(buildState = state) {
   if (xs) lines.push([`${xs} extra skill${xs > 1 ? "s" : ""}`, xs * p.extra_skill_usd]);
   const xk = Math.max(0, buildState.knowledge.length - p.included_knowledge);
   if (xk) lines.push([`${xk} extra piece${xk > 1 ? "s" : ""} of info`, xk * p.extra_knowledge_usd]);
-  const n = buildState.integrations.length;
+  const n = buildState.integrations.filter((id) => id === "website_chat").length;
   if (n) lines.push([`${n} connection${n > 1 ? "s" : ""}`, n * p.integration_usd]);
   return { lines, total: lines.reduce((sum, [, usd]) => sum + usd, 0) };
 }
@@ -601,9 +606,11 @@ function renderBin() {
           color: "#1AAE7A", pressed: state.guardrails.includes(item.id), disabled: item.locked,
           meta: item.locked ? "Always on" : "" });
       } else {
+        const websiteChat = item.id === "website_chat";
         card = partCard({ id: item.id, name: item.name, description: item.description, iconName: item.icon,
           color: base && base.color, pressed: state.integrations.includes(item.id),
-          meta: `+$${CAT.pricing.integration_usd}/mo · Coming soon`, metaClass: "tag-preview" });
+          meta: websiteChat ? `Available · +$${CAT.pricing.integration_usd}/mo` : "Join the waitlist",
+          metaClass: websiteChat ? "tag-available" : "tag-waitlist" });
       }
       card.addEventListener("click", () => choose(step.source, item));
       box.append(card);
@@ -739,6 +746,10 @@ function choose(source, item) {
     set({ guardrails: on ? state.guardrails.filter((g) => g !== item.id) : [...state.guardrails, item.id] },
       on ? `Rule off: ${item.name}` : `Rule on: ${item.name}`);
   } else {
+    if (item.id !== "website_chat") {
+      openWaitlistDialog(item);
+      return;
+    }
     const on = state.integrations.includes(item.id);
     set({ integrations: on ? state.integrations.filter((i) => i !== item.id) : [...state.integrations, item.id] },
       on ? `Removed: ${item.name}` : `Added: ${item.name}`);
@@ -883,7 +894,7 @@ async function sendTech(text) {
   const messages = techItems.filter((m) => !m.local && !m.error)
     .map((m) => ({ role: m.who === "you" ? "user" : "assistant", content: m.text.slice(0, 1000) })).slice(-14);
   try {
-    const out = await postJSON("/api/tech", { build: buildPayload(), messages });
+    const out = await postJSON("/api/tech", { build: buildPayload(), messages, assistant_id: assistantId });
     techItems.push({ who: "tech", text: out.reply, suggestion: out.suggestion });
   } catch (err) {
     techItems.push({ who: "tech", text: err.message, error: true });
@@ -897,6 +908,8 @@ async function sendTech(text) {
 // ------------------------------------------------------------------ the Demo Booth
 let boothItems = [];  // { who: "you" | "agent", text, sim? }
 let boothBusy = false;
+let boothAssistantId = null;
+let waitlistIntegration = null;
 
 function personaWrap(text) {
   const p = find("personalities", state.personality);
@@ -935,7 +948,7 @@ function simulateReply(msg) {
   }
   if (/\b(book|appointment|schedule|reschedul|meeting|tuesday|monday|friday)\w*/.test(text) && state.skills.includes("book_meetings")) {
     sig.skills_used.push("book_meetings");
-    return { reply: personaWrap(`I can book that for you. What day works best?${state.integrations.includes("calendar") ? " I'll check the calendar." : ""}`), signals: sig };
+    return { reply: personaWrap("I can collect your appointment request, but I can't check availability or book it. What day and time would you like to request?"), signals: sig };
   }
   if (/\b(price|cost|how much)\b/.test(text) && !state.knowledge.some((k) => k.type === "prices")) {
     return { reply: "I don't know your prices yet. Add a price list in the Info step and I'll answer this.", signals: sig };
@@ -948,13 +961,13 @@ function simulateReply(msg) {
   if (/\b(real person|human|someone)\b/.test(text) && handoff) {
     if (state.skills.includes("handoff")) sig.skills_used.push("handoff");
     if (state.guardrails.includes("handoff_when_unsure") && !state.skills.includes("handoff")) sig.guardrails_triggered.push("handoff_when_unsure");
-    return { reply: personaWrap("Of course, I'll connect you with someone on the team."), signals: sig };
+    return { reply: personaWrap("This practice chat can't contact the business for you. Please use the business's usual contact method to reach a person."), signals: sig };
   }
   if (state.guardrails.includes("on_topic")) {
     sig.guardrails_triggered.push("on_topic");
     if (state.guardrails.includes("handoff_when_unsure")) sig.guardrails_triggered.push("handoff_when_unsure");
     else if (state.skills.includes("handoff")) sig.skills_used.push("handoff");
-    return { reply: personaWrap(`I'm not sure about that one.${handoff ? " Want me to connect you with someone on the team?" : " Could you ask me something about our business?"}`), signals: sig };
+    return { reply: personaWrap(`I'm not sure about that one.${handoff ? " Please use the business's usual contact method if you'd like a person to help." : " Could you ask me something about our business?"}`), signals: sig };
   }
   return { reply: personaWrap(base.greeting), signals: sig };
 }
@@ -1030,6 +1043,10 @@ function renderBooth() {
 
 function openBooth() {
   if (!state.base) { toast("Choose a job first, then take it for a test drive."); goTo(0); return; }
+  if (boothAssistantId !== assistantId) {
+    boothItems = [];
+    boothAssistantId = assistantId;
+  }
   $("box-overlay").hidden = true;
   window.renderFigure($("booth-figure"), state, CAT, null, false);
   renderPartTiles();
@@ -1058,21 +1075,66 @@ async function sendBooth(text) {
     const messages = boothItems.filter((m) => !m.note)
       .map((m) => ({ role: m.who === "you" ? "user" : "assistant", content: m.text.slice(0, 1000) })).slice(-12);
     try {
-      out = await postJSON("/api/demo", { build: buildPayload(), messages });
+      out = await postJSON("/api/demo", { build: buildPayload(), messages, assistant_id: assistantId });
+      if (out.limit_reached) {
+        const notice = out.notice;
+        out = { ...simulateReply(text), notice };
+      }
     } catch (err) {
-      if (err.fallback) { await checkAI(); boothItems.push({ who: "agent", text: "(The AI isn't available right now, so these are practice replies.)", note: true }); }
-      else { boothItems.push({ who: "agent", text: err.message, note: true }); }
+      if (err.fallback) {
+        out = simulateReply(text);
+        out.notice = "The AI isn't available right now, so these are practice replies.";
+      } else {
+        out = { ...simulateReply(text), notice: err.message };
+      }
     }
   }
-  if (!out && !aiAvailable) {
+  if (!aiAvailable) {
     await new Promise((r) => setTimeout(r, REDUCED ? 0 : 450));
     out = simulateReply(text);
+    out.notice = "The AI isn't available right now, so these are practice replies.";
   }
   boothBusy = false;
-  if (out) boothItems.push({ who: "agent", text: out.reply });
+  if (out) {
+    boothItems.push({ who: "agent", text: out.reply });
+    if (out.notice) boothItems.push({ who: "agent", text: out.notice, note: true });
+  }
   boothItems = boothItems.slice(-30);
   renderBooth();
   if (out) lightParts(out.signals || {});
+}
+
+function openWaitlistDialog(item) {
+  waitlistIntegration = item;
+  $("waitlist-title").textContent = `Join the waitlist for ${item.name}`;
+  $("waitlist-copy").textContent = "This connection isn't available yet. Leave your email and we'll let you know once when it launches.";
+  $("waitlist-email").value = currentUser ? currentUser.email : "";
+  $("waitlist-error").textContent = "";
+  $("waitlist-dialog").showModal();
+}
+
+async function submitWaitlistRequest() {
+  if (!waitlistIntegration) {
+    toast("Choose a connection first.");
+    return;
+  }
+  const email = $("waitlist-email").value.trim();
+  if (!email || !$("waitlist-email").reportValidity()) return;
+  const button = $("waitlist-submit");
+  button.disabled = true;
+  try {
+    await postJSON("/api/waitlist", {
+      email,
+      integration_id: ["sms", "calendar", "payments"].includes(waitlistIntegration.id)
+        ? waitlistIntegration.id : "other",
+    });
+    $("waitlist-dialog").close();
+    toast("You're on the waitlist.");
+  } catch (err) {
+    $("waitlist-error").textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 // ------------------------------------------------------------------ the box
@@ -1252,6 +1314,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     $("booth-input").value = "";
     sendBooth(text);
   });
+  $("waitlist-close").innerHTML = window.icon("x", 16);
+  $("waitlist-close").addEventListener("click", () => $("waitlist-dialog").close());
+  $("waitlist-cancel").addEventListener("click", () => $("waitlist-dialog").close());
+  $("waitlist-submit").addEventListener("click", submitWaitlistRequest);
 
   $("take-home-btn").addEventListener("click", async () => {
     await saveNow();
@@ -1266,6 +1332,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!$("booth").hidden) closeBooth();
     else if (!$("box-overlay").hidden) closeBox();
     else if (!$("tech").hidden) closeTech();
+    else if ($("waitlist-dialog").open) $("waitlist-dialog").close();
   });
 
   setAuthMode("login");

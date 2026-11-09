@@ -27,7 +27,9 @@
   </main>
   <script src="/static/widget.js" data-mode="page" data-cortexmods-key="{{ key }}" data-name="{{ profile.name }}"
           data-greeting="{{ profile.greeting }}" data-color="{{ profile.color }}" data-status="{{ profile.status }}"
-          data-messages="{{ 'on' if profile.messages else '' }}"></script>
+          data-messages="{{ 'on' if profile.messages else '' }}" data-disclosure="{{ profile.disclosure }}"
+          data-hours="{{ profile.human_hours }}" data-consent="{{ profile.consent_notice }}"
+          data-hide-branding="{{ 'on' if profile.hide_branding else '' }}"></script>
   {% endif %}
 </body>
 </html>

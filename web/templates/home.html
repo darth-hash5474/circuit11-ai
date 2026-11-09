@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Cortex Mods · An AI assistant for your website that knows when to get a person</title>
+  <meta name="description" content="Build an AI chat assistant for your small business in the browser. It answers from your own info, says it's an AI, and hands tricky questions to you. Start free, no card needed.">
+  {% if site %}<link rel="canonical" href="{{ site }}/">{% endif %}
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Cortex Mods · AI website assistant for small businesses">
+  <meta property="og:description" content="Answers customer questions from your own info, says it's an AI, and passes tricky ones to you. Start free.">
+  {% if site %}<meta property="og:url" content="{{ site }}/">{% endif %}
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Cortex Mods · AI website assistant for small businesses">
+  <meta name="twitter:description" content="Answers customer questions from your own info and passes tricky ones to you. Start free.">
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/home.css">
+  <script src="/static/home.js" defer></script>
+  <script type="application/ld+json">
+  {"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Cortex Mods",
+   "applicationCategory": "BusinessApplication", "operatingSystem": "Web",
+   "description": "Build an AI chat assistant for your small business website. It answers from your own information, discloses that it is an AI, and hands conversations to a person when needed.",
+   "offers": [{"@type": "Offer", "price": "0", "priceCurrency": "USD", "name": "Free"},
+              {"@type": "Offer", "price": "{{ from_price }}", "priceCurrency": "USD", "name": "Paid, per assistant per month (from)"}]}
+  </script>
+</head>
+<body>
+<header class="h-top">
+  <a class="h-brand" href="/"><img src="/static/logo.svg" alt="" width="28" height="28"> Cortex Mods</a>
+  <nav class="h-nav" aria-label="Main">
+    <a href="#how">How it works</a>
+    <a href="#pricing">Pricing</a>
+    <a href="/demos">Live demos</a>
+    <a href="/app#/login">Log in</a>
+    <a class="h-btn h-btn-small" href="/app#/signup">Build yours free</a>
+  </nav>
+</header>
+
+<main>
+  <section class="h-hero">
+    <div class="h-hero-copy">
+      <p class="h-eyebrow">For local shops, clinics, salons, trades, and service businesses</p>
+      <h1>Stop answering the same questions all day.</h1>
+      <p class="h-lede">Build an AI assistant for your website in your browser. It answers customers from the information
+        <em>you</em> give it, says up front that it's an AI, and hands anything tricky to you, with a short summary waiting in your inbox.</p>
+      <div class="h-cta-row">
+        <a class="h-btn" href="/app#/signup">Build yours free</a>
+        <a class="h-btn h-btn-ghost" href="/demos">Try a live demo first</a>
+      </div>
+      <p class="h-fine">Free to build, test, and put on your website ({{ free_messages }} customer messages a month). No credit card.</p>
+    </div>
+    <div class="h-hero-demo" aria-label="Example conversation">
+      <div class="h-chat">
+        <div class="h-chat-head"><span class="h-dot"></span><div><b>Bella's Grooming</b><small>AI assistant</small></div></div>
+        <p class="h-msg h-you">Do you take large dogs on Saturdays?</p>
+        <p class="h-msg h-bot">We do! Saturday grooms for big dogs start at $60, and we're open 8 to 5. Want me to note a time you'd like?</p>
+        <p class="h-msg h-you">My dog bit a groomer last time. Is that a problem?</p>
+        <p class="h-msg h-bot">That's one for the team, so I've passed it to them. They reply during business hours (Tue-Sat 8 AM-5 PM CT).</p>
+        <p class="h-chat-note">Example conversation. Try a real one in the <a href="/demos">Demo Lab</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="h-strip" aria-label="Highlights">
+    <div><b>Your info, your answers</b><span>It answers from what you give it and says "I'm not sure" instead of guessing.</span></div>
+    <div><b>Always says it's an AI</b><span>Never pretends to be a person, with a "Talk to a person" button in every chat.</span></div>
+    <div><b>You stay in control</b><span>Risky topics like refunds, pricing, legal, and medical go to you, not the AI.</span></div>
+  </section>
+
+  <section id="how" class="h-section">
+    <h2>Live on your website in four steps</h2>
+    <ol class="h-steps">
+      <li><b>Pick a job and a personality.</b> Front desk, booking requests, sales questions, internal FAQ.</li>
+      <li><b>Teach it your business.</b> Paste your hours, prices, policies, and FAQs. Nothing to install.</li>
+      <li><b>Test drive it.</b> Chat with it like a customer would. The parts it used light up so you can see why it answered.</li>
+      <li><b>Paste one line on your site.</b> A chat bubble appears. No website? Share your hosted chat page link or a QR code.</li>
+    </ol>
+    <a class="h-btn" href="/app#/signup">Start building, free</a>
+  </section>
+
+  <section class="h-section h-alt">
+    <h2>Everything a small business needs. Nothing it doesn't.</h2>
+    <div class="h-grid">
+      <article><h3>Hands off to a person</h3><p>When a customer asks for a human, hits a topic you've flagged, or the AI isn't sure, the chat goes to your team inbox with a short summary, and you get an email.</p></article>
+      <article><h3>Honest about wait times</h3><p>Customers are told exactly when you'll reply, based on the business hours you set. It never makes up a response time.</p></article>
+      <article><h3>Approve before it emails</h3><p>When a customer leaves a message, the AI drafts a reply. You approve it, edit it, or toss it before anything is sent.</p></article>
+      <article><h3>Learns from your corrections</h3><p>Mark a reply as wrong and add a note. Cortex Mods suggests a new rule, and nothing changes until you accept it.</p></article>
+      <article><h3>Test it before customers do</h3><p>Built-in trick questions check that it won't reveal its setup, give medical or legal advice, or wander off topic. Add your own questions too.</p></article>
+      <article><h3>See what customers ask</h3><p>Every question, which ones it couldn't answer, and the gaps worth adding to its info.</p></article>
+      <article><h3>Built-in cost limits</h3><p>Monthly message allowances and daily spending caps mean no surprise bills, ever.</p></article>
+      <article><h3>Private by default</h3><p>Conversations are encrypted at rest and deleted on a schedule you choose. Export or delete everything with one click.</p></article>
+    </div>
+  </section>
+
+  <section class="h-section">
+    <h2>Pick a starting point</h2>
+    <div class="h-grid h-jobs">
+      {% for b in bases %}
+      <article><h3>{{ b.name }}</h3><p>{{ b.tagline }}</p><p class="h-price">${{ b.price_usd }}/month when you upgrade</p></article>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section id="pricing" class="h-section h-alt">
+    <h2>Simple pricing. Start free.</h2>
+    <div class="h-plans">
+      <article class="h-plan">
+        <h3>Free</h3>
+        <p class="h-amount">$0</p>
+        <ul>
+          <li>Build and test as many assistants as you like (up to 25)</li>
+          <li>Put them on your website or a hosted chat page</li>
+          <li>{{ free_messages }} customer messages a month per assistant</li>
+          <li>Team inbox, handoffs, and email alerts</li>
+        </ul>
+        <a class="h-btn h-btn-ghost" href="/app#/signup">Start free</a>
+      </article>
+      <article class="h-plan h-plan-main">
+        <h3>Paid, per assistant</h3>
+        <p class="h-amount">${{ from_price }}<small>-${{ to_price }}/month</small></p>
+        <ul>
+          <li>{{ paid_messages }} customer messages a month</li>
+          <li>Higher daily test-drive allowance</li>
+          <li>Price shown in the workshop before you pay: the job's price, plus ${{ pricing.extra_skill_usd }} per extra skill and ${{ pricing.extra_knowledge_usd }} per extra piece of info beyond what's included</li>
+          <li>Billed monthly and renews automatically. Cancel any time online from Manage billing.</li>
+        </ul>
+        <a class="h-btn" href="/app#/signup">Build yours free, upgrade later</a>
+      </article>
+    </div>
+    {% if booking %}<p class="h-center">Rather have us set it up for you? <a href="{{ booking }}">Book a setup call</a>.</p>{% endif %}
+  </section>
+
+  <section class="h-section">
+    <h2>See it with a real business</h2>
+    <p class="h-center">Six sample businesses, each with its own assistant. Ask them anything.</p>
+    <div class="h-demos">
+      {% for s in scenarios %}<a href="/demos/{{ s.id }}"><b>{{ s.business }}</b><span>{{ s.category }}</span></a>{% endfor %}
+    </div>
+  </section>
+
+  <section class="h-section h-alt" id="faq">
+    <h2>Questions owners ask</h2>
+    <details><summary>Do I need to be technical?</summary><p>No. You fill in plain-language steps. Putting it on your site means pasting one line, or sharing a link if you don't have a website.</p></details>
+    <details><summary>Will it make things up?</summary><p>It's told to answer only from your info and to say it isn't sure otherwise. Topics you flag go straight to a person, and you can test it with trick questions before it goes live.</p></details>
+    <details><summary>Will customers know it's an AI?</summary><p>Yes, always. The chat is labeled "AI assistant", it says so when asked, and there's a "Talk to a person" button.</p></details>
+    <details><summary>What can't it do yet?</summary><p>It doesn't book into your calendar, send text messages, take payments, or connect to your email inbox. It collects requests and passes them to you. Calendar, text messages, and payments are coming; you can Join the waitlist inside the workshop.</p></details>
+    <details><summary>What happens if I go over my messages?</summary><p>Nothing is charged. Once the month's messages are used, customers are asked to contact you directly until next month, and you get an email before that happens.</p></details>
+    <details><summary>How do I cancel?</summary><p>Online, any time, from Manage billing on your shelf. Your free plan stays.</p></details>
+  </section>
+
+  <section class="h-final">
+    <h2>Let your website answer the easy questions.</h2>
+    <a class="h-btn" href="/app#/signup">Build yours free</a>
+    <p class="h-fine">No credit card. Questions? <a href="mailto:{{ contact }}">{{ contact }}</a></p>
+  </section>
+</main>
+
+<footer class="h-foot">
+  <span>© Cortex Mods · Wichita, Kansas</span>
+  <nav><a href="/demos">Demos</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:{{ contact }}">Contact</a></nav>
+</footer>
+</body>
+</html>

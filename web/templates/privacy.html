@@ -7,7 +7,7 @@
 <div class="lg-summary">
   <strong>The short version</strong>
   <ul>
-    <li>We collect only what we need to run Cortex Mods: your email, your assistants, and basic billing records.</li>
+    <li>We collect account and workspace details, assistant setups, billing records, and limited service-usage metadata.</li>
     <li>When someone chats with an assistant, their messages are sent to our AI provider (Anthropic) to write a reply.</li>
     <li>We don't sell your data, and we don't use it for advertising.</li>
     <li>You can delete your account and everything in it at any time.</li>
@@ -27,7 +27,10 @@ chat with an owner's assistant on the owner's website, on a Cortex Mods chat pag
   <tr><td>Your assistants</td><td>Everything you put in them: name, job, personality, skills, info about your business, and rules.</td></tr>
   <tr><td>Websites you list</td><td>So your assistant only works on the sites you choose.</td></tr>
   <tr><td>Billing records</td><td>Subscription status and amount. Card details are handled by Stripe; we never see or store your card number.</td></tr>
+  <tr><td>Workspace membership</td><td>The account email and role of each person an owner or operator adds to a workspace, so we can control access.</td></tr>
+  <tr><td>Service usage and audit records</td><td>Model names, token counts, costs, and metadata about workspace or assistant changes. These records do not include chat or setup content.</td></tr>
   <tr><td>A login cookie</td><td>One cookie that keeps you logged in. We don't use advertising or tracking cookies.</td></tr>
+  <tr><td>Waitlist requests</td><td>Your email and the connection you asked about, so we can send one notice if it becomes available. You can unsubscribe or ask us to delete it at any time.</td></tr>
 </table>
 
 <h2>What happens when a visitor chats</h2>
@@ -57,8 +60,10 @@ own privacy policy.</p>
 <ul>
   <li>Your account and assistants: until you delete them.</li>
   <li>Customer questions and replies, and messages customers leave for a business: 30 days.</li>
+  <li>Waitlist requests: until you unsubscribe or ask us to delete them.</li>
   <li>Login sessions: up to 30 days. Confirmation codes and reset links: minutes, then they're useless.</li>
   <li>Billing records: as long as the law requires us to keep them, even after you delete your account.</li>
+  <li>Content-free usage and audit records: retained for service accounting and security. Account deletion removes the workspace and account-linked content, but pseudonymous record IDs and change metadata may remain.</li>
   <li>Backups: copies of our database are kept for a short time to recover from accidents, then deleted.</li>
 </ul>
 
@@ -71,8 +76,9 @@ own privacy policy.</p>
 
 <h2>Security</h2>
 <p>Passwords are hashed, login cookies can't be read by scripts, one-time links and codes are stored only in scrambled
-form, and connections to the live service are encrypted. No system is perfectly secure, so if something goes wrong
-that affects your data, we'll tell you.</p>
+form, and connections to the live service are encrypted. The current SQLite database does not encrypt assistant or
+visitor-message content at the field level; access is restricted by account and workspace permissions. No system is
+perfectly secure, so if something goes wrong that affects your data, we'll tell you.</p>
 
 <h2>Children</h2>
 <p>Cortex Mods accounts are for businesses and adults. We don't knowingly collect information from children under 13.</p>

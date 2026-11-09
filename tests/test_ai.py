@@ -1,12 +1,16 @@
 """The Tech, the Demo Booth, the spend cap, and the AI endpoints. Fake models only."""
 from types import SimpleNamespace
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
 
 from shelf import demo, tech
 from shelf.catalog import LOCKED_GUARDRAILS
-from shelf.llm import BudgetExceeded, ClaudeLLM, FakeLLM, LLMError, SpendLedger, call_cost
+from shelf.execution import (
+    CreditsExhausted, ExecutionGuard, ExecutionLimitReached, execute_logged,
+)
+from shelf.llm import BudgetExceeded, ClaudeLLM, FakeLLM, LLMError, SpendLedger, call_cost, model_for_task
 from shelf.accounts import Store
 from web.main import RateLimiter, create_app
 
@@ -27,7 +31,7 @@ def tech_says(reply="What kind of business do you run?", suggestion=None):
 
 # --------------------------------------------------------------------------- the Tech
 def test_tech_prompt_knows_every_part():
-    for part in ("support", "book_meetings", "no_advice", "website_chat", "always on", "COMING SOON",
+    for part in ("support", "book_meetings", "no_advice", "website_chat", "waitlist-only",
                  "NOT technical", '"rules" (not guardrails)'):
         assert part in tech.SYSTEM
 
@@ -60,7 +64,8 @@ def test_ask_tech_sends_build_as_context():
 # --------------------------------------------------------------------------- the Demo Booth
 def test_demo_prompt_built_from_the_build():
     p = demo.system_prompt(SALON)
-    assert "You are Snip" in p and "ai appointment booker" in p.lower()
+    assert "You are Snip" in p and "appointment request assistant" in p.lower()
+    assert "can't check a calendar" in p
     assert "warm person at the front counter" in p and "book_meetings" in p
     # Sound human: no stock opener to parrot, and explicit guidance against canned phrases and repetition.
     assert "Typical opener" not in p and "Here's what I found:" not in p.split("How to sound")[0]
@@ -93,9 +98,140 @@ def test_ledger_fails_closed(tmp_path):
         led.check()
 
 
-def test_unknown_model_priced_conservatively():
-    u = SimpleNamespace(input_tokens=0, output_tokens=1_000_000)
-    assert call_cost("claude-future-9", u) == 50.0 and call_cost("claude-opus-5-5", u) == 20.0
+def test_model_settings_separate_live_and_test_calls_with_legacy_fallback(monkeypatch):
+    monkeypatch.setenv("CORTEXMODS_MODEL_LIVE", "live-model")
+    monkeypatch.setenv("CORTEXMODS_MODEL_TEST", "test-model")
+    monkeypatch.setenv("CORTEXMODS_MODEL", "legacy-model")
+    assert model_for_task("live_chat") == "live-model"
+    assert model_for_task("test_drive") == "test-model"
+    monkeypatch.delenv("CORTEXMODS_MODEL_LIVE")
+    monkeypatch.delenv("CORTEXMODS_MODEL_TEST")
+    assert model_for_task("live_chat") == "legacy-model"
+    assert model_for_task("test_drive") == "legacy-model"
+
+
+def test_model_router_uses_configured_tiers_and_defaults_unknown_tasks_to_premium(monkeypatch):
+    monkeypatch.setenv("MODEL_PREMIUM", "premium-from-config")
+    monkeypatch.setenv("MODEL_CHEAP", "cheap-from-config")
+    monkeypatch.setenv("MODEL_EMBEDDING", "embedding-from-config")
+    assert model_for_task("greeting") == "cheap-from-config"
+    assert model_for_task("classification") == "cheap-from-config"
+    assert model_for_task("formatting") == "cheap-from-config"
+    assert model_for_task("tool_use") == "premium-from-config"
+    assert model_for_task("unrecognized-task") == "premium-from-config"
+    assert model_for_task("embedding") == "embedding-from-config"
+
+
+def test_model_router_requires_embedding_model(monkeypatch):
+    monkeypatch.delenv("MODEL_EMBEDDING", raising=False)
+    with pytest.raises(LLMError, match="embedding model isn't configured"):
+        model_for_task("embedding")
+
+
+def test_execution_guard_halts_at_step_token_and_time_limits():
+    guard = ExecutionGuard(max_steps=2, token_budget=5, timeout_seconds=10)
+    guard.before_step()
+    guard.before_step()
+    with pytest.raises(ExecutionLimitReached) as step:
+        guard.before_step()
+    assert step.value.status == "step_limit_reached"
+
+    token_guard = ExecutionGuard(max_steps=2, token_budget=5, timeout_seconds=10)
+    token_guard.before_step()
+    with pytest.raises(ExecutionLimitReached) as budget:
+        token_guard.record_tokens(6)
+    assert budget.value.status == "budget_reached"
+
+    ticks = iter([1.0, 3.0])
+    timeout_guard = ExecutionGuard(max_steps=2, token_budget=5, timeout_seconds=1, clock=lambda: next(ticks))
+    with pytest.raises(ExecutionLimitReached) as timeout:
+        timeout_guard.before_step()
+    assert timeout.value.status == "timeout_reached"
+
+
+def test_execute_logged_settles_managed_workspace_credit_and_usage(tmp_path):
+    store = Store(tmp_path / "workspace.db")
+    user_id = store.create_user("metered@example.com", "correct horse 42")
+    workspace_id = store.workspace_id_for_user(user_id)
+    with store._conn() as c:
+        c.execute(
+            "UPDATE workspaces SET managed_by_operator = 1, message_credits_remaining = 1 WHERE id = ?",
+            (workspace_id,),
+        )
+
+    class MeteredFake(FakeLLM):
+        def ask(self, system, messages, output_format, task="test_drive"):
+            result = super().ask(system, messages, output_format, task=task)
+            self.last_model = "configured-test-model"
+            self.last_input_tokens = 3
+            self.last_output_tokens = 2
+            self.last_cost = 0.001
+            return result
+
+    llm = MeteredFake([tech_says("Done.")])
+    result = execute_logged(
+        store, user_id, None, "managed-request", "live_chat", 1.0,
+        lambda: llm,
+        lambda guarded: guarded.ask("system", [{"role": "user", "content": "hello"}], tech.TechReply),
+        reserve_usd=0.1, workspace_id=workspace_id,
+    )
+    assert result.reply == "Done."
+    with store._conn() as c:
+        assert c.execute(
+            "SELECT message_credits_remaining FROM workspaces WHERE id = ?", (workspace_id,)
+        ).fetchone()[0] == 0
+        assert c.execute(
+            "SELECT status, workspace_id FROM api_usage_logs WHERE request_id = 'managed-request'"
+        ).fetchone()[:] == ("success", workspace_id)
+        assert c.execute(
+            "SELECT status FROM execution_reservations WHERE request_id = 'managed-request'"
+        ).fetchone()[0] == "settled"
+
+    with pytest.raises(CreditsExhausted):
+        execute_logged(
+            store, user_id, None, "no-credit", "live_chat", 1.0,
+            lambda: MeteredFake([tech_says("No.")]),
+            lambda guarded: guarded.ask("system", [{"role": "user", "content": "hello"}], tech.TechReply),
+            reserve_usd=0.1, workspace_id=workspace_id,
+        )
+
+
+def test_execute_logged_refunds_managed_credit_when_operation_fails(tmp_path):
+    store = Store(tmp_path / "workspace.db")
+    user_id = store.create_user("refund@example.com", "correct horse 42")
+    workspace_id = store.workspace_id_for_user(user_id)
+    with store._conn() as c:
+        c.execute(
+            "UPDATE workspaces SET managed_by_operator = 1, message_credits_remaining = 1 WHERE id = ?",
+            (workspace_id,),
+        )
+
+    class UnusedFake(FakeLLM):
+        def __init__(self):
+            super().__init__([])
+            self.last_model = None
+
+    def fail(_):
+        raise LLMError("provider unavailable")
+
+    with pytest.raises(LLMError, match="provider unavailable"):
+        execute_logged(
+            store, user_id, None, "failed-request", "live_chat", 1.0,
+            UnusedFake, fail, reserve_usd=0.1, workspace_id=workspace_id,
+        )
+    with store._conn() as c:
+        assert c.execute(
+            "SELECT message_credits_remaining FROM workspaces WHERE id = ?", (workspace_id,)
+        ).fetchone()[0] == 1
+        assert c.execute(
+            "SELECT status FROM execution_reservations WHERE request_id = 'failed-request'"
+        ).fetchone()[0] == "refunded"
+
+
+def test_cost_computation_uses_configured_token_rates():
+    usage = SimpleNamespace(input_tokens=1000, output_tokens=500,
+                            cache_creation_input_tokens=200, cache_read_input_tokens=300)
+    assert call_cost("claude-sonnet-5-5", usage) == pytest.approx(0.00756)
 
 
 def fake_client(parsed, stop="end_turn"):
@@ -104,29 +240,48 @@ def fake_client(parsed, stop="end_turn"):
     def parse(**kw):
         sent.update(kw)
         return SimpleNamespace(parsed_output=parsed, stop_reason=stop, model=kw["model"],
-                               usage=SimpleNamespace(input_tokens=1000, output_tokens=500))
+                               usage=SimpleNamespace(input_tokens=1000, output_tokens=500,
+                                                     cache_creation_input_tokens=200,
+                                                     cache_read_input_tokens=300))
     return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(parse=parse))), sent
+
+
+def configure_test_model(monkeypatch):
+    monkeypatch.setenv("CORTEXMODS_MODEL_TEST", "claude-sonnet-5-5")
 
 
 def test_claude_wrapper_records_cost_and_sends_settings(tmp_path, monkeypatch):
     monkeypatch.delenv("CORTEXMODS_MODEL", raising=False)
+    configure_test_model(monkeypatch)
     led = SpendLedger(tmp_path / "s.db", daily_limit_usd=5)
     client, sent = fake_client(tech.TechReply(reply="hi", suggestion=None))
-    out = ClaudeLLM(budget=led, client=client).ask("sys", [{"role": "user", "content": "x"}], tech.TechReply)
+    llm = ClaudeLLM(budget=led, client=client)
+    out = llm.ask("sys", [{"role": "user", "content": "x"}], tech.TechReply)
     assert out.reply == "hi"
-    assert sent["model"] == "claude-opus-5-5" and sent["output_config"] == {"effort": "low"} and sent["fallbacks"] == "default"
-    assert led.spent_today() == pytest.approx(call_cost("claude-opus-5-5", SimpleNamespace(input_tokens=1000, output_tokens=500)))
+    assert sent["model"] == "claude-sonnet-5-5"
+    assert sent["max_tokens"] == 4000 and sent["cache_control"] == {"type": "ephemeral"}
+    assert sent["output_config"] == {"effort": "low"} and sent["fallbacks"] == "default"
+    assert led.spent_today() == pytest.approx(call_cost(
+        "claude-sonnet-5-5", SimpleNamespace(input_tokens=1000, output_tokens=500,
+                                              cache_creation_input_tokens=200,
+                                              cache_read_input_tokens=300),
+    ))
+    assert (llm.last_model, llm.last_input_tokens, llm.last_output_tokens) == ("claude-sonnet-5-5", 1000, 500)
+    assert (llm.last_cache_creation_tokens, llm.last_cache_read_tokens) == (200, 300)
 
 
-def test_claude_wrapper_refuses_over_budget_without_calling(tmp_path):
+def test_claude_wrapper_refuses_over_budget_without_calling(tmp_path, monkeypatch):
+    configure_test_model(monkeypatch)
     led = SpendLedger(tmp_path / "s.db", daily_limit_usd=0)
     client, sent = fake_client(None)
+    llm = ClaudeLLM(budget=led, client=client)
     with pytest.raises(BudgetExceeded):
-        ClaudeLLM(budget=led, client=client).ask("s", [], tech.TechReply)
-    assert sent == {}
+        llm.ask("s", [], tech.TechReply)
+    assert sent == {} and llm.last_model is None
 
 
-def test_claude_wrapper_refusal_is_billed_then_raised(tmp_path):
+def test_claude_wrapper_refusal_is_billed_then_raised(tmp_path, monkeypatch):
+    configure_test_model(monkeypatch)
     led = SpendLedger(tmp_path / "s.db", daily_limit_usd=5)
     client, _ = fake_client(None, stop="refusal")
     with pytest.raises(LLMError, match="declined"):
@@ -161,14 +316,54 @@ def test_tech_endpoint_returns_work_order(tmp_path):
     assert r.status_code == 200
     body = r.json()
     assert body["suggestion"]["guardrails"][:2] == LOCKED and body["suggestion"]["base"] == "scheduler"
+    assert "message_credits_remaining" not in c.get("/api/me").json()["user"]
+    with sqlite3.connect(tmp_path / "shelf.db") as db:
+        row = db.execute("SELECT kind, status FROM api_usage_logs").fetchone()
+        assert row == ("setup_helper", "success")
+        assert db.execute("SELECT COUNT(*) FROM test_drive_reservations").fetchone()[0] == 0
 
 
 def test_demo_endpoint_returns_reply_and_signals(tmp_path):
+    private_message = "What are your hours? PRIVATE-MESSAGE-MUST-NOT-BE-STORED"
     c, llm = app_with(tmp_path, [{"reply": "We're open 9-6, Tuesday to Saturday!", "used_knowledge": [1],
                                   "skills_used": [], "guardrails_triggered": []}])
-    r = c.post("/api/demo", json=chat("What are your hours?"), headers=H)
+    r = c.post("/api/demo", json=chat(private_message), headers=H)
     assert r.status_code == 200 and r.json()["signals"]["used_knowledge"] == [1]
     assert "You are Snip" in llm.calls[0]["system"]
+    assert llm.calls[0]["task"] == "test_drive"
+    assert c.get("/api/me").json()["user"]["email"] == "owner@example.com"
+    with sqlite3.connect(tmp_path / "shelf.db") as db:
+        usage = db.execute(
+            "SELECT kind, status, model, input_tokens, output_tokens FROM api_usage_logs"
+        ).fetchone()
+        drive = db.execute("SELECT status FROM test_drive_reservations").fetchone()
+    assert usage == ("test_drive", "success", "fake-model", 0, 0)
+    assert drive == ("completed",)
+    assert private_message.encode() not in (tmp_path / "shelf.db").read_bytes()
+
+
+def test_demo_exhausted_daily_allowance_returns_practice_notice(tmp_path):
+    c, llm = app_with(tmp_path, [])
+    user_id = c.get("/api/me").json()["user"]["id"]
+    store = Store(tmp_path / "shelf.db")
+    for i in range(30):
+        assert store.reserve_test_drive(user_id, f"used-{i}", 30) == "reserved"
+        assert store.finish_test_drive(user_id, f"used-{i}", success=True)
+    response = c.post("/api/demo", json=chat(), headers=H)
+    assert response.json()["limit_reached"] is True
+    assert "practice" in response.json()["notice"].lower()
+    assert llm.calls == []
+
+
+def test_demo_duplicate_request_id_does_not_run_or_charge_twice(tmp_path):
+    c, llm = app_with(tmp_path, [{"reply": "We're open 9-6.", "used_knowledge": [1],
+                                  "skills_used": [], "guardrails_triggered": []}])
+    headers = {**H, "x-request-id": "demo-retry-1"}
+    assert c.post("/api/demo", json=chat(), headers=headers).status_code == 200
+    duplicate = c.post("/api/demo", json=chat(), headers=headers)
+    assert duplicate.status_code == 409
+    assert duplicate.json() == {"status": "request_already_processed"}
+    assert len(llm.calls) == 1
 
 
 def test_demo_needs_a_base(tmp_path):
@@ -244,3 +439,12 @@ def test_rate_limit_is_per_account_not_shared(tmp_path):
     assert alice.post("/api/tech", json=chat(), headers=H).status_code == 200
     assert alice.post("/api/tech", json=chat(), headers=H).status_code == 429
     assert bob.post("/api/tech", json=chat(), headers=H).status_code == 200  # Alice's limit isn't Bob's
+
+
+def test_demo_failure_refunds_daily_test_drive_reservation(tmp_path):
+    c, _ = app_with(tmp_path, [LLMError("AI error 529")])
+    response = c.post("/api/demo", json=chat(), headers=H)
+    assert response.status_code == 503
+    with sqlite3.connect(tmp_path / "shelf.db") as db:
+        reservations = db.execute("SELECT status FROM test_drive_reservations").fetchall()
+    assert reservations == [("refunded",)]

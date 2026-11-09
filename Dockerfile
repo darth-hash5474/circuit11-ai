@@ -20,4 +20,5 @@ COPY --chown=app:app web ./web
 USER app
 EXPOSE 8080
 
-CMD ["uvicorn", "web.main:app", "--host", "0.0.0.0", "--port", "8080"]
+# --no-access-log: the app writes its own access log without query strings (they can carry tokens).
+CMD ["uvicorn", "web.main:app", "--host", "0.0.0.0", "--port", "8080", "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "*"]

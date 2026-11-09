@@ -181,7 +181,10 @@ def test_customer_chat_on_an_allowed_site(tmp_path):
     env = Env(tmp_path, [say()])
     key = env.live(env.assistant())
     r = env.chat(key)
-    assert r.status_code == 200 and r.json() == {"reply": "We're open 9 to 6, Tuesday to Saturday.", "offer_message": False}
+    body = r.json()
+    assert r.status_code == 200 and body["reply"] == "We're open 9 to 6, Tuesday to Saturday."
+    assert body["offer_message"] is False and body["handoff"] is False
+    assert body["conversation_id"].startswith("c_") and len(body["visitor_token"]) > 20   # server-side transcript
     assert r.headers["access-control-allow-origin"] == SITE
     system = env.llm.calls[0]["system"]
     assert "real customers" in system and "Never say anything was booked" in system and "AI assistant" in system
@@ -229,6 +232,44 @@ def test_monthly_allowance_and_failed_replies_dont_count(tmp_path, monkeypatch):
     assert env.chat(key).status_code == 200 and env.chat(key).status_code == 200
     full = env.chat(key)
     assert full.status_code == 429 and "message limit" in full.json()["error"]
+
+
+def test_managed_credit_exhaustion_returns_structured_402_and_refunds_legacy_count(tmp_path):
+    env = Env(tmp_path, [say()])
+    aid = env.assistant()
+    key = env.live(aid)
+    workspace_id = env.store.workspace_id_for_assistant(env.uid, aid)
+    with env.store._conn() as c:
+        c.execute(
+            "UPDATE workspaces SET managed_by_operator = 1, message_credits_remaining = 0 WHERE id = ?",
+            (workspace_id,),
+        )
+
+    response = env.chat(key)
+    assert response.status_code == 402
+    assert response.json() == {"status": "credits_exhausted", "action_required": "upgrade_tier"}
+    assert env.owner.get(f"/api/assistants/{aid}/publication").json()["usage"]["used"] == 0
+    assert env.llm.calls == []
+
+
+def test_live_chat_returns_structured_result_when_token_budget_is_reached(tmp_path, monkeypatch):
+    monkeypatch.setenv("CORTEXMODS_TOKEN_BUDGET", "1")
+
+    class OverBudgetFake(FakeLLM):
+        def ask(self, system, messages, output_format, task="test_drive"):
+            result = super().ask(system, messages, output_format, task=task)
+            self.last_model = "test-model"
+            self.last_input_tokens = 2
+            return result
+
+    llm = OverBudgetFake([say()])
+    env = Env(tmp_path, llm_factory=lambda: llm)
+    aid = env.assistant()
+    key = env.live(aid)
+    response = env.chat(key)
+    assert response.status_code == 429
+    assert response.json() == {"status": "budget_reached"}
+    assert env.owner.get(f"/api/assistants/{aid}/publication").json()["usage"]["used"] == 0
 
 
 def test_per_visitor_limit(tmp_path):
@@ -314,7 +355,9 @@ def test_bubble_info_only_for_allowed_sites_and_nothing_private(tmp_path):
     assert r.status_code == 200 and r.headers["access-control-allow-origin"] == SITE
     info = r.json()
     assert info["name"] == "Snip" and info["status"] == "live" and info["color"].startswith("#")
-    assert set(info) == {"name", "job", "greeting", "color", "status", "messages"}
+    assert set(info) == {"name", "job", "greeting", "color", "status", "messages", "disclosure", "human_hours",
+                         "handoff", "consent_notice", "hide_branding"}
+    assert "AI assistant" in info["disclosure"] and "9-6" not in str(info)          # never the business's info
     assert "owner@example.com" not in r.text and "Open 9-6" not in r.text
     other = visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "https://evil.example"})
     assert other.status_code == 403 and "access-control-allow-origin" not in other.headers

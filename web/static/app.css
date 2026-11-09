@@ -168,7 +168,10 @@ h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: -0.02em; line-height: 1.2
 .part-desc { display: block; font-size: 13px; color: var(--muted); line-height: 1.35; margin-top: 2px; }
 .part-meta { font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; }
 .part-meta.tag-suggested:not(:empty) { color: var(--ok); }
-.part-meta.tag-preview { font-weight: 600; }
+.part-meta.tag-waitlist { max-width: 128px; white-space: normal; text-align: center; padding: 5px 8px; border-radius: 999px;
+  background: #FFF1C2; color: #704B00; font-size: 11px; line-height: 1.15; }
+.part-card.on .part-meta.tag-waitlist { display: inline; }
+.part-meta.tag-available { color: var(--ok); }
 .part-check { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--part); color: #fff; opacity: 0; transform: scale(.4); transition: opacity .15s, transform .2s cubic-bezier(.3, 1.6, .5, 1); }
 .part-card.on { border-color: var(--part); background: color-mix(in srgb, var(--part) 9%, var(--surface)); box-shadow: 0 3px 0 color-mix(in srgb, var(--part) 55%, transparent); }
 .part-card.on .studs i { background: var(--part); }
@@ -177,7 +180,6 @@ h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: -0.02em; line-height: 1.2
 .part-card.on .part-meta { display: none; }
 .part-card.locked { cursor: default; }
 .part-card.locked .part-meta { display: inline; color: var(--ok); }
-
 .bin-nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .box-ready { padding: 14px; border-radius: 12px; background: var(--surface-2); border: 1px dashed var(--line-strong); color: var(--muted); }
 
@@ -392,7 +394,9 @@ body.no-scroll { overflow: hidden; }
 .booth .fig-stand { fill: #2A2C31; } .booth .fig-stand-top { fill: #35383F; } .booth .fig-stud-empty { fill: #2A2C31; }
 
 .booth-chat { display: flex; flex-direction: column; min-height: 0; background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .08); border-radius: 16px; overflow: hidden; }
+.booth-history { position: relative; display: flex; flex: 1; min-height: 160px; }
 .booth-log { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 10px; min-height: 160px; }
+.booth-turn-count { padding: 0 14px 8px; text-align: right; color: rgba(241, 239, 233, .62); font-size: 11px; }
 .booth .bubble { font-size: 15px; max-width: 80%; }
 .booth .bubble.agent { background: #1E2026; border-color: #2C2F38; color: #F1EFE9; }
 .booth .bubble.you { background: var(--accent); color: var(--accent-ink); }
@@ -405,6 +409,7 @@ body.no-scroll { overflow: hidden; }
 .chip.sample:hover { border-color: var(--accent); }
 .booth-form { display: flex; gap: 8px; padding: 12px 14px 14px; border-top: 1px solid rgba(255, 255, 255, .06); }
 .booth-form input { background: #1A1B20; border-color: #2C2F38; color: #F1EFE9; }
+.booth-form input:disabled, .booth-form button:disabled { opacity: .55; cursor: not-allowed; }
 
 /* ---------- parts in use: tiles that light up when a part is used ---------- */
 .parts-in-use { padding: 12px 20px 18px; border-top: 1px solid rgba(255, 255, 255, .08); background: linear-gradient(#18191D, #141518); }
@@ -497,6 +502,14 @@ body.no-scroll { overflow: hidden; }
 .confirm-dialog h2 { margin: 0 0 8px; font-size: 20px; }
 .confirm-dialog p { font-size: 14px; }
 .confirm-dialog input { width: 100%; }
+.waitlist-dialog { width: min(520px, calc(100vw - 32px)); border: 1px solid var(--line); color: var(--ink); }
+.waitlist-dialog::backdrop { background: rgba(10, 12, 16, .62); backdrop-filter: blur(3px); }
+.waitlist-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.waitlist-dialog-head h2 { margin: 3px 0 0; font-size: 20px; }
+.waitlist-dialog > p:not(.eyebrow) { line-height: 1.55; }
+.waitlist-dialog input { width: 100%; }
+.waitlist-actions { display: grid; gap: 8px; margin-top: 18px; }
+.waitlist-actions .btn { width: 100%; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
 .btn.danger-fill { background: #B42318; border-color: #B42318; color: #fff; }
 @media (prefers-color-scheme: dark) { .text-action.danger { color: #FF938A; } }
