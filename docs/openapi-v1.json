@@ -483,6 +483,11 @@
             "title": "Answered",
             "type": "boolean"
           },
+          "credits_charged": {
+            "description": "Message credits taken from the workspace for this run.",
+            "title": "Credits Charged",
+            "type": "integer"
+          },
           "escalate": {
             "title": "Escalate",
             "type": "boolean"
@@ -495,6 +500,11 @@
             "title": "Escalation Summary",
             "type": "string"
           },
+          "exempt": {
+            "description": "True if no credit was charged because the token holds billing:exempt.",
+            "title": "Exempt",
+            "type": "boolean"
+          },
           "reply": {
             "title": "Reply",
             "type": "string"
@@ -506,6 +516,8 @@
         },
         "required": [
           "request_id",
+          "exempt",
+          "credits_charged",
           "reply",
           "answered",
           "escalate",

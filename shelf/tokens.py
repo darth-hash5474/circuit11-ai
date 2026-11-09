@@ -264,3 +264,17 @@ class TokenService:
         """One row in the person's own workspace history, like the authenticator events."""
         workspace_id = self.store.workspace_id_for_user(user_id) or 0
         self.store.log_audit(user_id, workspace_id, action, "api_token", token_id, details)
+
+
+def grants_billing_exemption(store, user_id: int, token_id: str, now: float) -> bool:
+    """True only if this exact token is live, belongs to a current operator, and was explicitly granted
+    billing:exempt. Read fresh from the database every time; anything unexpected is False."""
+    try:
+        with store._conn() as c:
+            row = c.execute(
+                "SELECT t.scopes FROM api_tokens t WHERE t.id = ? AND t.user_id = ? AND t.revoked_at IS NULL "
+                "AND t.expires_at > ? AND EXISTS (SELECT 1 FROM main.memberships m "
+                "WHERE m.user_id = t.user_id AND m.role = 'operator')", (token_id, user_id, now)).fetchone()
+        return bool(row) and scope_allows(json.loads(row["scopes"]), "billing:exempt")
+    except Exception:
+        return False

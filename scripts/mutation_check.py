@@ -36,6 +36,9 @@ MUTANTS = [
      "if not hmac.compare_digest(stored, _hash(secret)) or not row:", "if not row:"),
     ("operator-scope tokens get the long lifetime", T,
      'if set(scopes) & set(OPERATOR_SCOPES):', "if False:"),
+    ("token exemption ignores the token's own scope", T,
+     'return bool(row) and scope_allows(json.loads(row["scopes"]), "billing:exempt")', "return bool(row)"),
+    ("token exemption ignores revocation", T, "AND t.revoked_at IS NULL", "AND 1 = 1"),
     ("token uses are not audited", T, '        self._audit(principal.user_id, "token.used"', "        (lambda *a, **k: None)(principal.user_id, \"token.used\""),
     ("owner who lost operator role keeps access", T, "if not self.store.is_operator(row[\"user_id\"]):", "if False:"),
 ]

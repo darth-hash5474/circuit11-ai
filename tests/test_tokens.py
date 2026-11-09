@@ -372,16 +372,53 @@ def test_a_run_returns_the_reply_and_spends_one_credit_on_a_managed_workspace(wo
 
 def test_an_ordinary_token_does_not_inherit_the_payment_exemption(world):
     """The operator's customer-credit exemption is its own scope. Without billing:exempt the run is charged,
-    and with it the run is free, even though both tokens belong to the same operator."""
+    and with it the run is free, even though both tokens belong to the same operator (whose own unlocked
+    session would be exempt through the cookie door, which a bearer request never uses)."""
     theirs = world.agent()
     world.make_managed(1)
     world.llm.replies = [dict(REPLY), dict(REPLY)]
-    paying = world.api(world.mint(["runs:execute", "operator:access"], days=7)["token"])
-    assert run(paying, theirs["id"]).status_code == 200 and world.credits() == 0
+    session = world.unlocked()
+    paying = world.api(world.mint(["runs:execute", "operator:access"], days=7, client=session)["token"])
+    first = run(paying, theirs["id"], request_id="paid-1")
+    assert first.status_code == 200 and world.credits() == 0
+    assert first.json()["exempt"] is False and first.json()["credits_charged"] == 1
     assert run(paying, theirs["id"]).status_code == 402
-    exempt = world.api(world.mint(["runs:execute", "operator:access", "billing:exempt"], days=7)["token"])
-    assert run(exempt, theirs["id"]).status_code == 200
+    exempt = world.api(world.mint(["runs:execute", "operator:access", "billing:exempt"], days=7,
+                                  client=session)["token"])
+    free = run(exempt, theirs["id"], request_id="free-1")
+    assert free.status_code == 200 and free.json()["exempt"] is True and free.json()["credits_charged"] == 0
     assert world.credits() == 0                                   # still zero: no credit was needed or taken
+    with world.store._conn() as c:
+        ledger = c.execute("SELECT delta, exempt, exempt_amount FROM credit_ledger WHERE request_id = ?",
+                           ("v1run:%s:free-1" % theirs["id"],)).fetchone()
+    assert tuple(ledger) == (0, 1, 1)                             # recorded as an exempt run, balance untouched
+    note = next(r for r in world.audit("billing.exempt_run"))
+    assert json.loads(note["details_json"])["basis"] == "operator API token with billing:exempt"
+
+
+def test_billing_exempt_is_decided_in_one_place_and_rereads_the_token_every_time(world):
+    from shelf import access
+    session = world.unlocked()
+    plain = world.mint(["runs:execute"], client=session)
+    free = world.mint(["runs:execute", "billing:exempt"], days=7, client=session)
+    user_id = session.get("/api/me").json()["user"]["id"]
+    now = time.time()
+    try:
+        access.set_api_token(user_id, plain["id"])
+        assert world.store.billing_exempt(user_id) is False                  # no scope, no exemption
+        access.set_api_token(user_id, free["id"])
+        assert world.store.billing_exempt(user_id) is True
+        assert world.store.billing_exempt(world.owner_id) is False           # someone else's id never is
+        access.set_api_token(world.owner_id, free["id"])
+        assert world.store.billing_exempt(world.owner_id) is False           # not this token's owner
+        access.set_api_token(user_id, free["id"])
+        assert world.store.billing_exempt(user_id, now=now + 8 * 86400) is False    # expired
+        session.delete(f"/api/tokens/{free['id']}", headers=H)
+        assert world.store.billing_exempt(user_id) is False                  # revoked, effective immediately
+        access.set_api_token(user_id, "deadbeef")
+        assert world.store.billing_exempt(user_id) is False                  # unknown token
+    finally:
+        access.set_api_token(None)
 
 
 def test_out_of_credits_returns_the_exact_structured_402(world):

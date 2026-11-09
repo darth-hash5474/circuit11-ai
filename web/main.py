@@ -38,7 +38,7 @@ from shelf.llm import (
     LLM, BudgetExceeded, ClaudeLLM, LLMError, SpendLedger, model_for_task, request_reserve_usd,
 )
 from shelf.evals import Evals
-from shelf.handoff import looks_like_contact
+from shelf.handoff import looks_like_contact, rule_phrases
 from shelf.hours import describe as describe_hours
 from shelf.inbox import Inbox, InboxError
 from shelf.install_guides import PLATFORMS, install_email, platform
@@ -47,6 +47,7 @@ from shelf.plans import booking_url, managed_plan
 from shelf.publishing import (FREE_MONTHLY_MESSAGES, PAID_MONTHLY_MESSAGES, PublishError, Publisher, launch_problems,
                              pages_for_origin, site_allows)
 from shelf.runtime import ChatRuntime
+from shelf.vault import VaultAgents
 from shelf.scenarios import SCENARIOS, offline_reply, scenario_build, starter_from_scenario
 from shelf.tech import ask_tech
 
@@ -477,6 +478,25 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             operation, request_reserve_usd(), on_usage=on_cost, workspace_id=wid, meter_credits=False,
         )
 
+    def run_console_agent(wid: int, user_id: int, aid: str, messages: list[dict]) -> tuple[dict, str]:
+        """An agent run started by a signed-in person from the console, using the agent's current setup.
+
+        Metered like any other agent run. Whether the signed-in session is exempt is decided inside the store
+        (Store.billing_exempt); nothing in the request can switch it on. Returns the reply and the request id,
+        so the caller can read back from the ledger what the run cost."""
+        build = inbox.full_build(wid, aid)
+        restricted = [", ".join(rule_phrases(r)) for r in inbox.risk_rules_for_agent(aid)
+                      if r["mode"] == "escalate" and rule_phrases(r)]
+        disclosure = (inbox.settings(wid) or {}).get("ai_disclosure_text", "")
+        request_id = f"console_run:{wid}:{secrets.token_urlsafe(18)}"
+        result = execute_logged(
+            db, user_id, aid, request_id, "live_chat", user_daily_budget_usd(), make_llm,
+            lambda llm: demo_reply(build, messages, llm, live=True, restricted_topics=restricted,
+                                   disclosure=disclosure),
+            request_reserve_usd(), workspace_id=wid,
+        )
+        return result, request_id
+
     def business_name(pub: dict) -> str:
         return (inbox.settings(pub["workspace_id"]) or {}).get("name") or public_profile(pub)["name"]
 
@@ -583,6 +603,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         ai_available=ai_available, run_internal=run_internal, start_evals=start_evals, eval_limits=eval_limits,
         mail_ready=mail_ready, stripe_configured=stripe_configured, make_stripe_client=make_stripe_client,
         public_url=public_url, managed_checkout=managed_checkout, send_invite=send_invite,
+        vault=VaultAgents(db, inbox), run_agent=run_console_agent,
         operator_unlocked=lambda request: db.operator_unlocked(request.cookies.get(SESSION_COOKIE)),
     ))
 

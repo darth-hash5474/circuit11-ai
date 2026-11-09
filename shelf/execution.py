@@ -130,6 +130,8 @@ def execute_logged(
                 raise CreditsExhausted
             if credit_state == "duplicate":
                 raise DuplicateUsageRequest
+            # "exempt": an unlocked operator session. Nothing was taken, so there is nothing to settle or
+            # refund; the store already wrote the exempt ledger row and audit entry.
             credit_reserved = credit_state == "reserved"
 
         if user_id is not None:

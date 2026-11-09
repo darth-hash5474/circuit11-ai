@@ -19,8 +19,11 @@ from pydantic import BaseModel, Field
 
 from shelf.accounts import MFA_REQUIRED_MESSAGE, AccountError
 from shelf.evals import Evals, summarize_case_counts
+from shelf.execution import CreditsExhausted, DuplicateUsageRequest, ExecutionLimitReached, WorkspaceBudgetExceeded
 from shelf.handoff import propose_correction, redact
 from shelf.inbox import InboxError
+from shelf.llm import LLMError
+from shelf.vault import VaultError, VaultLocked
 from shelf.plans import managed_plan
 
 REVIEW = {"client_reviewer", "client_owner", "operator"}
@@ -111,6 +114,20 @@ class NoteIn(BaseModel):
     body: str = Field(min_length=1, max_length=4000)
 
 
+class AgentConfigIn(BaseModel):
+    build: dict | None = None
+    delivery_mode: Literal["auto", "approve_first"] | None = None
+
+
+class RunMessageIn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class RunIn(BaseModel):
+    messages: list[RunMessageIn] = Field(min_length=1, max_length=40)
+
+
 class PlanIn(BaseModel):
     managed: bool | None = None
     hide_branding: bool | None = None
@@ -157,6 +174,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         is_operator = db.is_operator(user["id"])
         return {"user": user, "is_operator": is_operator,
                 "operator_locked": is_operator and not ctx.operator_unlocked(request),
+                "billing_exempt": db.billing_exempt(user["id"]),
                 "mfa": db.mfa_status(user["id"]) if is_operator else None,
                 "workspaces": db.list_workspaces(user["id"]), "ai_available": ctx.ai_available("formatting")}
 
@@ -492,7 +510,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     # ------------------------------------------------------------------ managed billing
     @app.get("/api/workspaces/{wid}/billing")
     def billing(request: Request, wid: int):
-        access(request, wid, MANAGE)
+        user, _ = access(request, wid, MANAGE)
         settings = inbox.settings(wid)
         ids = inbox.billing_ids(wid)
         invoices, invoice_error = [], None
@@ -510,6 +528,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         return {"plan": managed_plan(), "billing_status": settings["billing_status"],
                 "grace_until": settings["grace_until"], "tier": settings["subscription_tier"],
                 "credits_remaining": settings["message_credits_remaining"], "managed": settings["managed_by_operator"],
+                "billing_exempt": db.billing_exempt(user["id"]),
                 "invoices": invoices, "invoice_error": invoice_error, "checkout_ready": ctx.stripe_configured(),
                 "has_customer": bool(ids.get("stripe_customer_id"))}
 
@@ -602,6 +621,78 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         operator(request)
         if not inbox.delete_note(wid, note_id):
             raise HTTPException(404, "That note doesn't exist.")
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ run an agent (metered)
+    @app.post("/api/workspaces/{wid}/agents/{aid}/run")
+    def run_agent(request: Request, wid: int, aid: str, body: RunIn):
+        """Try an agent with its current setup. Uses a message credit like any run, unless the signed-in
+        session is an operator session unlocked by the authenticator (the store decides; see billing_exempt)."""
+        user, _ = access(request, wid, MANAGE)
+        agent_or_404(wid, aid)
+        if body.messages[-1].role != "user":
+            raise HTTPException(422, "The last message must be from the user.")
+        if not ctx.ai_available("live_chat"):
+            raise HTTPException(503, "The assistant can't answer right now. Please try again shortly.")
+        try:
+            result, request_id = ctx.run_agent(wid, user["id"], aid, [m.model_dump() for m in body.messages])
+        except CreditsExhausted:
+            return JSONResponse({"status": "credits_exhausted", "action_required": "upgrade_tier"}, status_code=402)
+        except ExecutionLimitReached as exc:
+            return JSONResponse({"status": exc.status}, status_code=429)
+        except WorkspaceBudgetExceeded:
+            return JSONResponse({"error": "This workspace has reached its daily AI budget."}, status_code=429)
+        except DuplicateUsageRequest:
+            return JSONResponse({"status": "request_already_processed"}, status_code=409)
+        except LLMError as exc:
+            raise HTTPException(503, f"The assistant couldn't answer ({exc}).") from None
+        return {**result, "billing": db.run_billing(wid, request_id)}
+
+    # ------------------------------------------------------------------ operator: agents in the vault
+    # Every route below starts with operator(request): not an operator is a 404, an operator whose session
+    # has not entered an authenticator code is a 403 with MFA_REQUIRED_MESSAGE. VaultAgents refuses again.
+    def vault_call(user: dict, fn, *args, **kwargs):
+        try:
+            return fn(user["id"], *args, **kwargs)
+        except VaultLocked:
+            raise HTTPException(403, MFA_REQUIRED_MESSAGE) from None
+        except (VaultError, AccountError, InboxError) as exc:
+            bad(exc)
+
+    @app.get("/api/operator/agents")
+    def vault_list(request: Request):
+        user = operator(request)
+        return {"agents": vault_call(user, ctx.vault.list_all)}
+
+    @app.get("/api/operator/agents/{aid}")
+    def vault_get(request: Request, aid: str):
+        user = operator(request)
+        return vault_call(user, ctx.vault.get, aid)
+
+    @app.put("/api/operator/agents/{aid}/config")
+    def vault_edit(request: Request, aid: str, body: AgentConfigIn):
+        user = operator(request)
+        return vault_call(user, ctx.vault.edit, aid, build=body.build, delivery_mode=body.delivery_mode)
+
+    @app.post("/api/operator/agents/{aid}/pause")
+    def vault_pause(request: Request, aid: str):
+        user = operator(request)
+        return vault_call(user, ctx.vault.set_paused, aid, True)
+
+    @app.post("/api/operator/agents/{aid}/resume")
+    def vault_resume(request: Request, aid: str):
+        user = operator(request)
+        return vault_call(user, ctx.vault.set_paused, aid, False)
+
+    @app.post("/api/operator/agents/{aid}/rotate-key")
+    def vault_rotate(request: Request, aid: str):
+        user = operator(request)
+        return vault_call(user, ctx.vault.rotate_key, aid)
+
+    @app.delete("/api/operator/agents/{aid}")
+    def vault_delete(request: Request, aid: str, body: ConfirmIn):
+        user = operator(request)
+        vault_call(user, ctx.vault.delete, aid)
         return {"ok": True}
 
 

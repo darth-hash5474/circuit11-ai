@@ -46,6 +46,23 @@ on your own shelf, ready to customize, test, or turn on and off.
   recovery codes). Every new login starts locked; an unlock lasts 4 hours (`CORTEXMODS_MFA_WINDOW_S`).
   Codes can't be replayed, five wrong tries lock it for 15 minutes, and the secret is encrypted at rest.
   See the runbook for a lost phone. Set `CORTEXMODS_REQUIRE_OPERATOR_MFA=0` for local development only.
+- **Vault agents (operator, while unlocked).** With the authenticator unlocked, **Vault agents** in the
+  console lists every assistant in every workspace and lets the operator run it, rename or edit its
+  setup (`PUT /api/operator/agents/{id}/config`), pause or resume it, rotate its website install key, or
+  delete it. Every one of these routes starts with the same lock check as the rest of the operator
+  console: a locked session gets 403 with "Enter your authenticator code to unlock operator tools." Each
+  change writes a `vault.agent.*` audit row (who, what, when) in the assistant's workspace.
+- **No payment prompts while the vault login is active.** `Store.billing_exempt(user_id)` is the one
+  place that decides it, and it is true only for an operator whose current session entered an
+  authenticator code inside the unlock window. It is used at the two places that charge or limit a person
+  (`reserve_workspace_credit` for message credits, `reserve_test_drive` for the daily test allowance).
+  An exempt run doesn't touch the balance. It writes a `credit_ledger` row with `delta = 0`,
+  `exempt = 1` and `exempt_amount` = the credits a customer would have paid, plus a `billing.exempt_run`
+  audit row. Spend ceilings (the daily AI budget) still apply to everyone, and so does a customer's own
+  traffic through a published widget: that never carries a session, so it is never exempt.
+  It reverts at once on logout, an expired session or unlock window, or a new login (a new login clears
+  every earlier unlock for that user). It is never read from the request, and it is off entirely when
+  `CORTEXMODS_REQUIRE_OPERATOR_MFA=0`.
 - Passwords are stored as scrypt hashes. Session tokens are random, stored hashed in SQLite,
   and sent in an HttpOnly, SameSite=Lax cookie.
 - Checkout uses the configured monthly price for the selected job and add-ons. The shelf's Go live

@@ -15,8 +15,28 @@ from contextvars import ContextVar
 LOCKED_OPERATOR: ContextVar[int | None] = ContextVar("locked_operator", default=None)
 
 
+# The verified session behind this request as (user_id, sha256 of its cookie token), else None. Set in the
+# same single place as the lock (Store.user_for). It only says WHICH session to look up: whether that session
+# is currently unlocked is always re-read from the database (Store.billing_exempt), never trusted from here.
+SESSION: ContextVar[tuple[int, str] | None] = ContextVar("session", default=None)
+
+
+# The API token behind this request as (user_id, token_id), else None. Set only by the bearer-token door
+# (web/api_v1.py), never by a cookie session. Like SESSION it only says WHICH token to look up: whether it
+# may skip customer credits is always re-read from the database (Store.billing_exempt).
+API_TOKEN: ContextVar[tuple[int, str] | None] = ContextVar("api_token", default=None)
+
+
+def set_api_token(user_id: int | None, token_id: str | None = None) -> None:
+    API_TOKEN.set((user_id, token_id) if user_id is not None and token_id else None)
+
+
 def set_locked_operator(user_id: int | None) -> None:
     LOCKED_OPERATOR.set(user_id)
+
+
+def set_session(user_id: int | None, token_hash: str | None = None) -> None:
+    SESSION.set((user_id, token_hash) if user_id is not None and token_hash else None)
 
 
 def install(conn) -> None:
