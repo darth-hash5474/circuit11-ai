@@ -200,9 +200,46 @@ function renderManage(pub) {
   );
   const asked = lSection("What customers asked", lEl("p", "muted small", "Loading…"));
   loadQuestions(id, asked);
-  body.replaceChildren(status, usage, asked, snippet, page, sitesSec,
+  const inbox = lSection("Messages from customers", lEl("p", "muted small", "Loading…"));
+  loadMessages(id, inbox);
+  body.replaceChildren(status, usage, inbox, asked, snippet, page, sitesSec,
     lSection("Changes", lEl("p", "muted small", "Customers see the version you put online. Edits in the workshop " +
       "reach them when you press \"Update live version\"."), actions));
+}
+
+// ------------------------------------------------------------------ messages customers left
+async function loadMessages(id, section) {
+  const heading = section.querySelector("h3");
+  let box;
+  try { box = await apiJSON(`/api/assistants/${encodeURIComponent(id)}/messages`); }
+  catch (err) { section.replaceChildren(heading, lEl("p", "error small", err.message)); return; }
+  const parts = [heading];
+  if (!box.enabled) {
+    parts.push(lEl("p", "muted small", box.skill_in_workshop
+      ? "\"Pass to a person\" is on in the workshop. Press \"Update live version\" so customers can leave you a message."
+      : "Want customers to leave their name and number when it can't help? Add the \"Pass to a person\" skill in " +
+        "the workshop, then press \"Update live version\"."));
+  } else if (!box.items.length) {
+    parts.push(lEl("p", "muted small", "No messages yet. When customers leave one, we email it to you and it shows up here."));
+  }
+  if (box.items.length) {
+    const list = lEl("ul", "q-log");
+    box.items.forEach((m) => {
+      const item = lEl("li", "q-item");
+      const top = lEl("div", "q-top");
+      top.append(lEl("span", "q-when", new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" })
+        .format(new Date(m.created_at * 1000))), lEl("span", `q-tag${m.emailed ? "" : " missed"}`, m.emailed ? "Emailed to you" : "Email failed"));
+      item.append(top, lEl("p", "q-text", `${m.name} · ${m.contact}`), lEl("p", "q-reply", m.message));
+      list.append(item);
+    });
+    parts.push(list, lEl("p", "muted tiny", `Kept for ${box.days} days, then deleted automatically.`),
+      lButton("Clear messages", "btn ghost small", async () => {
+        if (!window.confirm("Delete these customer messages? This can't be undone.")) return;
+        await apiJSON(`/api/assistants/${encodeURIComponent(id)}/messages`, { method: "DELETE", body: {} });
+        loadMessages(id, section);
+      }));
+  }
+  section.replaceChildren(...parts);
 }
 
 // ------------------------------------------------------------------ question log

@@ -139,6 +139,13 @@ class LaunchIn(BaseModel):
     allowed_websites: list[str] = Field(default_factory=list, max_length=20)
 
 
+class CustomerMessageIn(BaseModel):
+    key: str = Field(min_length=3, max_length=64)
+    name: str = Field(min_length=1, max_length=80)
+    contact: str = Field(min_length=3, max_length=120)
+    message: str = Field(min_length=1, max_length=1000)
+
+
 class LiveChatIn(BaseModel):
     key: str = Field(min_length=3, max_length=64)
     messages: list[Msg] = Field(min_length=1, max_length=16)
@@ -846,6 +853,22 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             raise HTTPException(404, "This assistant isn't on a website yet.")
         return publication_json(request, aid, pub)
 
+    @app.get("/api/assistants/{aid}/messages")
+    def customer_messages(request: Request, aid: str):
+        user = require_user(request)
+        item = found(db.get_assistant(user["id"], aid))
+        live = pubs.by_key(pubs.get(user["id"], aid)["site_key"]) if pubs.get(user["id"], aid) else None
+        return {"days": 30, "items": pubs.customer_messages(aid),
+                "enabled": bool(live and "handoff" in live["build"].get("skills", [])),
+                "skill_in_workshop": "handoff" in item["build"].get("skills", [])}
+
+    @app.delete("/api/assistants/{aid}/messages")
+    def clear_customer_messages(request: Request, aid: str):
+        user = require_user(request)
+        found(db.get_assistant(user["id"], aid))
+        pubs.clear_customer_messages(aid)
+        return {"ok": True}
+
     @app.get("/api/assistants/{aid}/questions")
     def customer_questions(request: Request, aid: str):
         user = require_user(request)
@@ -904,6 +927,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             "greeting": base["greeting"] if base else "Hi! How can I help?",
             "color": base["color"] if base else "#2F6FED",
             "status": pub["status"],
+            "messages": "handoff" in build.get("skills", []),
         }
 
     @app.get("/api/public/assistant")
@@ -928,6 +952,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                                           {"missing": False, "key": site_key, "profile": public_profile(pub)})
 
     @app.options("/api/public/chat")
+    @app.options("/api/public/message")
     def public_chat_preflight(request: Request):
         """Browsers ask before cross-site JSON posts. The real per-site check happens on the POST."""
         resp = cors(Response(status_code=204), request.headers.get("origin"))
@@ -965,7 +990,44 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             pubs.refund_message(pub["assistant_id"])
             return live_error("The assistant isn't available right now. Please contact the business directly.", 503, origin)
         pubs.log_question(pub["assistant_id"], messages[-1]["content"], result["reply"], result["answered"])
-        return cors(JSONResponse({"reply": result["reply"]}), origin)
+        offer = "handoff" in pub["build"].get("skills", []) and not result["answered"]
+        return cors(JSONResponse({"reply": result["reply"], "offer_message": offer}), origin)
+
+    customer_message_limits = RateLimiter(per_window=3, window_s=3600, per_day=10)   # per visitor, per site key
+
+    @app.post("/api/public/message")
+    def public_customer_message(request: Request, body: CustomerMessageIn):
+        """'Leave a message': a customer's name, contact details, and note, emailed to the owner."""
+        origin = request.headers.get("origin")
+        pub = pubs.by_key(body.key)
+        if pub is None:
+            return live_error("This assistant isn't available.", 404, origin)
+        allowed = set(pub["allowed_origins"]) | own_origins(request)
+        if not origin or origin.rstrip("/").lower() not in allowed:
+            return JSONResponse({"error": "This assistant isn't set up for this website."}, status_code=403)
+        if pub["status"] != "live" or "handoff" not in pub["build"].get("skills", []):
+            return live_error("Messages aren't available here. Please contact the business directly.", 423, origin)
+        name, contact, note = body.name.strip(), body.contact.strip(), body.message.strip()
+        digits = sum(ch.isdigit() for ch in contact)
+        if not name or not note or not (re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", contact) or digits >= 7):
+            return live_error("Please add your name, a message, and an email address or phone number.", 422, origin)
+        if not customer_message_limits.allow(f"{pub['site_key']}:{client_ip(request)}"):
+            return live_error("You've sent a few messages already. The business will get back to you.", 429, origin)
+        owner = db.get_user(pub["user_id"])
+        profile = public_profile(pub)
+        emailed = False
+        if owner and mail_ready():
+            try:
+                send_mail(owner["email"], f"New message from a customer: {name}",
+                          f"Someone left a message with {profile['name']}, your AI assistant.\n\n"
+                          f"Name: {name}\nHow to reach them: {contact}\n\nMessage:\n{note}\n\n"
+                          "Please reply to them directly. You can also see this in Cortex Mods, under Website "
+                          "settings for this assistant. Messages are kept for 30 days.")
+                emailed = True
+            except EmailDeliveryError:
+                emailed = False
+        pubs.save_customer_message(pub["assistant_id"], name, contact, note, emailed)
+        return cors(JSONResponse({"ok": True, "message": "Thanks! Your message was sent. The business will get back to you."}), origin)
 
     return app
 

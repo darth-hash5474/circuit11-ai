@@ -26,7 +26,8 @@
       Messages are processed by an AI service. <a href="/privacy">Privacy</a></p>
   </main>
   <script src="/static/widget.js" data-mode="page" data-cortexmods-key="{{ key }}" data-name="{{ profile.name }}"
-          data-greeting="{{ profile.greeting }}" data-color="{{ profile.color }}" data-status="{{ profile.status }}"></script>
+          data-greeting="{{ profile.greeting }}" data-color="{{ profile.color }}" data-status="{{ profile.status }}"
+          data-messages="{{ 'on' if profile.messages else '' }}"></script>
   {% endif %}
 </body>
 </html>

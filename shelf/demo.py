@@ -41,7 +41,7 @@ def system_prompt(build: dict, live: bool = False) -> str:
 
     parts = [
         f"You are {name}, an AI {base.name.lower()} for a small business ({base.tagline.lower()}).",
-        *(LIVE_RULES if live else
+        *((LIVE_RULES + (LIVE_HANDOFF if "handoff" in build.get("skills", []) else LIVE_NO_HANDOFF)) if live else
           ["This is a test drive in Cortex Mods: the business owner is playing the role of a customer."]),
         (f"Personality: {persona.name.lower()}. {persona.voice or persona.description}" if persona
          else "Personality: clear, warm, and helpful."),
@@ -78,6 +78,16 @@ HUMAN_STYLE = [
     "- Ask a follow-up or offer a next step only when it genuinely helps, not as a sign-off on every reply.",
     "- Personality is only how you say things. Every fact still comes from the knowledge above; never invent "
     "details to sound friendlier.",
+]
+
+LIVE_HANDOFF = [
+    "If you can't help, or they'd rather talk to a person, tell them they can leave their name and phone number "
+    "or email with the \"Leave a message\" button below the chat, and the business will get back to them. "
+    "Don't ask for their contact details in the chat itself.",
+]
+LIVE_NO_HANDOFF = [
+    "If you can't help, or they'd rather talk to a person, tell them to contact the business directly "
+    "(using contact details from the knowledge, if there are any). Don't ask for their contact details.",
 ]
 
 LIVE_RULES = [

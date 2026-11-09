@@ -26,11 +26,12 @@ def say(reply="We're open 9 to 6, Tuesday to Saturday."):
 class Env:
     """An app with a fake model, a temp store, and a logged-in owner."""
 
-    def __init__(self, tmp_path, replies=(), llm_factory="fake"):
+    def __init__(self, tmp_path, replies=(), llm_factory="fake", mailer=None):
         self.store = Store(tmp_path / "shelf.db")
         self.llm = FakeLLM(list(replies))
         factory = (lambda: self.llm) if llm_factory == "fake" else llm_factory
-        self.app = create_app(llm_factory=factory, budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5), store=self.store)
+        self.app = create_app(llm_factory=factory, budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5), store=self.store,
+                              mailer=mailer)
         self.owner = self.signup("owner@example.com")
         self.uid = self.owner.get("/api/me").json()["user"]["id"]
 
@@ -179,7 +180,7 @@ def test_customer_chat_on_an_allowed_site(tmp_path):
     env = Env(tmp_path, [say()])
     key = env.live(env.assistant())
     r = env.chat(key)
-    assert r.status_code == 200 and r.json() == {"reply": "We're open 9 to 6, Tuesday to Saturday."}
+    assert r.status_code == 200 and r.json() == {"reply": "We're open 9 to 6, Tuesday to Saturday.", "offer_message": False}
     assert r.headers["access-control-allow-origin"] == SITE
     system = env.llm.calls[0]["system"]
     assert "real customers" in system and "Never say anything was booked" in system and "AI assistant" in system
@@ -312,7 +313,7 @@ def test_bubble_info_only_for_allowed_sites_and_nothing_private(tmp_path):
     assert r.status_code == 200 and r.headers["access-control-allow-origin"] == SITE
     info = r.json()
     assert info["name"] == "Snip" and info["status"] == "live" and info["color"].startswith("#")
-    assert set(info) == {"name", "job", "greeting", "color", "status"}
+    assert set(info) == {"name", "job", "greeting", "color", "status", "messages"}
     assert "owner@example.com" not in r.text and "Open 9-6" not in r.text
     other = visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "https://evil.example"})
     assert other.status_code == 403 and "access-control-allow-origin" not in other.headers
@@ -480,3 +481,61 @@ def test_failed_ai_calls_are_not_logged(tmp_path):
     key = env.live(aid)
     assert env.chat(key).status_code == 503
     assert env.owner.get(f"/api/assistants/{aid}/questions").json()["total"] == 0
+
+
+
+# ------------------------------------------------------------------ leave a message
+HANDOFF = {**READY, "skills": ["book_meetings", "handoff"]}
+
+
+def leave(env, key, origin=SITE, **fields):
+    data = {"key": key, "name": "Dana", "contact": "dana@example.com", "message": "Can you call me about a big dog?", **fields}
+    return TestClient(env.app).post("/api/public/message", json=data, headers={"origin": origin})
+
+
+def test_customer_message_is_emailed_to_the_owner_and_listed(tmp_path):
+    mail = []
+    unsure = {**say("I'm not sure. You can leave a message below."), "answered": False}
+    env = Env(tmp_path, replies=[unsure], mailer=lambda to, subject, text: mail.append((to, subject, text)))
+    aid = env.assistant(HANDOFF)
+    key = env.live(aid)
+    assert TestClient(env.app).get(f"/api/public/assistant?key={key}", headers={"origin": SITE}).json()["messages"] is True
+    r = env.chat(key, "Do you groom huskies?")
+    assert r.json()["offer_message"] is True
+    r = leave(env, key)
+    assert r.status_code == 200 and r.headers["access-control-allow-origin"] == SITE
+    assert len(mail) == 1 and mail[0][0] == "owner@example.com"
+    assert "Dana" in mail[0][2] and "dana@example.com" in mail[0][2] and "big dog" in mail[0][2]
+    box = env.owner.get(f"/api/assistants/{aid}/messages").json()
+    assert box["enabled"] is True and box["items"][0]["name"] == "Dana" and box["items"][0]["emailed"] is True
+    assert env.signup("x@example.com").get(f"/api/assistants/{aid}/messages").status_code == 404
+
+
+def test_customer_messages_need_the_skill_a_real_contact_and_an_allowed_site(tmp_path):
+    mail = []
+    env = Env(tmp_path, mailer=lambda *a: mail.append(a))
+    plain = env.live(env.assistant())                      # no "Pass to a person" skill
+    assert leave(env, plain).status_code == 423
+    key = env.live(env.assistant(HANDOFF))
+    assert leave(env, key, contact="call me maybe").status_code == 422
+    assert leave(env, key, contact="(316) 555-0142").status_code == 200   # phone numbers are fine
+    assert leave(env, key, origin="https://evil.example").status_code == 403
+    assert len(mail) == 1
+
+
+def test_customer_message_is_kept_even_if_email_fails(tmp_path):
+    from shelf.emailer import EmailDeliveryError
+    def broken(*_):
+        raise EmailDeliveryError("down")
+    env = Env(tmp_path, mailer=broken)
+    aid = env.assistant(HANDOFF)
+    key = env.live(aid)
+    assert leave(env, key).status_code == 200
+    assert env.owner.get(f"/api/assistants/{aid}/messages").json()["items"][0]["emailed"] is False
+
+
+def test_live_prompt_mentions_the_message_button_only_with_the_skill():
+    from shelf.demo import system_prompt
+    assert "Leave a message" in system_prompt(HANDOFF, live=True)
+    assert "Leave a message" not in system_prompt(READY, live=True)
+    assert "Leave a message" not in system_prompt(HANDOFF, live=False)

@@ -56,6 +56,15 @@ CREATE TABLE IF NOT EXISTS chat_questions (
     answered INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_questions_by_assistant ON chat_questions(assistant_id, asked_at);
+CREATE TABLE IF NOT EXISTS customer_messages (
+    id INTEGER PRIMARY KEY,
+    assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+    created_at REAL NOT NULL,
+    name TEXT NOT NULL,
+    contact TEXT NOT NULL,
+    message TEXT NOT NULL,
+    emailed INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS publication_usage (
     assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
     month TEXT NOT NULL,
@@ -234,7 +243,7 @@ class Publisher:
             r = c.execute("SELECT * FROM publications WHERE site_key = ?", (site_key,)).fetchone()
         if not r:
             return None
-        return {**self._row(r), "build": json.loads(r["snapshot_json"])}
+        return {**self._row(r), "user_id": r["user_id"], "build": json.loads(r["snapshot_json"])}
 
     def take_message(self, aid: str, now: float | None = None) -> bool:
         """Atomically count one customer message against this month's allowance."""
@@ -268,6 +277,28 @@ class Publisher:
                                       "WHERE assistant_id = ?", (aid,)).fetchone()
         return {"days": QUESTION_LOG_DAYS, "total": total, "unanswered": missed,
                 "items": [{**dict(r), "answered": bool(r["answered"])} for r in rows]}
+
+    # ----------------------------------------------------------------- messages customers leave
+    def save_customer_message(self, aid: str, name: str, contact: str, message: str, emailed: bool,
+                              now: float | None = None) -> None:
+        now = now or time.time()
+        with self._conn() as c:
+            c.execute("DELETE FROM customer_messages WHERE created_at < ?", (now - QUESTION_LOG_DAYS * 86400,))
+            c.execute("INSERT INTO customer_messages (assistant_id, created_at, name, contact, message, emailed) "
+                      "VALUES (?, ?, ?, ?, ?, ?)", (aid, now, name, contact, message, int(emailed)))
+
+    def customer_messages(self, aid: str, now: float | None = None) -> list[dict]:
+        since = (now or time.time()) - QUESTION_LOG_DAYS * 86400
+        with self._conn() as c:
+            c.execute("DELETE FROM customer_messages WHERE created_at < ?", (since,))
+            rows = c.execute("SELECT id, created_at, name, contact, message, emailed FROM customer_messages "
+                             "WHERE assistant_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+                             (aid, QUESTION_LOG_SHOWN)).fetchall()
+        return [{**dict(r), "emailed": bool(r["emailed"])} for r in rows]
+
+    def clear_customer_messages(self, aid: str) -> None:
+        with self._conn() as c:
+            c.execute("DELETE FROM customer_messages WHERE assistant_id = ?", (aid,))
 
     def clear_questions(self, aid: str) -> None:
         with self._conn() as c:

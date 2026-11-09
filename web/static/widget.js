@@ -81,9 +81,21 @@
     foot.target = "_blank";
     foot.rel = "noopener";
 
+    // "Leave a message": the customer's name and contact details go to the business by email.
+    var msgBar = null;
+    var msgForm = null;
+    if (profile.messages) {
+      msgBar = el("button", "cm-leave", "Leave a message for the business");
+      msgBar.type = "button";
+      msgBar.addEventListener("click", function () { showMessageForm(true); });
+      msgForm = buildMessageForm();
+    }
+
     panel.appendChild(head);
     panel.appendChild(log);
+    if (msgForm) panel.appendChild(msgForm);
     panel.appendChild(form);
+    if (msgBar) panel.appendChild(msgBar);
     panel.appendChild(foot);
     wrap.appendChild(panel);
 
@@ -98,6 +110,80 @@
       wrap.appendChild(launcher);
     }
     root.appendChild(wrap);
+
+    function field(label, input) {
+      var wrapLabel = el("label", "cm-field");
+      wrapLabel.appendChild(el("span", null, label));
+      wrapLabel.appendChild(input);
+      return wrapLabel;
+    }
+
+    function buildMessageForm() {
+      var box = el("form", "cm-leave-form");
+      box.hidden = true;
+      var name = el("input"); name.maxLength = 80; name.autocomplete = "name"; name.required = true;
+      var contact = el("input"); contact.maxLength = 120; contact.autocomplete = "email"; contact.required = true;
+      contact.placeholder = "Email or phone number";
+      var note = el("textarea"); note.maxLength = 1000; note.rows = 3; note.required = true;
+      var status = el("p", "cm-leave-status");
+      status.setAttribute("aria-live", "polite");
+      var actions = el("div", "cm-leave-actions");
+      var cancel = el("button", "cm-ghost", "Back to chat"); cancel.type = "button";
+      var submit = el("button", "cm-send", "Send message"); submit.type = "submit";
+      actions.appendChild(cancel);
+      actions.appendChild(submit);
+      box.appendChild(el("p", "cm-leave-title", "Leave your details and the business will get back to you."));
+      box.appendChild(field("Your name", name));
+      box.appendChild(field("How to reach you", contact));
+      box.appendChild(field("Your message", note));
+      box.appendChild(status);
+      box.appendChild(actions);
+      cancel.addEventListener("click", function () { showMessageForm(false); });
+      box.addEventListener("submit", function (e) {
+        e.preventDefault();
+        if (busy) return;
+        busy = true;
+        submit.disabled = true;
+        status.textContent = "Sending…";
+        fetch(API + "/api/public/message", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ key: key, name: name.value.trim(), contact: contact.value.trim(), message: note.value.trim() }),
+        }).then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (data) { return { ok: r.ok, data: data }; });
+        }).then(function (res) {
+          if (res.ok) {
+            name.value = ""; contact.value = ""; note.value = "";
+            status.textContent = "";
+            showMessageForm(false);
+            bubble("note", res.data.message || "Thanks! Your message was sent.");
+          } else {
+            status.textContent = res.data.error || "Couldn't send that. Please try again.";
+          }
+        }).catch(function () {
+          status.textContent = "Couldn't reach the business. Check your connection and try again.";
+        }).then(function () {
+          busy = false;
+          submit.disabled = false;
+        });
+      });
+      box.prefill = function () {
+        var lastAsk = null;
+        for (var i = history.length - 1; i >= 0; i--) { if (history[i].role === "user") { lastAsk = history[i].content; break; } }
+        if (lastAsk && !note.value) note.value = lastAsk;
+        name.focus();
+      };
+      return box;
+    }
+
+    function showMessageForm(open) {
+      if (!msgForm) return;
+      msgForm.hidden = !open;
+      log.hidden = open;
+      form.hidden = open;
+      msgBar.hidden = open;
+      if (open) msgForm.prefill(); else input.focus();
+    }
 
     function bubble(who, text) {
       var b = el("div", "cm-msg " + who, text);
@@ -136,6 +222,13 @@
         if (res.ok && res.data.reply) {
           history.push({ role: "assistant", content: res.data.reply.slice(0, 1000) });
           bubble("bot", res.data.reply);
+          if (res.data.offer_message && msgForm) {
+            var offer = el("button", "cm-offer", "Leave a message for the business");
+            offer.type = "button";
+            offer.addEventListener("click", function () { showMessageForm(true); });
+            log.appendChild(offer);
+            log.scrollTop = log.scrollHeight;
+          }
         } else {
           history.pop();  // let them try again
           bubble("note", res.data.error || "Something went wrong. Please try again.");
@@ -161,6 +254,7 @@
       greeting: script.getAttribute("data-greeting") || "Hi! How can I help?",
       color: script.getAttribute("data-color"),
       status: script.getAttribute("data-status"),
+      messages: script.getAttribute("data-messages") === "on",
     });
     return;
   }
