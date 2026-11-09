@@ -538,7 +538,7 @@ function simulateReply(msg) {
   return { reply: personaWrap(base.greeting), signals: sig };
 }
 
-function pedalList() {
+function partTiles() {
   const peds = [];
   state.knowledge.forEach((k, i) => peds.push({ key: `k:${i + 1}`, icon: "backpack", label: k.label || find("knowledge_types", k.type).name, kind: "knowledge" }));
   state.skills.forEach((id) => { const s = find("skills", id); if (s) peds.push({ key: `s:${id}`, icon: s.icon, label: s.name, kind: "skill" }); });
@@ -546,33 +546,33 @@ function pedalList() {
   return peds;
 }
 
-function renderPedals() {
-  const board = $("pedals");
-  const peds = pedalList();
+function renderPartTiles() {
+  const board = $("part-tiles");
+  const peds = partTiles();
   board.replaceChildren(...peds.map((p) => {
     const el = document.createElement("div");
-    el.className = `pedal ${p.kind}`;
+    el.className = `part-tile ${p.kind}`;
     el.dataset.key = p.key;
-    el.innerHTML = `<span class="pedal-led" aria-hidden="true"></span><span class="pedal-icon">${window.icon(p.icon, 18)}</span><span class="pedal-label"></span><span class="pedal-switch" aria-hidden="true"></span>`;
-    el.querySelector(".pedal-label").textContent = p.label;
+    el.innerHTML = `<span class="tile-light" aria-hidden="true"></span><span class="tile-icon">${window.icon(p.icon, 18)}</span><span class="tile-label"></span>`;
+    el.querySelector(".tile-label").textContent = p.label;
     return el;
   }));
   if (!peds.length) {
     const empty = document.createElement("p");
-    empty.className = "pedal-empty";
-    empty.textContent = "No pedals yet. Snap on skills and pack some knowledge to fill the board.";
+    empty.className = "tiles-empty";
+    empty.textContent = "No parts to show yet. Snap on skills and pack some knowledge.";
     board.append(empty);
   }
 }
 
-function lightPedals(signals) {
+function lightParts(signals) {
   const keys = [
     ...(signals.used_knowledge || []).map((n) => `k:${n}`),
     ...(signals.skills_used || []).map((id) => `s:${id}`),
     ...(signals.guardrails_triggered || []).map((id) => `g:${id}`),
   ];
   keys.forEach((key) => {
-    const el = $("pedals").querySelector(`[data-key="${CSS.escape(key)}"]`);
+    const el = $("part-tiles").querySelector(`[data-key="${CSS.escape(key)}"]`);
     if (!el) return;
     el.classList.remove("lit");
     void el.offsetWidth;
@@ -596,10 +596,10 @@ function renderBooth() {
   }));
   if (boothBusy) log.append(typing());
   log.scrollTop = log.scrollHeight;
-  $("booth-riffs").replaceChildren(...(base ? base.riffs : []).map((r) => {
+  $("booth-samples").replaceChildren(...(base ? base.sample_questions : []).map((r) => {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "chip riff";
+    b.className = "chip sample";
     b.innerHTML = `${window.icon("bubble", 14)}<span></span>`;
     b.querySelector("span").textContent = r;
     b.addEventListener("click", () => sendBooth(r));
@@ -608,10 +608,10 @@ function renderBooth() {
 }
 
 function openBooth() {
-  if (!state.base) { toast("Pick a base first, then plug in."); goTo(0); return; }
+  if (!state.base) { toast("Pick a base first, then take it for a test drive."); goTo(0); return; }
   $("box-overlay").hidden = true;
   window.renderFigure($("booth-figure"), state, CAT, null, false);
-  renderPedals();
+  renderPartTiles();
   renderBooth();
   $("booth").hidden = false;
   document.body.classList.add("no-scroll");
@@ -647,7 +647,7 @@ async function sendBooth(text) {
   if (out) boothItems.push({ who: "agent", text: out.reply });
   boothItems = boothItems.slice(-30);
   renderBooth();
-  if (out) lightPedals(out.signals || {});
+  if (out) lightParts(out.signals || {});
 }
 
 // ------------------------------------------------------------------ the box

@@ -97,8 +97,8 @@
           <b>Demo booth</b>
           <span class="pill" id="ai-pill">Checking…</span>
         </div>
-        <p class="muted small">Plug your agent in and play it like a customer would, before you talk price.</p>
-        <button class="btn booth-btn" id="booth-open" type="button">Plug in &amp; play</button>
+        <p class="muted small">Try your agent the way a customer would, before you talk price.</p>
+        <button class="btn booth-btn" id="booth-open" type="button">Test drive</button>
       </div>
     </aside>
   </main>
@@ -140,7 +140,7 @@
     </form>
   </aside>
 
-  <!-- The Demo Booth: plug in and play -->
+  <!-- The Demo Booth: try the agent before buying -->
   <div class="booth" id="booth" hidden role="dialog" aria-modal="true" aria-labelledby="booth-title">
     <div class="booth-bar">
       <div>
@@ -157,19 +157,19 @@
       <div class="spotlight"><svg id="booth-figure" viewBox="0 0 260 340" aria-hidden="true"></svg></div>
       <div class="booth-chat">
         <div class="booth-log" id="booth-log" aria-live="polite"></div>
-        <div class="riffs">
-          <span class="riffs-label">Play a riff</span>
-          <div class="chips" id="booth-riffs"></div>
+        <div class="samples">
+          <span class="samples-label">Try asking</span>
+          <div class="chips" id="booth-samples"></div>
         </div>
         <form class="booth-form" id="booth-form" autocomplete="off">
           <input id="booth-input" maxlength="1000" placeholder="Talk to it like a customer would…" aria-label="Message your agent">
-          <button class="btn" type="submit">Play</button>
+          <button class="btn" type="submit">Send</button>
         </form>
       </div>
     </div>
-    <div class="pedalboard" aria-label="Your agent's parts">
-      <span class="pedalboard-label">Pedalboard <small>lights up when a part kicks in</small></span>
-      <div class="pedals" id="pedals"></div>
+    <div class="parts-in-use" aria-label="Your agent's parts">
+      <span class="parts-in-use-label">Parts in use <small>light up when your agent uses them</small></span>
+      <div class="part-tiles" id="part-tiles"></div>
     </div>
   </div>
 

@@ -1,9 +1,9 @@
-"""The Demo Booth: plug the customer's build in and play it, like trying a guitar in the shop.
+"""The Demo Booth: try the customer's build for real before they pay.
 
 The agent runs on the real model, configured only from the build: base (job), personality
 (voice), skills (things it offers to do, simulated here), knowledge (its backpack), and
-guardrails (rules). It also reports which parts it used, so the booth's pedalboard can
-light them up. Those signals are filtered in code to parts the build actually has.
+guardrails (rules). It also reports which parts it used, so the booth's "parts in use"
+tiles can light them up. Those signals are filtered in code to parts the build actually has.
 """
 from pydantic import BaseModel, Field
 

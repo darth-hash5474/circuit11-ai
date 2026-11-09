@@ -9,12 +9,12 @@ backpack with your business knowledge, give it a heart (guardrails), put it on t
 
 ## The Tech and the Demo Booth
 
-- **The Tech** ("Ask the Tech"): the workshop's AI expert, like the guitar tech who knows every
-  pickup and string gauge. It asks about your business, explains parts, and writes up a
+- **The Tech** ("Ask the Tech"): the workshop's AI expert. It knows every part on the shelf,
+  asks about your business, explains parts in plain words, and writes up a
   **work order** you can snap onto your agent with one click. It can only suggest real parts.
-- **The Demo Booth** ("Plug in & play"): try your agent before talking price. Your build runs
-  on the real model; "riffs" are one-click sample customer questions, and the **pedalboard**
-  lights up each part (knowledge, skills, guardrails) as it kicks in.
+- **The Demo Booth** ("Test drive"): try your agent before talking price. Your build runs
+  on the real model; "Try asking" offers one-click sample customer questions, and the
+  **parts in use** tiles light up each part (knowledge, skills, guardrails) as it's used.
 - Without `ANTHROPIC_API_KEY` (or once the daily budget is spent), the Tech takes a break and
   the booth uses simulated replies.
 
@@ -38,7 +38,7 @@ python -m pytest -q
 shelf/catalog.py        the parts bin: bases, personalities, skills, knowledge types,
                         guardrails, integrations, example pricing; validate(), quote(), readiness()
 shelf/tech.py           the Tech: parts sheet prompt, work orders, suggestion cleaning
-shelf/demo.py           the Demo Booth agent: prompt from the build, pedal signals
+shelf/demo.py           the Demo Booth agent: prompt from the build, parts-in-use signals
 shelf/llm.py            Claude wrapper, daily spend cap, fake model for tests
 web/main.py             FastAPI: page, /api/catalog, /api/quote, /api/ai, /api/tech, /api/demo
 web/templates/          the workshop page

@@ -36,7 +36,7 @@ class Base:
     price_usd: int
     suggested_skills: tuple[str, ...]
     greeting: str
-    riffs: tuple[str, ...] = ()   # sample customer messages to "play" in the Demo Booth
+    sample_questions: tuple[str, ...] = ()   # one-click customer questions in the Demo Booth
 
 
 @dataclass(frozen=True)

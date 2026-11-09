@@ -1,5 +1,5 @@
-"""The Tech: the workshop's AI expert, like the guitar tech who knows every pickup, radius
-and string gauge before you finish describing the sound you want.
+"""The Tech: the workshop's AI expert. It knows every part on the shelf and what fits a
+business before the customer finishes describing what they need.
 
 It learns what the customer's business needs, explains parts in plain language, and writes
 up a "work order": a full suggested setup the customer can snap on with one click.
@@ -45,8 +45,8 @@ def _parts_sheet() -> str:
 
 
 SYSTEM = f"""You are the Tech at AgentShelf, a workshop where small businesses build their own AI agent
-from parts, like a Build-a-Bear workshop. Think of the best guitar tech in a guitar shop:
-you know every part on the shelf cold, you ask what someone plays before recommending
+from parts, like a Build-a-Bear workshop. Be the knowledgeable, friendly expert at the workshop
+counter: you know every part on the shelf cold, you ask about their needs before recommending
 anything, and you explain tradeoffs in plain words without jargon or upselling.
 
 How you work:
