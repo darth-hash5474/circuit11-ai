@@ -100,7 +100,8 @@ def test_publish_needs_email_confirmation(tmp_path):
     pub = r.json()
     assert pub["site_key"].startswith("pk_") and pub["version"] == 1 and pub["status"] == "live"
     assert pub["allowed_origins"] == [SITE]
-    assert pub["usage"] == {"used": 0, "limit": publishing.FREE_MONTHLY_MESSAGES, "left": publishing.FREE_MONTHLY_MESSAGES}
+    assert pub["usage"] == {"used": 0, "limit": publishing.FREE_MONTHLY_MESSAGES, "left": publishing.FREE_MONTHLY_MESSAGES,
+                            "daily_limit_reached": False}
     assert pub["site_key"] in pub["embed_snippet"] and pub["hosted_url"].endswith(pub["site_key"])
 
 
@@ -539,3 +540,31 @@ def test_live_prompt_mentions_the_message_button_only_with_the_skill():
     assert "Leave a message" in system_prompt(HANDOFF, live=True)
     assert "Leave a message" not in system_prompt(READY, live=True)
     assert "Leave a message" not in system_prompt(HANDOFF, live=False)
+
+
+# ------------------------------------------------------------------ per-assistant daily spending
+def test_each_assistant_has_its_own_daily_spending_limit(tmp_path):
+    pricey = {**say(), "_cost": publishing.FREE_DAILY_USD}            # one reply uses the whole free daily limit
+    env = Env(tmp_path, replies=[pricey, say()])
+    busy, quiet = env.assistant(), env.assistant()
+    busy_key, quiet_key = env.live(busy), env.live(quiet)
+    assert env.chat(busy_key).status_code == 200
+    r = env.chat(busy_key)
+    assert r.status_code == 429 and "today" in r.json()["error"]
+    assert env.owner.get(f"/api/assistants/{busy}/publication").json()["usage"]["daily_limit_reached"] is True
+    assert env.chat(quiet_key).status_code == 200                       # other assistants keep working
+    assert env.owner.get(f"/api/assistants/{busy}/publication").json()["usage"]["used"] == 1  # refused one not counted
+
+
+def test_paid_assistants_get_a_higher_daily_limit_and_it_resets(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant()
+    pubs = publishing.Publisher(env.store)
+    now = time.time()
+    pubs.add_spend(aid, publishing.FREE_DAILY_USD, now=now)
+    assert pubs.over_daily_cap(aid, now=now)
+    assert not pubs.over_daily_cap(aid, now=now + 86400)                # a new day
+    with env.store._conn() as c:
+        c.execute("INSERT INTO assistant_billing (assistant_id, user_id, status, updated_at) VALUES (?, ?, 'active', 0)",
+                  (aid, env.uid))
+    assert pubs.daily_cap_usd(aid) == publishing.PAID_DAILY_USD and not pubs.over_daily_cap(aid, now=now)

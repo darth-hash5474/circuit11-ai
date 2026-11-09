@@ -142,6 +142,9 @@ function renderManage(pub) {
   fill.style.setProperty("--pct", `${Math.min(100, Math.round((100 * u.used) / Math.max(1, u.limit)))}%`);
   meter.append(fill);
   const usage = lSection("This month", lEl("p", "small", `${u.used} of ${u.limit} customer messages used`), meter,
+    u.daily_limit_reached ? lEl("p", "usage-nudge", "It hit today's daily limit, so customers are asked to try again " +
+      "tomorrow or contact you directly. This protects you from a sudden flood of messages." +
+      (u.limit <= 50 ? " Upgrading raises the daily limit." : "")) : null,
     u.used >= u.limit ? lEl("p", "usage-nudge out", "You're out of messages this month. Customers are asked to contact " +
       "you directly" + (u.limit <= 50 ? ". Upgrade from your shelf for 2,000 a month." : " until next month.")) :
     u.used >= 0.8 * u.limit ? lEl("p", "usage-nudge", `Only ${u.left} left this month.` +

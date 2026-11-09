@@ -18,6 +18,7 @@ protection against abuse. Customer questions and replies are kept for 30 days so
 see what people ask (QUESTION_LOG_DAYS), then deleted.
 """
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -31,6 +32,10 @@ FREE_MONTHLY_MESSAGES = 50       # free tier: enough to try it with real custome
 PAID_MONTHLY_MESSAGES = 2000     # with an active subscription
 MAX_ALLOWED_SITES = 10
 CONSENT_WINDOW_S = 30 * 60       # an email confirmation is good for 30 minutes
+# Each live assistant's own daily AI spending limit, so one busy (or abused) website can't use up the
+# whole service's daily budget. Roughly 20 replies a day on free, 150 on paid, at current prices.
+FREE_DAILY_USD = float(os.environ.get("CORTEXMODS_ASSISTANT_DAILY_USD_FREE") or 0.25)
+PAID_DAILY_USD = float(os.environ.get("CORTEXMODS_ASSISTANT_DAILY_USD_PAID") or 2.00)
 QUESTION_LOG_DAYS = 30           # customer questions are kept this long, then deleted
 QUESTION_LOG_SHOWN = 100
 STATUSES = ("live", "paused")
@@ -65,6 +70,12 @@ CREATE TABLE IF NOT EXISTS customer_messages (
     message TEXT NOT NULL,
     emailed INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS publication_spend (
+    assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    usd REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (assistant_id, day)
+);
 CREATE TABLE IF NOT EXISTS publication_usage (
     assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
     month TEXT NOT NULL,
@@ -82,6 +93,10 @@ class PublishError(ValueError):
 
 def _month(now: float | None = None) -> str:
     return datetime.fromtimestamp(now or time.time(), timezone.utc).strftime("%Y-%m")
+
+
+def _day(now: float | None = None) -> str:
+    return datetime.fromtimestamp(now or time.time(), timezone.utc).strftime("%Y-%m-%d")
 
 
 def new_site_key() -> str:
@@ -303,6 +318,26 @@ class Publisher:
     def clear_questions(self, aid: str) -> None:
         with self._conn() as c:
             c.execute("DELETE FROM chat_questions WHERE assistant_id = ?", (aid,))
+
+    # ----------------------------------------------------------------- per-assistant daily spending
+    def daily_cap_usd(self, aid: str) -> float:
+        return PAID_DAILY_USD if self.monthly_limit(aid) == PAID_MONTHLY_MESSAGES else FREE_DAILY_USD
+
+    def spent_today(self, aid: str, now: float | None = None) -> float:
+        with self._conn() as c:
+            r = c.execute("SELECT usd FROM publication_spend WHERE assistant_id = ? AND day = ?",
+                          (aid, _day(now))).fetchone()
+        return r["usd"] if r else 0.0
+
+    def over_daily_cap(self, aid: str, now: float | None = None) -> bool:
+        return self.spent_today(aid, now) >= self.daily_cap_usd(aid)
+
+    def add_spend(self, aid: str, usd: float, now: float | None = None) -> None:
+        day = _day(now)
+        with self._conn() as c:
+            c.execute("DELETE FROM publication_spend WHERE day < ?", (_day((now or time.time()) - 7 * 86400),))
+            c.execute("INSERT INTO publication_spend (assistant_id, day, usd) VALUES (?, ?, ?) "
+                      "ON CONFLICT(assistant_id, day) DO UPDATE SET usd = usd + excluded.usd", (aid, day, max(0.0, usd)))
 
     def refund_message(self, aid: str, now: float | None = None) -> None:
         with self._conn() as c:

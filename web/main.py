@@ -771,7 +771,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     def publication_json(request: Request, aid: str, pub: dict) -> dict:
         base = site_base(request)
         return {
-            **pub, "usage": pubs.usage(aid),
+            **pub, "usage": {**pubs.usage(aid), "daily_limit_reached": pubs.over_daily_cap(aid)},
             "embed_snippet": f'<script src="{base}/static/widget.js" data-cortexmods-key="{pub["site_key"]}" async></script>',
             "hosted_url": f"{base}/chat/{pub['site_key']}",
         }
@@ -981,11 +981,16 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             return live_error("You're sending messages very quickly. Please wait a few minutes.", 429, origin)
         if not ai_available():
             return live_error("The assistant isn't available right now. Please contact the business directly.", 503, origin)
+        if pubs.over_daily_cap(pub["assistant_id"]):
+            return live_error("The assistant has answered a lot of questions today. Please try again tomorrow, "
+                              "or contact the business directly.", 429, origin)
         if not pubs.take_message(pub["assistant_id"]):
             return live_error("The assistant has reached its message limit for this month. "
                               "Please contact the business directly.", 429, origin)
         try:
-            result = demo_reply(pub["build"], messages, make_llm(), live=True)
+            llm = make_llm()
+            result = demo_reply(pub["build"], messages, llm, live=True)
+            pubs.add_spend(pub["assistant_id"], getattr(llm, "last_cost", 0.0))
         except LLMError:
             pubs.refund_message(pub["assistant_id"])
             return live_error("The assistant isn't available right now. Please contact the business directly.", 503, origin)

@@ -113,7 +113,8 @@ class ClaudeLLM:
             raise LLMError(f"AI error {exc.status_code}") from None
         except a.APIConnectionError:
             raise LLMError("couldn't reach the AI") from None
-        self.budget.record(call_cost(getattr(resp, "model", None) or self.model, resp.usage))
+        self.last_cost = call_cost(getattr(resp, "model", None) or self.model, resp.usage)
+        self.budget.record(self.last_cost)
         if resp.stop_reason == "refusal":
             raise LLMError("the AI declined that request")
         if resp.parsed_output is None:
@@ -127,10 +128,13 @@ class FakeLLM:
     def __init__(self, replies: list):
         self.replies = list(replies)
         self.calls: list[dict] = []
+        self.last_cost = 0.0   # tests can script a cost with a "_cost" key
 
     def ask(self, system: str, messages: list[dict], output_format: type[T]) -> T:
         self.calls.append({"system": system, "messages": messages})
         item = self.replies.pop(0)
         if isinstance(item, Exception):
             raise item
+        item = dict(item)
+        self.last_cost = float(item.pop("_cost", 0.0))
         return output_format(**item)
