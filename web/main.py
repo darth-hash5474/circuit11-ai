@@ -185,6 +185,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                limiter: RateLimiter | None = None, store: Store | None = None,
                email_sender: Callable[[str, str, str], None] | None = None,
                mailer: Callable[[str, str, str], None] | None = None,
+               alert_background: bool = True,
                stripe_client_factory: Callable[[str], object] | None = None) -> FastAPI:
     load_dotenv()
     ledger = budget or SpendLedger.from_env()
@@ -204,6 +205,12 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                      or urlsplit(os.environ.get("CORTEXMODS_PUBLIC_URL", "")).scheme == "https")
     shared: dict = {}
     app = FastAPI(title="Cortex Mods", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.exception_handler(Exception)
+    async def unexpected_error(request: Request, exc: Exception):
+        """Anything we didn't plan for: tell the operator by email, show the customer a calm message."""
+        alerts.server_error(request.method, request.url.path, exc)
+        return JSONResponse({"error": "Something went wrong on our side. Please try again in a moment."}, status_code=500)
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 
@@ -213,6 +220,11 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         try:
             ledger.check(REQUEST_RESERVE_USD)
         except BudgetExceeded:
+            alerts.notify(f"budget:{ledger.today()}", "Today's AI budget is used up",
+                          f"The whole service has spent its daily AI budget (${ledger.limit:.2f}, "
+                          "CORTEXMODS_DAILY_BUDGET_USD). Until midnight UTC, the workshop uses practice replies and "
+                          "live assistants ask customers to contact the business directly.\n\nIf this is normal "
+                          "growth, raise the budget with: fly secrets set CORTEXMODS_DAILY_BUDGET_USD=<amount>")
             return False
         return True
 
@@ -269,6 +281,18 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             mailer(to, subject, text)
         else:
             send_email(to, subject, text)
+
+    def alert_address() -> str | None:
+        return os.environ.get("CORTEXMODS_ALERT_EMAIL", "").strip() or None
+
+    def send_alert(subject: str, text: str) -> None:
+        to = alert_address()
+        if to and mail_ready():
+            send_mail(to, subject, text)
+
+    from shelf.alerts import Alerts
+    alerts = Alerts(send_alert, background=alert_background)
+    app.state.alerts = alerts
 
     def client_ip(request: Request) -> str:
         return request.client.host if request.client else "unknown"
