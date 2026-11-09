@@ -1,0 +1,195 @@
+"""Accounts and the shelf: signup, login, sessions, password storage, CRUD, limits, ownership."""
+import sqlite3
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from shelf import accounts
+from shelf.accounts import MAX_ASSISTANTS, AccountError, Store, check_password, hash_password
+from shelf.catalog import LOCKED_GUARDRAILS
+from shelf.llm import SpendLedger
+from web.main import SESSION_COOKIE, create_app
+
+H = {"x-agentshelf": "1"}
+PW = "correct horse 42"
+BUILD = {"name": "Snip", "base": "scheduler", "personality": "friendly", "skills": ["book_meetings"],
+         "knowledge": [{"type": "faq", "label": "Hours", "text": "9-6"}], "guardrails": list(LOCKED_GUARDRAILS),
+         "integrations": ["calendar"]}
+
+
+@pytest.fixture
+def store(tmp_path):
+    return Store(tmp_path / "shelf.db")
+
+
+@pytest.fixture
+def app(tmp_path, store):
+    return create_app(budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5), store=store)
+
+
+def signup(app, email="alice@example.com", password=PW) -> TestClient:
+    c = TestClient(app)
+    r = c.post("/api/auth/signup", json={"email": email, "password": password}, headers=H)
+    assert r.status_code == 201, r.text
+    return c
+
+
+# --------------------------------------------------------------------------- passwords
+def test_passwords_are_scrypt_hashed_and_salted():
+    a, b = hash_password(PW), hash_password(PW)
+    assert a.startswith("scrypt$") and PW not in a and a != b  # random salt each time
+    assert check_password(PW, a) and not check_password("wrong password!", a)
+    assert not check_password(PW, "garbage")
+
+
+def test_production_default_cost(monkeypatch):
+    monkeypatch.delenv("AGENTSHELF_SCRYPT_N", raising=False)
+    assert accounts._scrypt_n() == 2 ** 15
+
+
+def test_database_never_holds_the_password(store):
+    store.create_user("alice@example.com", PW)
+    raw = store.path.read_bytes()
+    assert PW.encode() not in raw
+
+
+# --------------------------------------------------------------------------- signup rules
+@pytest.mark.parametrize("email,password,needle", [
+    ("not-an-email", PW, "valid email"),
+    ("alice@example", PW, "valid email"),
+    ("alice@example.com", "short", "at least 10"),
+    ("alice@example.com", "aaaaaaaaaaaa", "harder-to-guess"),
+    ("alice@example.com", "alice@example.com", "harder-to-guess"),
+])
+def test_signup_rules(store, email, password, needle):
+    with pytest.raises(AccountError, match=needle):
+        store.create_user(email, password)
+
+
+def test_duplicate_email_is_case_insensitive(store):
+    store.create_user("Alice@Example.com", PW)
+    with pytest.raises(AccountError, match="already exists"):
+        store.create_user("alice@example.com ", PW)
+
+
+def test_signup_endpoint_sets_safe_session_cookie(app):
+    c = TestClient(app)
+    r = c.post("/api/auth/signup", json={"email": "alice@example.com", "password": PW}, headers=H)
+    assert r.status_code == 201 and r.json()["user"]["email"] == "alice@example.com"
+    cookie = r.headers["set-cookie"]
+    assert f"{SESSION_COOKIE}=" in cookie and "HttpOnly" in cookie and "samesite=lax" in cookie.lower()
+    assert c.get("/api/me").json()["user"]["email"] == "alice@example.com"
+
+
+def test_signup_errors_are_readable(app):
+    c = TestClient(app)
+    r = c.post("/api/auth/signup", json={"email": "nope", "password": PW}, headers=H)
+    assert r.status_code == 400 and "valid email" in r.json()["detail"]
+
+
+# --------------------------------------------------------------------------- login / sessions
+def test_login_and_generic_failures(app):
+    signup(app)
+    c = TestClient(app)
+    bad_pw = c.post("/api/auth/login", json={"email": "alice@example.com", "password": "wrong password!"}, headers=H)
+    no_user = c.post("/api/auth/login", json={"email": "nobody@example.com", "password": PW}, headers=H)
+    assert bad_pw.status_code == no_user.status_code == 401
+    assert bad_pw.json()["detail"] == no_user.json()["detail"]  # doesn't reveal which emails exist
+    ok = c.post("/api/auth/login", json={"email": "ALICE@example.com", "password": PW}, headers=H)
+    assert ok.status_code == 200 and c.get("/api/me").status_code == 200
+
+
+def test_login_is_rate_limited(app):
+    signup(app)
+    c = TestClient(app)
+    for _ in range(10):
+        c.post("/api/auth/login", json={"email": "alice@example.com", "password": "wrong password!"}, headers=H)
+    r = c.post("/api/auth/login", json={"email": "alice@example.com", "password": PW}, headers=H)
+    assert r.status_code == 429
+
+
+def test_logout_ends_the_session(app):
+    c = signup(app)
+    assert c.post("/api/auth/logout", headers=H).status_code == 200
+    assert c.get("/api/me").status_code == 401
+
+
+def test_expired_and_forged_sessions_fail(store):
+    uid = store.create_user("alice@example.com", PW)
+    token = store.create_session(uid)
+    assert store.user_for(token)["id"] == uid
+    assert store.user_for("forged-token") is None and store.user_for(None) is None
+    with sqlite3.connect(store.path) as c:
+        c.execute("UPDATE sessions SET expires_at = ?", (time.time() - 1,))
+    assert store.user_for(token) is None
+
+
+def test_session_tokens_are_stored_hashed(store):
+    uid = store.create_user("alice@example.com", PW)
+    token = store.create_session(uid)
+    assert token.encode() not in store.path.read_bytes()
+
+
+# --------------------------------------------------------------------------- the shelf
+def test_shelf_crud(app):
+    c = signup(app)
+    assert c.get("/api/assistants").json() == {"assistants": []}
+    blank = c.post("/api/assistants", json={}, headers=H)
+    assert blank.status_code == 201 and blank.json()["build"]["guardrails"] == list(LOCKED_GUARDRAILS)
+    aid = c.post("/api/assistants", json={"build": BUILD}, headers=H).json()["id"]
+    got = c.get(f"/api/assistants/{aid}").json()
+    assert got["build"]["name"] == "Snip" and got["active"] is True
+    upd = c.put(f"/api/assistants/{aid}", json={"build": {**BUILD, "name": "Snippy"}, "active": False}, headers=H).json()
+    assert upd["build"]["name"] == "Snippy" and upd["active"] is False
+    dup = c.post(f"/api/assistants/{aid}/duplicate", headers=H).json()
+    assert dup["id"] != aid and dup["build"]["name"] == "Snippy (copy)"
+    assert len(c.get("/api/assistants").json()["assistants"]) == 3
+    assert c.delete(f"/api/assistants/{aid}", headers=H).status_code == 200
+    assert c.get(f"/api/assistants/{aid}").status_code == 404
+
+
+def test_locked_rules_are_always_kept(app):
+    c = signup(app)
+    r = c.post("/api/assistants", json={"build": {**BUILD, "guardrails": ["on_topic"]}}, headers=H).json()
+    assert r["build"]["guardrails"][:2] == list(LOCKED_GUARDRAILS)
+
+
+def test_invalid_builds_are_rejected(app):
+    c = signup(app)
+    r = c.post("/api/assistants", json={"build": {**BUILD, "base": "robot"}}, headers=H)
+    assert r.status_code == 400 and "isn't valid" in r.json()["detail"]
+    aid = c.post("/api/assistants", json={"build": BUILD}, headers=H).json()["id"]
+    assert c.put(f"/api/assistants/{aid}", json={"build": {**BUILD, "skills": ["teleport"]}}, headers=H).status_code == 400
+
+
+def test_shelf_limit(app, monkeypatch):
+    monkeypatch.setattr(accounts, "MAX_ASSISTANTS", 2)
+    c = signup(app)
+    for _ in range(2):
+        assert c.post("/api/assistants", json={}, headers=H).status_code == 201
+    r = c.post("/api/assistants", json={}, headers=H)
+    assert r.status_code == 400 and "up to 2" in r.json()["detail"]
+    assert MAX_ASSISTANTS == 25  # the real default
+
+
+def test_users_cannot_touch_each_others_assistants(app):
+    alice, bob = signup(app, "alice@example.com"), signup(app, "bob@example.com")
+    aid = alice.post("/api/assistants", json={"build": BUILD}, headers=H).json()["id"]
+    assert bob.get("/api/assistants").json() == {"assistants": []}
+    assert bob.get(f"/api/assistants/{aid}").status_code == 404
+    assert bob.put(f"/api/assistants/{aid}", json={"active": False}, headers=H).status_code == 404
+    assert bob.post(f"/api/assistants/{aid}/duplicate", headers=H).status_code == 404
+    assert bob.delete(f"/api/assistants/{aid}", headers=H).status_code == 404
+    assert alice.get(f"/api/assistants/{aid}").json()["active"] is True  # untouched
+
+
+def test_shelf_needs_login_and_header(app):
+    anon = TestClient(app)
+    assert anon.get("/api/assistants").status_code == 401
+    assert anon.post("/api/assistants", json={}, headers=H).status_code == 401
+    c = signup(app)
+    assert c.post("/api/assistants", json={}).status_code == 403          # missing header
+    aid = c.post("/api/assistants", json={}, headers=H).json()["id"]
+    assert c.delete(f"/api/assistants/{aid}").status_code == 403
+    assert c.put(f"/api/assistants/{aid}", json={}).status_code == 403

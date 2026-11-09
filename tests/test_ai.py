@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from shelf import demo, tech
 from shelf.catalog import LOCKED_GUARDRAILS
 from shelf.llm import BudgetExceeded, ClaudeLLM, FakeLLM, LLMError, SpendLedger, call_cost
+from shelf.accounts import Store
 from web.main import RateLimiter, create_app
 
 H = {"x-agentshelf": "1"}
@@ -131,10 +132,18 @@ def test_claude_wrapper_refusal_is_billed_then_raised(tmp_path):
 
 
 # --------------------------------------------------------------------------- endpoints
+def logged_in(app, email="owner@example.com") -> TestClient:
+    c = TestClient(app)
+    r = c.post("/api/auth/signup", json={"email": email, "password": "correct horse 42"}, headers=H)
+    assert r.status_code == 201, r.text
+    return c
+
+
 def app_with(tmp_path, replies, **kw):
     llm = FakeLLM(replies)
-    a = create_app(llm_factory=lambda: llm, budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5), **kw)
-    return TestClient(a), llm
+    a = create_app(llm_factory=lambda: llm, budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5),
+                   store=Store(tmp_path / "shelf.db"), **kw)
+    return logged_in(a), llm
 
 
 def chat(msg="I run a salon", build=None):
@@ -185,7 +194,7 @@ def test_ai_endpoints_need_the_header(tmp_path):
 
 def test_no_key_means_friendly_fallback(tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    c = TestClient(create_app(budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5)))
+    c = logged_in(create_app(budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5), store=Store(tmp_path / "shelf.db")))
     assert c.get("/api/ai").json() == {"available": False}
     r = c.post("/api/tech", json=chat(), headers=H)
     assert r.status_code == 503 and r.json()["fallback"] is True and "isn't available" in r.json()["error"]
@@ -195,7 +204,7 @@ def test_spent_budget_means_fallback(tmp_path):
     led = SpendLedger(tmp_path / "s.db", daily_limit_usd=1)
     led.record(0.95)  # less than one request's headroom left
     llm = FakeLLM([tech_says()])
-    c = TestClient(create_app(llm_factory=lambda: llm, budget=led))
+    c = logged_in(create_app(llm_factory=lambda: llm, budget=led, store=Store(tmp_path / "shelf.db")))
     assert c.get("/api/ai").json() == {"available": False}
     assert c.post("/api/demo", json=chat(), headers=H).status_code == 503
     assert llm.calls == []
@@ -213,3 +222,22 @@ def test_model_error_becomes_friendly_503(tmp_path):
     c, _ = app_with(tmp_path, [LLMError("AI error 529")])
     r = c.post("/api/tech", json=chat(), headers=H)
     assert r.status_code == 503 and "couldn't answer" in r.json()["error"]
+
+
+def test_ai_endpoints_need_a_login(tmp_path):
+    llm = FakeLLM([tech_says()])
+    anon = TestClient(create_app(llm_factory=lambda: llm, budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5),
+                                 store=Store(tmp_path / "shelf.db")))
+    assert anon.post("/api/tech", json=chat(), headers=H).status_code == 401
+    assert anon.post("/api/demo", json=chat(), headers=H).status_code == 401
+    assert llm.calls == []
+
+
+def test_rate_limit_is_per_account_not_shared(tmp_path):
+    llm = FakeLLM([tech_says()] * 5)
+    app = create_app(llm_factory=lambda: llm, budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5),
+                     store=Store(tmp_path / "shelf.db"), limiter=RateLimiter(per_window=1, window_s=600, per_day=10))
+    alice, bob = logged_in(app, "alice@example.com"), logged_in(app, "bob@example.com")
+    assert alice.post("/api/tech", json=chat(), headers=H).status_code == 200
+    assert alice.post("/api/tech", json=chat(), headers=H).status_code == 429
+    assert bob.post("/api/tech", json=chat(), headers=H).status_code == 200  # Alice's limit isn't Bob's
