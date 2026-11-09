@@ -86,6 +86,36 @@ Operator powers need a code from an authenticator app on top of the password
   still work; otherwise use the step above.
 - **Local development:** set `CORTEXMODS_REQUIRE_OPERATOR_MFA=0`. Never do this in production.
 
+## Vault agents and exempt runs
+
+While the operator's session is unlocked by the authenticator ("vault login active"), the console shows a
+banner, **Vault agents** is available, and agent runs the operator starts aren't billed.
+
+**Maintaining an agent.** Console → Operator → **Vault agents**: Run, Rename, Pause/Resume (the published
+widget), Rotate key (the old embed code stops working at once), Delete (asks you to type DELETE). A paid
+assistant's price stays locked and an assistant with an active subscription can't be deleted until the
+subscription is canceled in billing. These are also API routes under `/api/operator/agents`.
+
+**What "exempt" means.** The run isn't charged and isn't blocked by a zero balance or the daily test
+allowance. It still uses the model, so the daily AI budget and the per-request logs apply as usual.
+
+**Where to look afterwards** (the audit log is append-only):
+- Exempt runs: `SELECT * FROM credit_ledger WHERE exempt = 1` (`exempt_amount` is the credits a customer
+  would have paid; `delta` is 0). The matching `billing.exempt_run` and `billing.exempt_test_drive` rows are
+  in `audit_log` with the operator as `actor_user_id`.
+- Maintenance: `SELECT * FROM audit_log WHERE action LIKE 'vault.agent.%'` (edited, paused, resumed,
+  key_rotated, deleted). The website key itself is never written to the log.
+- Locks taken back by a new login: `mfa.relocked_by_new_login`.
+
+**When it stops being free** (each of these takes effect on the very next check): the unlock window ends
+(`CORTEXMODS_MFA_WINDOW_S`), you log out, the session expires, you log in again anywhere (the earlier
+unlock is cleared too, so unlock again with a fresh code), or the operator role is removed. If runs start
+being charged unexpectedly, you are locked: open **Operator** and enter a code.
+
+**Troubleshooting.** `curl`ing the API with only a cookie never makes a run free by itself; a session must
+have entered a code within the window. Setting `CORTEXMODS_REQUIRE_OPERATOR_MFA=0` (development only) turns
+the exemption off, because nobody is unlocked by a code in that mode.
+
 ## Handling a data deletion request
 
 1. Ask which business they talked to and the email or phone number they used.

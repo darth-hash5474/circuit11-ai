@@ -185,9 +185,20 @@ class Store:
             c.executescript(SCHEMA)
             upgrade_old_tables(c)
             migrate(c)
+            self._add_exempt_ledger_columns(c)
             c.execute("UPDATE assistants SET active = 0 WHERE NOT EXISTS "
                       "(SELECT 1 FROM assistant_billing b WHERE b.assistant_id = assistants.id AND b.status = 'active')")
         self.sync_operator_memberships()
+
+    @staticmethod
+    def _add_exempt_ledger_columns(c) -> None:
+        """credit_ledger is created by a migration, so its later columns are added here (after migrate()).
+        An exempt run is a row with delta 0 (the balance never moves), exempt = 1, and exempt_amount = the
+        credits a normal customer would have been charged for the same run."""
+        have = {r[1] for r in c.execute("PRAGMA table_info(credit_ledger)")}
+        for name, kind in (("exempt", "INTEGER NOT NULL DEFAULT 0"), ("exempt_amount", "INTEGER NOT NULL DEFAULT 0")):
+            if name not in have:
+                c.execute(f"ALTER TABLE credit_ledger ADD COLUMN {name} {kind}")
 
     @classmethod
     def from_env(cls) -> "Store":
@@ -532,8 +543,14 @@ class Store:
         token = secrets.token_urlsafe(32)
         with self._conn() as c:
             c.execute("DELETE FROM sessions WHERE expires_at < ?", (time.time(),))
+            # A new login takes back every earlier authenticator unlock for this user, so the unlock (and the
+            # billing exemption that rides on it) only ever belongs to the login that just entered a code.
+            relocked = c.execute("UPDATE sessions SET mfa_at = NULL WHERE user_id = ? AND mfa_at IS NOT NULL",
+                                 (user_id,)).rowcount
             c.execute("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
                       (hashlib.sha256(token.encode()).hexdigest(), user_id, time.time() + SESSION_TTL_S))
+        if relocked:
+            self._mfa_audit(user_id, "mfa.relocked_by_new_login", {"sessions": relocked})
         return token
 
     def user_for(self, token: str | None) -> dict | None:
@@ -543,6 +560,7 @@ class Store:
         entered their authenticator code is marked locked for the rest of the request. From then on
         every access check (active_memberships) treats them as an ordinary member."""
         access.set_locked_operator(None)
+        access.set_session(None)
         if not token:
             return None
         with self._conn() as c:
@@ -557,6 +575,7 @@ class Store:
         if row["is_operator"] and self.mfa_required() and not (
                 row["mfa_at"] and time.time() - row["mfa_at"] < self._mfa_window_s()):
             access.set_locked_operator(row["id"])
+        access.set_session(row["id"], hashlib.sha256(token.encode()).hexdigest())
         return {"id": row["id"], "email": row["email"]}
 
     # ----------------------------------------------------------------- authenticator (operator step-up)
@@ -671,6 +690,32 @@ class Store:
                             (hashlib.sha256(token.encode()).hexdigest(), time.time())).fetchone()
         return bool(row and row["mfa_at"] and time.time() - row["mfa_at"] < self._mfa_window_s())
 
+    def billing_exempt(self, user_id: int | None, now: float | None = None) -> bool:
+        """The ONE place that decides whether a run is free. True only for a platform operator whose current
+        session has entered an authenticator code within the unlock window.
+
+        Every payment or credit check goes through here (reserve_workspace_credit, reserve_test_drive); nothing
+        else decides it. It fails closed:
+          * the session is the one this request logged in with (set in user_for), never a header, cookie value,
+            query string or body field from the client;
+          * it is re-read from the database on every call, so a logout, an expired session or window, a new
+            login (create_session clears earlier unlocks) or a removed operator role takes effect on the very
+            next check, even in the middle of a request;
+          * with CORTEXMODS_REQUIRE_OPERATOR_MFA=0 nobody is unlocked by a code, so nobody is exempt;
+          * anything unexpected (no user, no session, another user's session) is False."""
+        if user_id is None or not self.mfa_required():
+            return False
+        session = access.SESSION.get()
+        if not session or session[0] != user_id:
+            return False
+        now = time.time() if now is None else now
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT s.mfa_at FROM sessions s WHERE s.token_hash = ? AND s.user_id = ? AND s.expires_at > ? "
+                "AND EXISTS (SELECT 1 FROM main.memberships m WHERE m.user_id = s.user_id AND m.role = 'operator')",
+                (session[1], user_id, now)).fetchone()
+        return bool(row and row["mfa_at"] and 0 <= now - row["mfa_at"] < self._mfa_window_s())
+
     @staticmethod
     def _utc_day(now: float | None = None) -> str:
         return datetime.fromtimestamp(time.time() if now is None else now, timezone.utc).date().isoformat()
@@ -698,13 +743,16 @@ class Store:
                 (user_id, day),
             ).fetchone()[0]
         limit = self.test_drive_limit(user_id)
-        return {"used": used, "limit": limit, "remaining": max(0, limit - used)}
+        return {"used": used, "limit": limit, "remaining": max(0, limit - used),
+                "exempt": self.billing_exempt(user_id)}
 
     def reserve_test_drive(self, user_id: int, request_id: str, limit: int,
                            now: float | None = None) -> str:
         """Reserve an account's daily test message atomically and reject duplicate request IDs."""
         now = time.time() if now is None else now
         day = self._utc_day(now)
+        exempt = self.billing_exempt(user_id)       # decided before the write transaction opens
+        bypassed = None
         with self._conn() as c:
             c.execute("BEGIN IMMEDIATE")
             existing = c.execute(
@@ -720,14 +768,18 @@ class Store:
                 (user_id, day),
             ).fetchone()[0]
             if used >= limit:
-                c.execute("COMMIT")
-                return "limited"
+                if not exempt:
+                    c.execute("COMMIT")
+                    return "limited"
+                bypassed = {"request_id": request_id, "used_today": used, "daily_limit": limit}
             c.execute(
                 "INSERT INTO test_drive_reservations (user_id, request_id, day, status, created_at) "
                 "VALUES (?, ?, ?, 'reserved', ?)",
                 (user_id, request_id, day, now),
             )
             c.execute("COMMIT")
+        if bypassed:
+            self._mfa_audit(user_id, "billing.exempt_test_drive", bypassed)
         return "reserved"
 
     def finish_test_drive(self, user_id: int, request_id: str, success: bool) -> bool:
@@ -799,7 +851,11 @@ class Store:
 
     def reserve_workspace_credit(self, user_id: int, workspace_id: int, request_id: str,
                                  assistant_id: str | None, kind: str = "chat") -> str:
-        """Atomically reserve one credit for managed workspaces; legacy workspaces keep their quotas."""
+        """Atomically reserve one credit for managed workspaces; legacy workspaces keep their quotas.
+
+        An operator whose session is unlocked (billing_exempt) is not charged: the balance is untouched and a
+        ledger row marked exempt records the credit that would have been taken, plus an audit row."""
+        exempt = self.billing_exempt(user_id)       # decided before the write transaction opens
         with self._conn() as c:
             c.execute("BEGIN IMMEDIATE")
             workspace = c.execute(
@@ -821,6 +877,22 @@ class Store:
             if existing:
                 c.execute("COMMIT")
                 return "duplicate"
+            if exempt:
+                now = time.time()
+                if not c.execute(
+                    "INSERT OR IGNORE INTO credit_ledger "
+                    "(user_id, workspace_id, delta, reason, request_id, created_at, exempt, exempt_amount) "
+                    "VALUES (?, ?, 0, 'execution', ?, ?, 1, 1)",
+                    (user_id, workspace_id, request_id, now),
+                ).rowcount:
+                    c.execute("COMMIT")
+                    return "duplicate"
+                self._write_audit(c, workspace_id, user_id, "billing.exempt_run", "assistant", assistant_id,
+                                  {"request_id": request_id, "kind": kind, "amount_credits": 1,
+                                   "balance": workspace["message_credits_remaining"],
+                                   "basis": "operator session unlocked by authenticator"})
+                c.execute("COMMIT")
+                return "exempt"
             if workspace["message_credits_remaining"] <= 0:
                 c.execute("COMMIT")
                 return "limited"
@@ -846,6 +918,16 @@ class Store:
             )
             c.execute("COMMIT")
         return "reserved"
+
+    def run_billing(self, workspace_id: int, request_id: str) -> dict:
+        """What the ledger says about one run: charged credits, or exempt and how many it would have cost."""
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT delta, exempt, exempt_amount FROM credit_ledger "
+                "WHERE workspace_id = ? AND request_id = ?", (workspace_id, request_id)).fetchall()
+        return {"exempt": any(r["exempt"] for r in rows),
+                "credits_charged": sum(-r["delta"] for r in rows if r["delta"] < 0),
+                "exempt_amount": sum(r["exempt_amount"] for r in rows)}
 
     def finish_workspace_execution(self, user_id: int, request_id: str, success: bool) -> bool:
         """Settle a reserved credit or issue an idempotent refund after a failed execution."""
