@@ -9,7 +9,8 @@ from shelf import publishing
 from shelf.accounts import Store
 from shelf.catalog import LOCKED_GUARDRAILS
 from shelf.llm import FakeLLM, LLMError, SpendLedger
-from shelf.publishing import PublishError, launch_problems, normalize_origin
+from shelf.publishing import (PublishError, launch_problems, normalize_site_rule, pages_for_origin,
+                              site_allows)
 from web.main import create_app
 
 H = {"x-cortexmods": "1"}
@@ -70,16 +71,45 @@ class Env:
     ("http://localhost:8000", "http://localhost:8000"),
     ("http://127.0.0.1:8000", "http://127.0.0.1:8000"),
     ("https://shop.example.co.uk", "https://shop.example.co.uk"),
+    # wildcards: the whole domain and every subdomain ('@.' is accepted as another way to write it)
+    ("*.mysalon.com", "https://*.mysalon.com"),
+    ("https://*.MySalon.com/", "https://*.mysalon.com"),
+    ("@.prairiewebstudio.com", "https://*.prairiewebstudio.com"),
+    # single pages: query strings, #fragments, trailing slashes and a trailing /* are dropped
+    ("mysalon.com/Checkout/", "https://mysalon.com/checkout"),
+    ("https://mysalon.com/about-us?utm_source=x#team", "https://mysalon.com/about-us"),
+    ("mysalon.com/tickets/*", "https://mysalon.com/tickets"),
+    ("*.mysalon.com/checkout", "https://*.mysalon.com/checkout"),
 ])
-def test_normalize_origin_ok(raw, want):
-    assert normalize_origin(raw) == want
+def test_normalize_site_rule_ok(raw, want):
+    assert normalize_site_rule(raw) == want
 
 
-@pytest.mark.parametrize("raw", ["http://10.0.0.5", "https://192.168.1.2", "http://mysalon.com", "https://mysalon.com/page", "*.mysalon.com", "ftp://x.com",
-                                 "https://user@site.com", "not a site", "", "https://mysalon.com?x=1"])
-def test_normalize_origin_rejects(raw):
+@pytest.mark.parametrize("raw", ["http://10.0.0.5", "https://192.168.1.2", "http://mysalon.com", "ftp://x.com",
+                                 "https://user@site.com", "not a site", "", "*.com", "*.localhost",
+                                 "my*salon.com", "mysalon.com/a*b", "mysalon.com/<script>", "**.mysalon.com"])
+def test_normalize_site_rule_rejects(raw):
     with pytest.raises(PublishError):
-        normalize_origin(raw)
+        normalize_site_rule(raw)
+
+
+def test_which_sites_a_rule_allows():
+    rules = ["https://*.mysalon.com", "https://shop.example.com/checkout", "http://localhost:8000"]
+    for ok in ("https://mysalon.com", "https://www.mysalon.com", "https://a.b.mysalon.com", "https://shop.example.com",
+               "http://localhost:8000", "https://WWW.mysalon.com/"):
+        assert site_allows(rules, ok), ok
+    for bad in ("https://evilmysalon.com", "https://mysalon.com.evil.net", "http://mysalon.com", "https://example.com",
+                "http://localhost:9000", "", None, "null"):
+        assert not site_allows(rules, bad), bad
+
+
+def test_which_pages_the_bubble_shows_on():
+    rules = ["https://mysalon.com/checkout", "https://mysalon.com/about-us", "https://*.mysalon.com/tickets",
+             "https://shop.mysalon.com"]
+    assert pages_for_origin(rules, "https://mysalon.com") == ["/about-us", "/checkout", "/tickets"]
+    assert pages_for_origin(rules, "https://www.mysalon.com") == ["/tickets"]
+    assert pages_for_origin(rules, "https://shop.mysalon.com") is None          # a whole-site rule wins
+    assert pages_for_origin(["https://mysalon.com"], "https://mysalon.com") is None
 
 
 def test_launch_problems_in_plain_words():
@@ -141,7 +171,7 @@ def test_allowed_websites_validation(tmp_path):
     env.live(aid)
     bad = env.owner.put(f"/api/assistants/{aid}/publication", json={"allowed_websites": ["http://mysalon.com"]}, headers=H)
     assert bad.status_code == 400 and "https://" in bad.json()["detail"]
-    many = [f"site{i}.example.com" for i in range(11)]
+    many = [f"site{i}.example.com" for i in range(publishing.MAX_SITE_RULES + 1)]
     assert env.owner.put(f"/api/assistants/{aid}/publication", json={"allowed_websites": many}, headers=H).status_code == 400
 
 
@@ -356,12 +386,26 @@ def test_bubble_info_only_for_allowed_sites_and_nothing_private(tmp_path):
     info = r.json()
     assert info["name"] == "Snip" and info["status"] == "live" and info["color"].startswith("#")
     assert set(info) == {"name", "job", "greeting", "color", "status", "messages", "disclosure", "human_hours",
-                         "handoff", "consent_notice", "hide_branding"}
+                         "handoff", "consent_notice", "hide_branding", "pages"}
     assert "AI assistant" in info["disclosure"] and "9-6" not in str(info)          # never the business's info
     assert "owner@example.com" not in r.text and "Open 9-6" not in r.text
     other = visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "https://evil.example"})
     assert other.status_code == 403 and "access-control-allow-origin" not in other.headers
     assert visitor.get("/api/public/assistant?key=pk_nope", headers={"origin": SITE}).status_code == 404
+
+
+def test_wildcards_and_single_pages_on_the_live_endpoints(tmp_path):
+    env = Env(tmp_path, [say(), say()])
+    key = env.live(env.assistant(), sites=("*.mysalon.example", "shop.example.com/checkout", "shop.example.com/about-us"))
+    visitor = TestClient(env.app)
+    whole = visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "https://www.mysalon.example"})
+    assert whole.status_code == 200 and whole.json()["pages"] is None
+    some = visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "https://shop.example.com"})
+    assert some.status_code == 200 and some.json()["pages"] == ["/about-us", "/checkout"]
+    assert env.chat(key, origin="https://book.mysalon.example").status_code == 200
+    assert env.chat(key, origin="https://shop.example.com").status_code == 200
+    assert env.chat(key, origin="https://example.com").status_code == 403
+    assert visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "https://mysalon.example.evil.net"}).status_code == 403
 
 
 @pytest.mark.parametrize("path,kind", [("/static/widget.js", "javascript"), ("/static/widget.css", "text/css"),

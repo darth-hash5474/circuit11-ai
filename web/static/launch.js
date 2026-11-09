@@ -31,10 +31,27 @@ function lSection(title, ...children) {
 function websitesBox(values) {
   const box = lEl("textarea", "launch-sites");
   box.rows = 3;
-  box.placeholder = "https://mysalon.com\nhttps://www.mysalon.com";
-  box.setAttribute("aria-label", "Your website addresses, one per line");
+  box.placeholder = "*.mysalon.com\nmysalon.com/checkout\nmysalon.com/about-us";
+  box.setAttribute("aria-label", "Your website addresses or page links, one per line");
   box.value = (values || []).join("\n");
   return box;
+}
+
+// How to say where the chat goes: a whole site, every subdomain, or only certain pages.
+function sitesHelp() {
+  const wrap = lEl("div", "launch-sites-help muted small");
+  wrap.append(lEl("p", null, "Put one per line. The chat only shows up where you list it."));
+  const list = lEl("ul");
+  [["mysalon.com", "every page on your site"],
+   ["*.mysalon.com", "every page, including www.mysalon.com, shop.mysalon.com, and so on"],
+   ["mysalon.com/checkout", "only that page (and pages under it, like /checkout/payment)"]]
+    .forEach(([ex, what]) => {
+      const li = lEl("li");
+      li.append(lEl("code", null, ex), document.createTextNode(` — ${what}`));
+      list.append(li);
+    });
+  wrap.append(list);
+  return wrap;
 }
 
 const siteLines = (box) => box.value.split("\n").map((s) => s.trim()).filter(Boolean);
@@ -92,9 +109,8 @@ function renderSetup(check) {
   }
   const sites = websitesBox([]);
   const step1 = lSection("1. Where will the chat appear?",
-    lEl("p", "muted small", "Add your website addresses, one per line. The chat only works on these sites. " +
-      "You can leave this empty and use the ready-made chat page instead (you'll get its link next)."),
-    sites);
+    sitesHelp(), sites,
+    lEl("p", "muted tiny", "You can leave this empty and use the ready-made chat page instead (you'll get its link next)."));
 
   const codeArea = lEl("div", "launch-code");
   const sendBtn = lButton("Email me a code", "btn", async () => {
@@ -168,10 +184,10 @@ function renderManage(pub) {
   page.append(open);
 
   const sites = websitesBox(pub.allowed_origins);
-  const sitesSec = lSection("Websites allowed to show the chat", sites,
+  const sitesSec = lSection("Where the chat shows up", sitesHelp(), sites,
     lButton("Save websites", "btn small", async () => {
       const out = await apiJSON(url("publication"), { method: "PUT", body: { allowed_websites: siteLines(sites) } });
-      toast("Websites saved");
+      toast("Saved. The chat follows the new list right away.");
       renderManage({ published: true, ...out });
     }));
 

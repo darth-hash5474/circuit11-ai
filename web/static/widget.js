@@ -48,6 +48,7 @@
     if (!pageMode) {
       host.setAttribute("data-cortexmods", "");
       document.body.appendChild(host);
+      followPages(host, profile.pages);
     }
     var root = host.attachShadow({ mode: "open" });
     host.style.setProperty("--cm-accent", profile.color || "#2F6FED");
@@ -386,6 +387,31 @@
     root.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && !pageMode) { toggle(false); if (launcher) launcher.focus(); }
     });
+  }
+
+  // The owner can limit the bubble to some pages (e.g. /checkout). The server sends that list for this
+  // site; null means every page. A path covers itself and the pages under it.
+  function onListedPage(pages) {
+    if (!pages) return true;
+    var here = location.pathname.toLowerCase().replace(/\/+$/, "");
+    for (var i = 0; i < pages.length; i++) {
+      if (here === pages[i] || here.indexOf(pages[i] + "/") === 0) return true;
+    }
+    return false;
+  }
+
+  function followPages(host, pages) {
+    if (!pages) return;
+    var last = null;
+    function check() {
+      if (location.pathname === last) return;
+      last = location.pathname;
+      host.style.display = onListedPage(pages) ? "" : "none";
+    }
+    check();
+    // Sites that change pages without reloading (Wix, Squarespace, Shopify themes) only change the URL.
+    window.addEventListener("popstate", check);
+    setInterval(check, 1000);
   }
 
   if (pageMode) {
