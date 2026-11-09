@@ -9,7 +9,7 @@
 ## 0. Role and ground rules
 
 You are working in the CortexMods repository (`~/agentShelf`, GitHub `darth-hash5474/AgentShelf`,
-deployed on Fly.io as app `agentshelf`). Small-business owners build an AI assistant in a 7-step
+deployed on Fly.io as app `deskflyai`). Small-business owners build an AI assistant in a 7-step
 workshop (Job, Personality, Skills, Info, Rules, Connections, Review), test-drive it, and put it on
 their website as a chat bubble or a hosted chat page.
 
@@ -34,7 +34,7 @@ their website as a chat bubble or a hosted chat page.
   refunds; a 30-day question log; "Leave a message" emails to the owner; alerts to the operator;
   running-low emails; daily backups; privacy and terms pages; rate limits; security headers; and the
   widget footer "AI assistant by CortexMods".
-- **Email:** Resend. **Hosting:** one Fly machine with a volume (`agentshelf_data`).
+- **Email:** Resend. **Hosting:** one Fly machine with a volume (`deskflyai_data`).
 - **Tests:** pytest with a fake AI (`FakeLLM`). Email and Stripe can be injected into `create_app`.
   Run them with `.venv/bin/python -m pytest -q`. The `tests/` folder never loads `.env`.
 

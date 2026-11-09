@@ -2,16 +2,16 @@
    site's styles. --cm-accent, the corner radii, the font, and light/dark are matched to the host site by widget.js. */
 :host { all: initial; }
 .cm {
-  --cm-ink: #16181D; --cm-muted: #646875; --cm-line: #E5E0D4; --cm-bg: #FFFFFF; --cm-soft: #F5F2EA;
+  --cm-ink: #18212F; --cm-muted: #4D5E75; --cm-line: #D3DBE6; --cm-bg: #FFFFFF; --cm-soft: #F3F6FA;
   position: fixed; right: 20px; bottom: 20px; z-index: 2147483000;
   font: 15px/1.45 var(--cm-font, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); color: var(--cm-ink);
 }
 @media (prefers-color-scheme: dark) {
-  .cm { --cm-ink: #F1EFE9; --cm-muted: #A2A5B0; --cm-line: #2C2F38; --cm-bg: #1B1D23; --cm-soft: #20232A; }
+  .cm { --cm-ink: #E9EDF3; --cm-muted: #9AA9BD; --cm-line: #2A3546; --cm-bg: #131C2C; --cm-soft: #18212F; }
 }
 /* Automatic styling (widget.js) matches the host page's own light or dark background. */
-.cm.cm-light { --cm-ink: #16181D; --cm-muted: #646875; --cm-line: #E5E0D4; --cm-bg: #FFFFFF; --cm-soft: #F5F2EA; }
-.cm.cm-dark { --cm-ink: #F1EFE9; --cm-muted: #A2A5B0; --cm-line: #2C2F38; --cm-bg: #1B1D23; --cm-soft: #20232A; }
+.cm.cm-light { --cm-ink: #18212F; --cm-muted: #4D5E75; --cm-line: #D3DBE6; --cm-bg: #FFFFFF; --cm-soft: #F3F6FA; }
+.cm.cm-dark { --cm-ink: #E9EDF3; --cm-muted: #9AA9BD; --cm-line: #2A3546; --cm-bg: #131C2C; --cm-soft: #18212F; }
 .cm *, .cm *::before, .cm *::after { box-sizing: border-box; }
 
 .cm-launcher {
@@ -20,7 +20,7 @@
   box-shadow: 0 10px 28px -8px rgba(0, 0, 0, .45); transition: transform .15s ease;
 }
 .cm-launcher:hover { transform: translateY(-2px) scale(1.04); }
-.cm-launcher:focus-visible, .cm button:focus-visible, .cm input:focus-visible, .cm a:focus-visible { outline: 3px solid #2F6FED; outline-offset: 2px; }
+.cm-launcher:focus-visible, .cm button:focus-visible, .cm input:focus-visible, .cm a:focus-visible { outline: 3px solid #3482F6; outline-offset: 2px; }
 
 .cm-panel {
   width: min(370px, calc(100vw - 40px)); height: min(540px, calc(100vh - 110px)); margin-bottom: 12px;
@@ -66,7 +66,7 @@
 .cm-leave-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .cm-leave-actions .cm-send { padding: 9px 14px; }
 .cm-ghost { border: 1px solid var(--cm-line); border-radius: var(--cm-btn-radius, 10px); padding: 9px 12px; background: var(--cm-bg); color: var(--cm-ink); font: inherit; cursor: pointer; }
-.cm textarea:focus-visible { outline: 3px solid #2F6FED; outline-offset: 2px; }
+.cm textarea:focus-visible { outline: 3px solid #3482F6; outline-offset: 2px; }
 
 /* Page mode: the hosted chat page fills the screen instead of floating. */
 .cm.page { position: static; }

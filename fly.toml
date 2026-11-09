@@ -1,6 +1,6 @@
 # The Fly app and volume names are internal and never shown to customers; they must match what exists on Fly.
-app = "agentshelf"
-primary_region = "iad"
+app = "deskflyai"
+primary_region = "dfw"
 
 [build]
   dockerfile = "Dockerfile"
@@ -27,7 +27,7 @@ primary_region = "iad"
   path = "/health"
 
 [[mounts]]
-  source = "agentshelf_data"
+  source = "deskflyai_data"
   destination = "/data"
   # Fly takes a daily snapshot of this disk; keep two weeks of them (see README "Backups").
   snapshot_retention = 14

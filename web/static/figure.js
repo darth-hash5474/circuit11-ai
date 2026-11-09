@@ -19,7 +19,7 @@
   const GLOW = "#5BE3FF";
   const ORBIT = [[34, 112], [226, 112], [22, 186], [238, 186], [42, 258], [218, 258]];
   const STUDS = [62, 85, 108, 131, 154, 177, 200];
-  const STUD_COLORS = ["#2F6FED", "#E8553D", "#1AAE7A", "#F2A900", "#8B5CF6", "#0EA5B7", "#EC4899"];
+  const STUD_COLORS = ["#3482F6", "#FBBF24", "#1AAE7A", "#8EC3FF", "#F59E0B", "#0EA5B7", "#59A2FB"];
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 

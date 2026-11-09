@@ -3,16 +3,16 @@
    The page structure stays the same; only the look changes, like a real small-business site. */
 :root, [data-theme] {
   color-scheme: light dark;
-  --bg: #f7f5ef; --surface: #fff; --ink: #1d2825; --muted: #65716c; --line: #e2e5df;
-  --primary: #236d58; --on-primary: #fff; --accent: #f1c66c; --soft: #e5f1d4;
+  --bg: #f3f6fa; --surface: #fff; --ink: #18212f; --muted: #4d5e75; --line: #d3dbe6;
+  --primary: #1f66e0; --on-primary: #fff; --accent: #fbbf24; --soft: #d9eaff;
   --display: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius: 16px; --h-weight: 850; --h-track: -.05em; --h-case: none;
-  --shadow: 0 18px 55px rgba(27, 46, 37, .1);
+  --shadow: 0 18px 55px rgba(11, 18, 32, .12);
 }
 @media (prefers-color-scheme: dark) {
   :root, [data-theme] {
-    --bg: #151a18; --surface: #202724; --ink: #eff2ed; --muted: #a7b2aa; --line: #38423c;
-    --primary: #9fd9bd; --on-primary: #10201a; --accent: #bd9854; --soft: #2b3a2f;
+    --bg: #0b1220; --surface: #131c2c; --ink: #e9edf3; --muted: #9aa9bd; --line: #2a3546;
+    --primary: #8ec3ff; --on-primary: #0b1220; --accent: #fbbf24; --soft: #13264a;
     --shadow: 0 18px 55px rgba(0, 0, 0, .3);
   }
 }
@@ -52,15 +52,16 @@ html { scroll-behavior: smooth; }
 body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.55; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 a { color: inherit; }
 h1, h2 { font-family: var(--display); font-weight: var(--h-weight); letter-spacing: var(--h-track); text-transform: var(--h-case); }
-.eyebrow { margin: 0; color: var(--primary); font-size: 11px; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
+.eyebrow { margin: 0; color: var(--primary); font: 800 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; }
 .demo-disclaimer { color: var(--muted); font-size: 12px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; clip-path: inset(50%); }
 
 /* ---- Demo Lab index ---- */
 .demo-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px max(24px, calc((100% - 1120px) / 2)); border-bottom: 1px solid var(--line); }
 .demo-header a:last-child { color: var(--muted); font-size: 13px; font-weight: 650; text-decoration: none; }
-.demo-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 850; text-decoration: none; }
-.demo-brand span { padding: 3px 7px; border-radius: 4px; background: var(--soft); color: var(--primary); font-size: 9px; letter-spacing: .12em; }
+.demo-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 850; letter-spacing: -.02em; text-decoration: none; }
+.demo-brand img { display: block; width: 32px; height: 32px; }
+.demo-brand span { padding: 3px 7px; border-radius: 6px; background: #0b1220; color: #8ec3ff; font: 700 9px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .14em; }
 .demo-index { width: min(1120px, calc(100% - 40px)); margin: 72px auto; }
 .demo-index > h1 { max-width: 700px; margin: 12px 0; font-size: clamp(36px, 6vw, 64px); line-height: 1.03; }
 .intro { max-width: 700px; color: var(--muted); font-size: 17px; }

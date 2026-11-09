@@ -144,7 +144,7 @@ protected two ways:
 1. **Fly volume snapshots.** Fly snapshots the `/data` disk daily; `fly.toml` keeps 14 days
    (`snapshot_retention`). This covers losing the whole disk. List them with
    `fly volumes list`, then `fly volumes snapshots list <volume-id>`. To restore, create a new volume
-   from a snapshot (`fly volumes create agentshelf_data --snapshot-id <id> --region <region>`) and
+   from a snapshot (`fly volumes create deskflyai_data --snapshot-id <id> --region <region>`) and
    attach it to the machine.
 2. **Daily copies inside the app.** On Fly, the app writes `/data/backups/shelf-YYYY-MM-DD.db`
    a minute after starting and then once a day, keeping the newest 7. Use these after a bad update.
@@ -233,9 +233,18 @@ web/static/
   app.js                login, shelf, workshop state + rendering and autosave
   figure.js             draws the assistant as an SVG robot; newly added parts animate on
   icons.js              small line-icon set
-  app.css               design tokens, light/dark, brick-style part cards, the box
+  app.css               design tokens, light/dark, runway-light part cards, the mission card
+  home.css              public homepage (navy hero, blueprint grid, mono labels)
+  logo.svg              orbit-and-core mark, also the favicon
 tests/                  catalog, pricing, validation, API
 ```
+
+**Look and feel:** the visual brand is aerospace, matching DevForge ICT (Wichita, the Air Capital).
+Night-sky navy (`#0B1220`) with a blueprint grid, Air Capital sky blue (`#1F66E0`) for actions,
+cool navy-slate neutrals, and runway-light amber (`#FBBF24`) used sparingly for small highlights.
+Labels use a monospace "instrument panel" style (`// FLIGHT PLAN`). Each stylesheet declares the
+same tokens at the top (`--bg`, `--ink`, `--accent`, `--signal`, `--sky`, `--grid`), so a palette
+change is one block per file. The sample businesses in the Demo Lab keep their own looks on purpose.
 
 **The robot shows the setup:** job → body color and chest-screen icon, personality → the
 expression on its visor, skills → tool badges around it, info → the power pack on its back (with a

@@ -1,21 +1,27 @@
-/* Team console: same tokens as the workshop (app.css), calmer layout for daily work. */
+/* Team console: same tokens as the workshop (app.css) and DevForge ICT, calmer layout for daily work. */
 :root {
-  --bg: #F5F2EA; --surface: #FFFFFF; --surface-2: #FBF9F4; --ink: #16181D; --muted: #646875;
-  --line: #E5E0D4; --line-strong: #CFC8B8; --accent: #FFC531; --accent-deep: #E0A500;
-  --blue: #2F6FED; --ok: #1AAE7A; --warn: #C27A00; --bad: #D64545;
-  --shadow: 0 1px 0 rgba(22, 24, 29, .04), 0 10px 30px -18px rgba(22, 24, 29, .35);
+  --bg: #F3F6FA; --surface: #FFFFFF; --surface-2: #F6F8FB; --ink: #18212F; --muted: #4D5E75;
+  --line: #D3DBE6; --line-strong: #B0BDCD; --accent: #1F66E0; --accent-ink: #FFFFFF; --accent-deep: #1A52B8;
+  --signal: #FBBF24; --sky: #8EC3FF;
+  --blue: #1F66E0; --ok: #1AAE7A; --warn: #C27A00; --bad: #D64545;
+  --grid: rgba(24, 33, 47, 0.04);
+  --shadow: 0 4px 22px -6px rgba(11, 18, 32, .10);
   --radius: 14px;
-  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #121317; --surface: #1B1D23; --surface-2: #20232A; --ink: #F1EFE9; --muted: #A2A5B0;
-    --line: #2C2F38; --line-strong: #3B3F4A; --warn: #F2B340; --bad: #FF7676;
+    --bg: #0B1220; --surface: #131C2C; --surface-2: #18212F; --ink: #E9EDF3; --muted: #9AA9BD;
+    --line: #2A3546; --line-strong: #3D4B5F; --blue: #3482F6; --warn: #F2B340; --bad: #FF7676;
+    --grid: rgba(142, 195, 255, 0.05);
     --shadow: 0 1px 0 rgba(0, 0, 0, .3), 0 14px 34px -18px rgba(0, 0, 0, .8);
   }
 }
 * { box-sizing: border-box; }
-html, body { background: var(--bg); }
+html { background: var(--bg); }
+body { min-height: 100vh; background-color: var(--bg); background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 48px 48px; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 body { margin: 0; color: var(--ink); font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
 button, input, textarea, select { font: inherit; color: inherit; }
 a { color: var(--blue); }
@@ -23,17 +29,18 @@ a { color: var(--blue); }
 
 .c-top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; max-width: 1240px; margin: 0 auto; padding: 16px 20px 8px; }
 .c-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; }
+.c-brand img { display: block; width: 32px; height: 32px; }
 .c-brand b { font-weight: 800; letter-spacing: -.02em; }
 .c-nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
 .c-nav a { padding: 6px 10px; border-radius: 9px; color: var(--ink); text-decoration: none; font-size: 14px; }
 .c-nav a:hover { background: var(--surface-2); }
 .c-nav a.on { background: var(--surface); box-shadow: var(--shadow); font-weight: 650; }
-.c-nav .count { display: inline-block; min-width: 20px; margin-left: 4px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #16181D; font-size: 12px; font-weight: 700; text-align: center; }
+.c-nav .count { display: inline-block; min-width: 20px; margin-left: 4px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; text-align: center; }
 .c-account { display: flex; align-items: center; gap: 10px; }
 .c-muted { color: var(--muted); }
 .small { font-size: 13px; }
 
-.c-banner { max-width: 1240px; margin: 4px auto 0; padding: 10px 20px; background: var(--accent); color: #16181D; font-weight: 650; border-radius: 10px; }
+.c-banner { max-width: 1240px; margin: 4px auto 0; padding: 10px 20px; background: var(--accent); color: var(--accent-ink); font-weight: 650; border-radius: 10px; }
 .c-main { max-width: 1240px; margin: 0 auto; padding: 12px 20px 60px; }
 .c-foot { max-width: 1240px; margin: 0 auto; padding: 0 20px 30px; font-size: 13px; }
 
@@ -53,7 +60,8 @@ h3 { font-size: 15px; margin: 14px 0 6px; }
 
 .c-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); cursor: pointer; text-decoration: none; color: var(--ink); font-weight: 600; }
 .c-btn:hover { background: var(--surface-2); }
-.c-btn.primary { background: var(--accent); border-color: var(--accent-deep); color: #16181D; }
+.c-btn.primary { background: var(--accent); border-color: var(--accent-deep); color: var(--accent-ink); }
+.c-btn.primary:hover { background: var(--accent-deep); }
 .c-btn.danger { border-color: var(--bad); color: var(--bad); }
 .c-btn.ghost { background: transparent; }
 .c-btn.small { padding: 4px 10px; font-size: 13px; }

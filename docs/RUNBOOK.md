@@ -1,11 +1,11 @@
 # Cortex Mods runbook
 
-Short, practical steps for running Cortex Mods on Fly.io (app `agentshelf`, one machine, volume
-`agentshelf_data` mounted at `/data`).
+Short, practical steps for running Cortex Mods on Fly.io (app `deskflyai`, one machine, volume
+`deskflyai_data` mounted at `/data`).
 
 ## Environment variables
 
-Set secrets with `fly secrets set NAME=value -a agentshelf` (this restarts the machine). Never commit them.
+Set secrets with `fly secrets set NAME=value -a deskflyai` (this restarts the machine). Never commit them.
 
 | Variable | Needed for | Notes |
 |---|---|---|
@@ -14,7 +14,7 @@ Set secrets with `fly secrets set NAME=value -a agentshelf` (this restarts the m
 | `CORTEXMODS_DAILY_BUDGET_USD` | Whole-service AI ceiling | Fails closed. Default $3. |
 | `CORTEXMODS_USER_DAILY_BUDGET_USD` | Per-account / workspace ceiling | Fails closed. |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Billing | Test keys (`sk_test_`) work right away. Live keys also need `CORTEXMODS_ENABLE_LIVE_BILLING=1`. |
-| `CORTEXMODS_PUBLIC_URL` | Stripe return URLs, email links, canonical URL, sitemap | e.g. `https://agentshelf.fly.dev`. |
+| `CORTEXMODS_PUBLIC_URL` | Stripe return URLs, email links, canonical URL, sitemap | e.g. `https://deskflyai.fly.dev`. |
 | `RESEND_API_KEY`, `CORTEXMODS_FROM_EMAIL` | All email (handoffs, codes, resets, receipts to customers) | Verify the sender domain in Resend. |
 | `CORTEXMODS_DATA_KEY` | Encryption of conversations at rest | Strongly recommended. See "Rotating keys". |
 | `CORTEXMODS_ALERT_EMAIL` | Error, budget and refund alerts to you | |
@@ -35,9 +35,9 @@ Endpoint `https://<host>/api/stripe/webhook`, events: `checkout.session.complete
 
 ```bash
 .venv/bin/python -m pytest -q                         # must pass
-fly volumes snapshots create <volume-id> -a agentshelf  # safety copy before schema changes
-fly deploy -a agentshelf --remote-only
-curl -s https://agentshelf.fly.dev/health              # {"ok": true}
+fly volumes snapshots create <volume-id> -a deskflyai  # safety copy before schema changes
+fly deploy -a deskflyai --remote-only
+curl -s https://deskflyai.fly.dev/health              # {"ok": true}
 ```
 
 ## Migrations
@@ -49,8 +49,8 @@ refuses once real data exists in the tables it would drop.
 
 ## Rolling back a bad release
 
-1. `fly releases -a agentshelf` and redeploy the previous image:
-   `fly deploy -a agentshelf --image <previous image ref>`.
+1. `fly releases -a deskflyai` and redeploy the previous image:
+   `fly deploy -a deskflyai --image <previous image ref>`.
 2. Code rollbacks are safe across migrations 1-5: new columns and tables are ignored by older code.
 3. If data itself is damaged, restore from a volume snapshot
    (`fly volumes snapshots list <volume-id>`, then create a volume from it) or from a daily copy in
@@ -143,4 +143,4 @@ whose rules or info changed. `/api/operator/workspaces` shows pending and failed
 ## Logs
 
 The app writes one JSON line per request (method, path without query string, status, ms). Request
-bodies, message content, tokens and keys are never logged. `fly logs -a agentshelf`.
+bodies, message content, tokens and keys are never logged. `fly logs -a deskflyai`.
