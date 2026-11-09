@@ -16,6 +16,8 @@ class DemoReply(BaseModel):
     used_knowledge: list[int] = Field(description="numbers of the knowledge items you relied on")
     skills_used: list[str] = Field(description="ids of skills you used or offered")
     guardrails_triggered: list[str] = Field(description="ids of guardrails that shaped this reply")
+    answered: bool = Field(default=True, description="false if you couldn't answer from the knowledge "
+                           "(you said you weren't sure, or offered to pass it to a person); true otherwise")
 
 
 GUARDRAIL_RULES = {
@@ -99,4 +101,4 @@ def clean_signals(out: DemoReply, build: dict) -> dict:
 
 def demo_reply(build: dict, messages: list[dict], llm: LLM, live: bool = False) -> dict:
     out = llm.ask(system_prompt(build, live=live), messages, DemoReply)
-    return {"reply": out.reply.strip()[:1200], "signals": clean_signals(out, build)}
+    return {"reply": out.reply.strip()[:1200], "signals": clean_signals(out, build), "answered": out.answered}

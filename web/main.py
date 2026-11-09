@@ -846,6 +846,19 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             raise HTTPException(404, "This assistant isn't on a website yet.")
         return publication_json(request, aid, pub)
 
+    @app.get("/api/assistants/{aid}/questions")
+    def customer_questions(request: Request, aid: str):
+        user = require_user(request)
+        found(db.get_assistant(user["id"], aid))
+        return pubs.questions(aid)
+
+    @app.delete("/api/assistants/{aid}/questions")
+    def clear_customer_questions(request: Request, aid: str):
+        user = require_user(request)
+        found(db.get_assistant(user["id"], aid))
+        pubs.clear_questions(aid)
+        return {"ok": True}
+
     @app.post("/api/assistants/{aid}/publication/new-key")
     def rotate_publication_key(request: Request, aid: str):
         """Retire the old key (e.g. it was copied somewhere it shouldn't be). The old snippet stops working."""
@@ -951,6 +964,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         except LLMError:
             pubs.refund_message(pub["assistant_id"])
             return live_error("The assistant isn't available right now. Please contact the business directly.", 503, origin)
+        pubs.log_question(pub["assistant_id"], messages[-1]["content"], result["reply"], result["answered"])
         return cors(JSONResponse({"reply": result["reply"]}), origin)
 
     return app

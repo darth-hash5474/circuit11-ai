@@ -198,9 +198,52 @@ function renderManage(pub) {
       renderSetup(await apiJSON(url("launch-check")));
     }),
   );
-  body.replaceChildren(status, usage, snippet, page, sitesSec,
+  const asked = lSection("What customers asked", lEl("p", "muted small", "Loading…"));
+  loadQuestions(id, asked);
+  body.replaceChildren(status, usage, asked, snippet, page, sitesSec,
     lSection("Changes", lEl("p", "muted small", "Customers see the version you put online. Edits in the workshop " +
       "reach them when you press \"Update live version\"."), actions));
+}
+
+// ------------------------------------------------------------------ question log
+async function loadQuestions(id, section) {
+  const heading = section.querySelector("h3");
+  let log;
+  try { log = await apiJSON(`/api/assistants/${encodeURIComponent(id)}/questions`); }
+  catch (err) { section.replaceChildren(heading, lEl("p", "error small", err.message)); return; }
+  if (!log.total) {
+    section.replaceChildren(heading, lEl("p", "muted small", "No questions yet. When customers chat, you'll see " +
+      `what they asked here for ${log.days} days.`));
+    return;
+  }
+  const summary = lEl("p", "small", `${log.total} question${log.total === 1 ? "" : "s"} in the last ${log.days} days` +
+    (log.unanswered ? `, ${log.unanswered} it couldn't answer.` : ". It answered all of them."));
+  const list = lEl("ul", "q-log");
+  log.items.forEach((q) => {
+    const item = lEl("li", q.answered ? "q-item" : "q-item missed");
+    const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(q.asked_at * 1000));
+    const top = lEl("div", "q-top");
+    top.append(lEl("span", "q-when", when), lEl("span", `q-tag${q.answered ? "" : " missed"}`, q.answered ? "Answered" : "Couldn't answer"));
+    const details = lEl("details");
+    details.append(lEl("summary", null, "Its reply"), lEl("p", "q-reply", q.reply));
+    item.append(top, lEl("p", "q-text", q.question), details);
+    if (!q.answered) {
+      item.append(lButton("Add the answer to its info", "btn small", () => {
+        closeLaunch();
+        if (typeof openStepAfterLoad !== "undefined") openStepAfterLoad = STEPS.findIndex((s) => s.id === "knowledge");
+        window.location.hash = `#/build/${encodeURIComponent(id)}`;
+        toast(`Add info that answers: "${q.question.slice(0, 80)}". Then press "Update live version".`, 8000);
+      }));
+    }
+    list.append(item);
+  });
+  const clear = lButton("Clear this list", "btn ghost small", async () => {
+    if (!window.confirm("Delete these customer questions? This can't be undone.")) return;
+    await apiJSON(`/api/assistants/${encodeURIComponent(id)}/questions`, { method: "DELETE", body: {} });
+    loadQuestions(id, section);
+  });
+  section.replaceChildren(heading, summary, list,
+    lEl("p", "muted tiny", `Kept for ${log.days} days, then deleted automatically.`), clear);
 }
 
 document.addEventListener("DOMContentLoaded", () => {

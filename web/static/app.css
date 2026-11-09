@@ -500,3 +500,16 @@ body.no-scroll { overflow: hidden; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
 .btn.danger-fill { background: #B42318; border-color: #B42318; color: #fff; }
 @media (prefers-color-scheme: dark) { .text-action.danger { color: #FF938A; } }
+
+.q-log { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; max-height: 340px; overflow-y: auto; }
+.q-item { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.q-item.missed { border-color: color-mix(in srgb, #F2A900 50%, var(--line)); }
+.q-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+.q-tag { font-weight: 700; color: var(--ok); }
+.q-tag.missed { color: #9A6B00; }
+.q-text { margin: 4px 0; font-weight: 600; overflow-wrap: anywhere; }
+.q-item details { font-size: 13px; color: var(--muted); }
+.q-item summary { cursor: pointer; }
+.q-reply { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.q-item .btn { margin-top: 6px; }
+@media (prefers-color-scheme: dark) { .q-tag.missed { color: #F2C14E; } }

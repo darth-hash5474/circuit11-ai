@@ -14,7 +14,8 @@ and per-visitor and overall spend limits apply.
 
 Honest limits: the allowed-website check stops other sites' browsers, but a determined person can
 fake an Origin header outside a browser. The monthly allowance and spend caps are the real
-protection against abuse. Conversations are not stored.
+protection against abuse. Customer questions and replies are kept for 30 days so the owner can
+see what people ask (QUESTION_LOG_DAYS), then deleted.
 """
 import json
 import re
@@ -30,6 +31,8 @@ FREE_MONTHLY_MESSAGES = 50       # free tier: enough to try it with real custome
 PAID_MONTHLY_MESSAGES = 2000     # with an active subscription
 MAX_ALLOWED_SITES = 10
 CONSENT_WINDOW_S = 30 * 60       # an email confirmation is good for 30 minutes
+QUESTION_LOG_DAYS = 30           # customer questions are kept this long, then deleted
+QUESTION_LOG_SHOWN = 100
 STATUSES = ("live", "paused")
 
 SCHEMA = """
@@ -44,6 +47,15 @@ CREATE TABLE IF NOT EXISTS publications (
     published_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS chat_questions (
+    id INTEGER PRIMARY KEY,
+    assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+    asked_at REAL NOT NULL,
+    question TEXT NOT NULL,
+    reply TEXT NOT NULL,
+    answered INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_questions_by_assistant ON chat_questions(assistant_id, asked_at);
 CREATE TABLE IF NOT EXISTS publication_usage (
     assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
     month TEXT NOT NULL,
@@ -237,6 +249,29 @@ class Publisher:
                       "ON CONFLICT(assistant_id, month) DO UPDATE SET messages = messages + 1", (aid, month))
             c.execute("COMMIT")
         return True
+
+    # ----------------------------------------------------------------- what customers asked
+    def log_question(self, aid: str, question: str, reply: str, answered: bool, now: float | None = None) -> None:
+        now = now or time.time()
+        with self._conn() as c:
+            c.execute("DELETE FROM chat_questions WHERE asked_at < ?", (now - QUESTION_LOG_DAYS * 86400,))
+            c.execute("INSERT INTO chat_questions (assistant_id, asked_at, question, reply, answered) VALUES (?, ?, ?, ?, ?)",
+                      (aid, now, question.strip()[:500], reply.strip()[:600], int(bool(answered))))
+
+    def questions(self, aid: str, now: float | None = None) -> dict:
+        since = (now or time.time()) - QUESTION_LOG_DAYS * 86400
+        with self._conn() as c:
+            c.execute("DELETE FROM chat_questions WHERE asked_at < ?", (since,))
+            rows = c.execute("SELECT id, asked_at, question, reply, answered FROM chat_questions WHERE assistant_id = ? "
+                             "ORDER BY asked_at DESC, id DESC LIMIT ?", (aid, QUESTION_LOG_SHOWN)).fetchall()
+            total, missed = c.execute("SELECT COUNT(*), COALESCE(SUM(1 - answered), 0) FROM chat_questions "
+                                      "WHERE assistant_id = ?", (aid,)).fetchone()
+        return {"days": QUESTION_LOG_DAYS, "total": total, "unanswered": missed,
+                "items": [{**dict(r), "answered": bool(r["answered"])} for r in rows]}
+
+    def clear_questions(self, aid: str) -> None:
+        with self._conn() as c:
+            c.execute("DELETE FROM chat_questions WHERE assistant_id = ?", (aid,))
 
     def refund_message(self, aid: str, now: float | None = None) -> None:
         with self._conn() as c:

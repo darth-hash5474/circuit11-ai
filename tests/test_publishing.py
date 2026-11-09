@@ -439,3 +439,44 @@ def test_demo_pages_link_to_build_one_like_this(tmp_path):
     env = Env(tmp_path)
     page = env.owner.get("/demos/support").text
     assert 'href="/#/new/support"' in page
+
+
+# ------------------------------------------------------------------ what customers asked
+def test_question_log_records_live_chats_for_the_owner_only(tmp_path):
+    unsure = {**say("I'm not sure about parking. Want me to pass that to the team?"), "answered": False}
+    env = Env(tmp_path, replies=[say(), unsure])
+    aid = env.assistant()
+    key = env.live(aid)
+    assert env.chat(key, "What are your hours?").status_code == 200
+    assert env.chat(key, "Is there parking?").status_code == 200
+    log = env.owner.get(f"/api/assistants/{aid}/questions").json()
+    assert log["total"] == 2 and log["unanswered"] == 1 and log["days"] == 30
+    newest, oldest = log["items"]
+    assert newest["question"] == "Is there parking?" and newest["answered"] is False
+    assert oldest["question"] == "What are your hours?" and oldest["answered"] is True and "9 to 6" in oldest["reply"]
+    stranger = env.signup("stranger@example.com")
+    assert stranger.get(f"/api/assistants/{aid}/questions").status_code == 404
+    assert TestClient(env.app).get(f"/api/assistants/{aid}/questions").status_code == 401
+    assert env.owner.request("DELETE", f"/api/assistants/{aid}/questions", headers=H).status_code == 200
+    assert env.owner.get(f"/api/assistants/{aid}/questions").json()["total"] == 0
+
+
+def test_question_log_forgets_after_30_days(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant()
+    pubs = publishing.Publisher(env.store)
+    now = time.time()
+    pubs.log_question(aid, "old question", "old reply", True, now=now - 31 * 86400)
+    pubs.log_question(aid, "new question", "new reply", False, now=now)
+    log = pubs.questions(aid, now=now)
+    assert [q["question"] for q in log["items"]] == ["new question"]
+    with env.store._conn() as c:
+        assert c.execute("SELECT COUNT(*) FROM chat_questions").fetchone()[0] == 1     # really deleted
+
+
+def test_failed_ai_calls_are_not_logged(tmp_path):
+    env = Env(tmp_path, replies=[LLMError("down")])
+    aid = env.assistant()
+    key = env.live(aid)
+    assert env.chat(key).status_code == 503
+    assert env.owner.get(f"/api/assistants/{aid}/questions").json()["total"] == 0
