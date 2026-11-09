@@ -67,13 +67,14 @@ class Env:
     ("mysalon.com", "https://mysalon.com"),
     ("https://www.MySalon.com/", "https://www.mysalon.com"),
     ("http://localhost:8000", "http://localhost:8000"),
+    ("http://127.0.0.1:8000", "http://127.0.0.1:8000"),
     ("https://shop.example.co.uk", "https://shop.example.co.uk"),
 ])
 def test_normalize_origin_ok(raw, want):
     assert normalize_origin(raw) == want
 
 
-@pytest.mark.parametrize("raw", ["http://mysalon.com", "https://mysalon.com/page", "*.mysalon.com", "ftp://x.com",
+@pytest.mark.parametrize("raw", ["http://10.0.0.5", "https://192.168.1.2", "http://mysalon.com", "https://mysalon.com/page", "*.mysalon.com", "ftp://x.com",
                                  "https://user@site.com", "not a site", "", "https://mysalon.com?x=1"])
 def test_normalize_origin_rejects(raw):
     with pytest.raises(PublishError):
@@ -273,3 +274,63 @@ def test_tests_never_load_the_real_env_file(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     load_dotenv()
     assert not os.environ.get("ANTHROPIC_API_KEY")
+
+
+# --------------------------------------------------------------------------- step 2: hosted page and chat bubble
+def test_hosted_chat_page(tmp_path):
+    env = Env(tmp_path)
+    key = env.live(env.assistant())
+    r = TestClient(env.app).get(f"/chat/{key}")
+    assert r.status_code == 200 and "Chat with Snip" in r.text
+    assert f'data-cortexmods-key="{key}"' in r.text and 'data-mode="page"' in r.text
+    assert "script-src 'self'" in r.headers["content-security-policy"]
+    assert "Open 9-6" not in r.text  # the assistant's private info never appears on the page
+
+
+def test_hosted_page_escapes_the_name(tmp_path):
+    env = Env(tmp_path)
+    key = env.live(env.assistant({**READY, "name": '<script>alert(1)</script>'}))
+    page = TestClient(env.app).get(f"/chat/{key}").text
+    assert "<script>alert(1)</script>" not in page and "&lt;script&gt;" in page
+
+
+def test_hosted_page_for_old_links_and_paused(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant()
+    key = env.live(aid)
+    missing = TestClient(env.app).get("/chat/pk_gone")
+    assert missing.status_code == 404 and "isn't available" in missing.text
+    env.owner.put(f"/api/assistants/{aid}/publication", json={"status": "paused"}, headers=H)
+    assert 'data-status="paused"' in TestClient(env.app).get(f"/chat/{key}").text
+
+
+def test_bubble_info_only_for_allowed_sites_and_nothing_private(tmp_path):
+    env = Env(tmp_path)
+    key = env.live(env.assistant())
+    visitor = TestClient(env.app)
+    r = visitor.get(f"/api/public/assistant?key={key}", headers={"origin": SITE})
+    assert r.status_code == 200 and r.headers["access-control-allow-origin"] == SITE
+    info = r.json()
+    assert info["name"] == "Snip" and info["status"] == "live" and info["color"].startswith("#")
+    assert set(info) == {"name", "job", "greeting", "color", "status"}
+    assert "owner@example.com" not in r.text and "Open 9-6" not in r.text
+    other = visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "https://evil.example"})
+    assert other.status_code == 403 and "access-control-allow-origin" not in other.headers
+    assert visitor.get("/api/public/assistant?key=pk_nope", headers={"origin": SITE}).status_code == 404
+
+
+@pytest.mark.parametrize("path,kind", [("/static/widget.js", "javascript"), ("/static/widget.css", "text/css"),
+                                       ("/static/chat-page.css", "text/css")])
+def test_widget_files_are_served(tmp_path, path, kind):
+    env = Env(tmp_path)
+    r = TestClient(env.app).get(path)
+    assert r.status_code == 200 and kind in r.headers["content-type"]
+
+
+def test_embed_snippet_points_at_the_widget(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant()
+    env.confirm(aid)
+    pub = env.publish(aid).json()
+    assert '/static/widget.js"' in pub["embed_snippet"] and f'data-cortexmods-key="{pub["site_key"]}"' in pub["embed_snippet"]
+    assert TestClient(env.app).get(pub["hosted_url"].replace("http://testserver", "")).status_code == 200

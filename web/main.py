@@ -699,6 +699,39 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     def live_error(message: str, status: int, origin: str | None = None) -> JSONResponse:
         return cors(JSONResponse({"error": message}, status_code=status), origin)
 
+    def public_profile(pub: dict) -> dict:
+        """What customers may see about a published assistant: nothing about the owner or its info."""
+        build = pub["build"]
+        base = next((b for b in catalog()["bases"] if b["id"] == build.get("base")), None)
+        return {
+            "name": (build.get("name") or "").strip() or (base["name"] if base else "AI assistant"),
+            "job": base["tagline"] if base else "",
+            "greeting": base["greeting"] if base else "Hi! How can I help?",
+            "color": base["color"] if base else "#2F6FED",
+            "status": pub["status"],
+        }
+
+    @app.get("/api/public/assistant")
+    def public_assistant(request: Request, key: str = ""):
+        """Name, greeting, and color for the chat bubble. Only answers the owner's websites."""
+        origin = request.headers.get("origin")
+        pub = pubs.by_key(key)
+        if pub is None:
+            return live_error("This assistant isn't available.", 404, origin)
+        allowed = set(pub["allowed_origins"]) | own_origins(request)
+        if not origin or origin.rstrip("/").lower() not in allowed:
+            return JSONResponse({"error": "This assistant isn't set up for this website."}, status_code=403)
+        return cors(JSONResponse(public_profile(pub)), origin)
+
+    @app.get("/chat/{site_key}", response_class=HTMLResponse)
+    def hosted_chat(request: Request, site_key: str):
+        """A ready-made chat page owners can link to (Instagram bio, Google profile, QR code)."""
+        pub = pubs.by_key(site_key)
+        if pub is None:
+            return templates.TemplateResponse(request, "chat_page.html", {"missing": True}, status_code=404)
+        return templates.TemplateResponse(request, "chat_page.html",
+                                          {"missing": False, "key": site_key, "profile": public_profile(pub)})
+
     @app.options("/api/public/chat")
     def public_chat_preflight(request: Request):
         """Browsers ask before cross-site JSON posts. The real per-site check happens on the POST."""

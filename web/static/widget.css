@@ -1,0 +1,61 @@
+/* CortexMods chat bubble. Loaded inside the widget's shadow root, so it never touches the host
+   site's styles. --cm-accent is the assistant's job color, set by widget.js. */
+:host { all: initial; }
+.cm {
+  --cm-ink: #16181D; --cm-muted: #646875; --cm-line: #E5E0D4; --cm-bg: #FFFFFF; --cm-soft: #F5F2EA;
+  position: fixed; right: 20px; bottom: 20px; z-index: 2147483000;
+  font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--cm-ink);
+}
+@media (prefers-color-scheme: dark) {
+  .cm { --cm-ink: #F1EFE9; --cm-muted: #A2A5B0; --cm-line: #2C2F38; --cm-bg: #1B1D23; --cm-soft: #20232A; }
+}
+.cm *, .cm *::before, .cm *::after { box-sizing: border-box; }
+
+.cm-launcher {
+  width: 58px; height: 58px; border-radius: 50%; border: 0; cursor: pointer; float: right;
+  background: var(--cm-accent); color: #fff; display: grid; place-items: center;
+  box-shadow: 0 10px 28px -8px rgba(0, 0, 0, .45); transition: transform .15s ease;
+}
+.cm-launcher:hover { transform: translateY(-2px) scale(1.04); }
+.cm-launcher:focus-visible, .cm button:focus-visible, .cm input:focus-visible, .cm a:focus-visible { outline: 3px solid #2F6FED; outline-offset: 2px; }
+
+.cm-panel {
+  width: min(370px, calc(100vw - 40px)); height: min(540px, calc(100vh - 110px)); margin-bottom: 12px;
+  display: flex; flex-direction: column; background: var(--cm-bg); border: 1px solid var(--cm-line);
+  border-radius: 18px; overflow: hidden; box-shadow: 0 24px 60px -20px rgba(0, 0, 0, .45);
+  animation: cm-in .22s cubic-bezier(.25, 1.2, .45, 1);
+}
+.cm-panel[hidden] { display: none; }
+@keyframes cm-in { from { opacity: 0; transform: translateY(12px) scale(.98); } }
+
+.cm-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px; background: var(--cm-accent); color: #fff; }
+.cm-dot { width: 10px; height: 10px; border-radius: 50%; background: #3BE08A; box-shadow: 0 0 0 3px rgba(255, 255, 255, .35); flex: none; }
+.cm-titles { flex: 1; display: grid; line-height: 1.25; }
+.cm-titles b { font-size: 15px; }
+.cm-titles span { font-size: 12px; opacity: .85; }
+.cm-close { border: 0; background: transparent; color: #fff; font-size: 24px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 8px; }
+.cm-close:hover { background: rgba(255, 255, 255, .18); }
+
+.cm-log { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: var(--cm-soft); }
+.cm-msg { max-width: 85%; padding: 9px 12px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; }
+.cm-msg.bot { align-self: flex-start; background: var(--cm-bg); border: 1px solid var(--cm-line); border-bottom-left-radius: 4px; }
+.cm-msg.you { align-self: flex-end; background: var(--cm-accent); color: #fff; border-bottom-right-radius: 4px; }
+.cm-msg.note { align-self: center; max-width: 95%; font-size: 13px; color: var(--cm-muted); border: 1px dashed var(--cm-line); background: transparent; text-align: center; }
+.cm-msg.typing { color: var(--cm-muted); letter-spacing: .2em; }
+
+.cm-form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--cm-line); background: var(--cm-bg); }
+.cm-form input { flex: 1; min-width: 0; font: inherit; color: var(--cm-ink); background: var(--cm-soft); border: 1px solid var(--cm-line); border-radius: 10px; padding: 9px 11px; }
+.cm-send { border: 0; border-radius: 10px; padding: 0 14px; font: inherit; font-weight: 700; cursor: pointer; background: var(--cm-accent); color: #fff; }
+.cm-send:disabled { opacity: .5; cursor: progress; }
+.cm-foot { display: block; text-align: center; font-size: 11px; padding: 6px; color: var(--cm-muted); text-decoration: none; background: var(--cm-bg); }
+.cm-foot:hover { text-decoration: underline; }
+
+/* Page mode: the hosted chat page fills the screen instead of floating. */
+.cm.page { position: static; }
+.cm.page .cm-panel { width: 100%; height: 100%; margin: 0; border-radius: 18px; animation: none; }
+
+@media (max-width: 480px) {
+  .cm:not(.page) { right: 12px; bottom: 12px; }
+  .cm:not(.page) .cm-panel { width: calc(100vw - 24px); height: calc(100vh - 96px); }
+}
+@media (prefers-reduced-motion: reduce) { .cm-panel, .cm-launcher { animation: none; transition: none; } }

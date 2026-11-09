@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>{% if missing %}Assistant not available{% else %}Chat with {{ profile.name }}{% endif %}</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/chat-page.css">
+</head>
+<body>
+  {% if missing %}
+  <main class="cp-missing">
+    <h1>This assistant isn't available</h1>
+    <p>The link may be old, or the business has taken its assistant offline. Please contact the business directly.</p>
+  </main>
+  {% else %}
+  <main class="cp">
+    <header class="cp-head">
+      <h1>{{ profile.name }}</h1>
+      {% if profile.job %}<p>{{ profile.job }}</p>{% endif %}
+    </header>
+    <div id="cm-root" class="cp-chat"></div>
+    <p class="cp-note">You're chatting with an AI assistant. It can make mistakes, so check anything important with the business.</p>
+  </main>
+  <script src="/static/widget.js" data-mode="page" data-cortexmods-key="{{ key }}" data-name="{{ profile.name }}"
+          data-greeting="{{ profile.greeting }}" data-color="{{ profile.color }}" data-status="{{ profile.status }}"></script>
+  {% endif %}
+</body>
+</html>

@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS publication_usage (
 );
 """
 
-_HOST_RE = re.compile(r"^(localhost|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})$")
+_HOST_RE = re.compile(r"^(localhost|127\.0\.0\.1|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})$")
 
 
 class PublishError(ValueError):
@@ -84,7 +84,7 @@ def normalize_origin(raw: str) -> str:
         raise PublishError(f"Use just the website address, like https://example.com (not '{raw}').")
     if "*" in text or not _HOST_RE.match(host):
         raise PublishError(f"'{raw}' isn't a website address.")
-    local = host in ("localhost",)
+    local = host in ("localhost", "127.0.0.1")
     if parts.scheme not in ("https", "http") or (parts.scheme == "http" and not local):
         raise PublishError(f"'{raw}' must start with https:// (http is only allowed for localhost testing).")
     return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
