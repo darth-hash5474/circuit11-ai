@@ -1,4 +1,5 @@
 """Fictional business microsites and their anonymous practice chat."""
+import html
 from html import escape
 
 from fastapi.testclient import TestClient
@@ -32,7 +33,10 @@ def test_demo_lab_and_all_six_business_sites_render(tmp_path):
         assert response.status_code == 200
         assert escape(scenario["business"]) in response.text
         assert scenario["headline"] in response.text
-        assert "Practice environment" in response.text
+        assert "Practice only" in response.text
+        assert f'data-theme="{scenario["look"]["theme"]}"' in response.text   # each business has its own look
+        for _, label, text in scenario["knowledge"]:                          # the page shows the same facts the AI uses
+            assert text in html.unescape(response.text)
     assert client.get("/demos/not-a-business").status_code == 404
 
 

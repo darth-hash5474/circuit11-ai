@@ -8,49 +8,82 @@
   <link rel="stylesheet" href="/static/demo.css">
   <script src="/static/demo.js" defer></script>
 </head>
-<body data-scenario="{{ scenario.id }}">
+{% set look = scenario.look %}
+<body class="biz" data-scenario="{{ scenario.id }}" data-theme="{{ look.theme }}">
+  <div class="demo-ribbon">Sample website for a made-up business · <a href="/demos">See all demos</a> · <a href="/#/new/{{ scenario.id }}">Build one like this, free</a></div>
   <header class="business-header">
-    <a class="business-brand" href="/demos"><span class="business-mark" aria-hidden="true">{{ scenario.business[:1] }}</span>{{ scenario.business }}</a>
+    <a class="business-brand" href="/demos/{{ scenario.id }}"><span class="business-mark" aria-hidden="true">{{ scenario.business[:1] }}</span>{{ scenario.business }}</a>
     <nav aria-label="Sample business navigation">
-      <a href="#offerings">What we do</a>
-      <a href="#about">About</a>
-      <a class="nav-cta" href="#assistant">Ask us a question</a>
+      <a href="#offerings">{{ look.nav }}</a>
+      <a href="#info">{{ look.info_title }}</a>
+      <a class="nav-cta" href="#assistant">{{ look.cta }}</a>
     </nav>
   </header>
   <main>
     <section class="business-hero">
       <div class="hero-copy">
-        <p class="eyebrow">{{ scenario.category }} <span class="demo-label">SAMPLE BUSINESS</span></p>
+        <p class="eyebrow">{{ scenario.category }}</p>
         <h1>{{ scenario.headline }}</h1>
         <p class="hero-intro">{{ scenario.intro }}</p>
-        <a class="hero-cta" href="#assistant">Chat with our helper <span aria-hidden="true">↗</span></a>
-        <a class="build-like" href="/#/new/{{ scenario.id }}">Build one like this for my business</a>
-        <p class="hero-note">A fictional business, built to try a Cortex Mods assistant.</p>
+        <div class="hero-actions">
+          <a class="hero-cta" href="#assistant">{{ look.cta }} <span aria-hidden="true">→</span></a>
+          <a class="build-like" href="/#/new/{{ scenario.id }}">Build one like this for my business</a>
+        </div>
       </div>
-      <div class="hero-art" aria-hidden="true">
-        <div class="sun"></div><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
-        <div class="art-card"><span>{{ scenario.category }}</span><b>{{ scenario.business }}</b><i>OPEN FOR QUESTIONS</i></div>
+      <div class="hero-art art-{{ look.art }}" aria-hidden="true">
+        {% if look.art == "mountains" %}
+        <div class="trail-sun"></div><div class="peak peak-back"></div><div class="peak peak-front"></div>
+        <div class="art-tag">{{ scenario.offerings[0][0] }}</div>
+        {% elif look.art == "rings" %}
+        <div class="ring ring-a"></div><div class="ring ring-b"></div><div class="ring ring-c"></div>
+        <div class="art-tag">{{ scenario.offerings[0][0] }}</div>
+        {% elif look.art == "paws" %}
+        <div class="blob"></div>
+        {% for i in range(4) %}<span class="paw paw-{{ i }}"><i></i><i></i><i></i><i></i><b></b></span>{% endfor %}
+        <div class="art-tag">{{ scenario.offerings[1][0] }}</div>
+        {% elif look.art == "graph" %}
+        <div class="graph-card"><span class="frac"><sup>3</sup>&frasl;<sub>4</sub></span><span class="eq">x + 2 = 5</span><span class="check">✓</span></div>
+        <div class="art-tag">{{ scenario.offerings[1][0] }}</div>
+        {% elif look.art == "toolbox" %}
+        <div class="stripe"></div>
+        <div class="tool-card"><b>{{ scenario.offerings[0][0] }}</b><span>Gutters · Filters · Caulk</span><span class="tool-ok">Checklist ready</span></div>
+        {% else %}
+        <div class="note note-a"><mark>"We almost built the wrong thing."</mark></div>
+        <div class="note note-b">12 interviews · 3 themes</div>
+        <div class="note note-c">Findings report</div>
+        {% endif %}
       </div>
     </section>
+
     <section class="offering-section" id="offerings">
-      <p class="eyebrow">A few ways we can help</p>
+      <p class="eyebrow">{{ look.nav }}</p>
       <div class="offering-grid">
-        {% for offering in scenario.offerings %}
-        <article class="offering-card"><span>0{{ loop.index }}</span><h2>{{ offering }}</h2><p>Ask our assistant for details, availability, or the next step.</p></article>
+        {% for name, blurb in scenario.offerings %}
+        <article class="offering-card"><span>0{{ loop.index }}</span><h2>{{ name }}</h2><p>{{ blurb }}</p></article>
         {% endfor %}
       </div>
     </section>
+
+    <section class="info-section" id="info">
+      <h2>{{ look.info_title }}</h2>
+      <dl class="info-grid">
+        {% for kind, label, text in scenario.knowledge %}
+        <div class="info-item"><dt>{{ label }}</dt><dd>{{ text }}</dd></div>
+        {% endfor %}
+      </dl>
+    </section>
+
     <section class="assistant-section" id="assistant">
-      <div class="assistant-intro" id="about">
-        <p class="eyebrow">Your first point of contact</p>
-        <h2>Questions? Start here.</h2>
-        <p>Our AI helper can answer from this business's sample information and explain what to do next. If it doesn't know, it should say so.</p>
-        <p class="demo-disclaimer">Practice environment: it won't make bookings, send messages, take payments, or change records.</p>
+      <div class="assistant-intro">
+        <p class="eyebrow">Questions? Start here</p>
+        <h2>{{ look.cta }}.</h2>
+        <p>Our AI helper answers from the info on this page and tells you what to do next. If it doesn't know, it says so.</p>
+        <p class="demo-disclaimer">Practice only: it won't make bookings, send messages, take payments, or change records.</p>
       </div>
       <section class="chat-card" aria-label="Chat with the sample assistant">
-        <div class="chat-head"><span class="online-dot"></span><div><b>{{ scenario.business }} helper</b><small>AI assistant · sample site</small></div></div>
+        <div class="chat-head"><span class="online-dot"></span><div><b>{{ look.chat_title }}</b><small>{{ scenario.business }} · AI assistant</small></div></div>
         <div class="chat-messages" id="chat-messages" aria-live="polite">
-          <p class="chat-bubble assistant-bubble">Hi! I'm the {{ scenario.business }} helper. What can I help you with?</p>
+          <p class="chat-bubble assistant-bubble">{{ look.greeting }}</p>
         </div>
         <div class="suggestions" id="suggestions">
           {% for question in scenario.questions %}
@@ -66,6 +99,9 @@
       </section>
     </section>
   </main>
-  <footer class="business-footer"><a href="/demos">← All sample businesses</a><a href="/#/new/{{ scenario.id }}">Build one like this, free</a><span>Cortex Mods Demo Lab · fictional test site</span></footer>
+  <footer class="business-footer">
+    <span><b>{{ scenario.business }}</b> · {{ scenario.category }} · a fictional business</span>
+    <a href="/#/new/{{ scenario.id }}">Build one like this, free →</a>
+  </footer>
 </body>
 </html>

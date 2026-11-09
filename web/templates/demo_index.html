@@ -18,8 +18,8 @@
     <p class="intro">Each sample business has its own website and assistant. Try the suggested questions, then ask your own. These are demonstrations only; actions like booking and sending messages are not performed.</p>
     <div class="scenario-grid">
       {% for scenario in scenarios %}
-      <a class="scenario-card" href="/demos/{{ scenario.id }}">
-        <span class="scenario-index">0{{ loop.index }}</span>
+      <a class="scenario-card" href="/demos/{{ scenario.id }}" data-theme="{{ scenario.look.theme }}">
+        <span class="scenario-swatch" aria-hidden="true"><i></i><i></i><i></i></span>
         <p class="eyebrow">{{ scenario.category }}</p>
         <h2>{{ scenario.business }}</h2>
         <p>{{ scenario.headline }}</p>
