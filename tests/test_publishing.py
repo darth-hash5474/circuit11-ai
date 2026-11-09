@@ -693,3 +693,47 @@ def test_usage_notices_reset_each_month(tmp_path, monkeypatch):
     for _ in range(4):
         pubs.take_message(aid, now=july)
     assert pubs.usage_notice_due(aid, now=july) == 80
+
+
+# --------------------------------------------------------------------------- one-time install help
+def test_install_platforms_are_listed_for_signed_in_owners(tmp_path):
+    env = Env(tmp_path)
+    r = env.owner.get("/api/install/platforms")
+    ids = [p["id"] for p in r.json()["platforms"]]
+    assert r.status_code == 200 and {"wordpress", "wix", "squarespace", "shopify", "other"} <= set(ids)
+    assert all(p["steps"] for p in r.json()["platforms"])
+    assert TestClient(env.app).get("/api/install/platforms").status_code == 401
+
+
+def test_install_instructions_are_emailed_to_the_owner_only(tmp_path):
+    sent = []
+    env = Env(tmp_path, mailer=lambda to, subject, text: sent.append((to, subject, text)))
+    aid = env.assistant()
+    key = env.live(aid)
+    r = env.owner.post(f"/api/assistants/{aid}/install/email", json={"platform": "squarespace"}, headers=H)
+    assert r.status_code == 200 and r.json() == {"sent": True, "to": "owner@example.com"}
+    (to, subject, text), = sent
+    assert to == "owner@example.com" and "Squarespace" in subject and "Snip" in subject
+    assert f'data-cortexmods-key="{key}"' in text and "Code Injection" in text and "/app#/shelf" in text
+    # no unknown builders, nothing for assistants that aren't online, nothing for other people's assistants
+    assert env.owner.post(f"/api/assistants/{aid}/install/email", json={"platform": "geocities"}, headers=H).status_code == 400
+    offline = env.assistant()
+    assert env.owner.post(f"/api/assistants/{offline}/install/email", json={"platform": "wix"}, headers=H).status_code == 400
+    bob = env.signup("bob@example.com")
+    assert bob.post(f"/api/assistants/{aid}/install/email", json={"platform": "wix"}, headers=H).status_code == 404
+    assert len(sent) == 1
+
+
+def test_install_email_is_rate_limited_and_needs_email_setup(tmp_path, monkeypatch):
+    sent = []
+    env = Env(tmp_path, mailer=lambda to, subject, text: sent.append(to))
+    aid = env.assistant()
+    env.live(aid)
+    codes = [env.owner.post(f"/api/assistants/{aid}/install/email", json={"platform": "wix"}, headers=H).status_code
+             for _ in range(6)]
+    assert codes == [200] * 5 + [429] and len(sent) == 5
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    plain = Env(tmp_path / "plain")
+    other = plain.assistant()
+    plain.live(other)
+    assert plain.owner.post(f"/api/assistants/{other}/install/email", json={"platform": "wix"}, headers=H).status_code == 503

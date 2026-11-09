@@ -167,12 +167,7 @@ function renderManage(pub) {
       (u.limit <= 50 ? " Upgrade from your shelf for 2,000 a month." : "")) : null,
     u.limit <= 50 ? lEl("p", "muted tiny", "Free plan. Upgrade from your shelf for 2,000 messages a month.") : null);
 
-  const snippet = lSection("Add the chat bubble to your website",
-    lEl("p", "muted small", "Paste this line just before </body> on each page where you want the chat."),
-    copyRow(pub.embed_snippet, "Website code", true),
-    lEl("p", "muted tiny", "Using WordPress, Wix, or Squarespace? Paste it in your site's custom code or footer " +
-      "settings. If the bubble doesn't show up, your site's security settings may block it: ask your web designer " +
-      `to allow ${new URL(pub.hosted_url).origin}.`));
+  const snippet = installSection(pub, id);
 
   const page = lSection("Or share the ready-made chat page",
     lEl("p", "muted small", "Link to it from Instagram, Google, a QR code, or an email."),
@@ -224,6 +219,84 @@ function renderManage(pub) {
   body.replaceChildren(status, usage, inbox, asked, snippet, page, sitesSec,
     lSection("Changes", lEl("p", "muted small", "Customers see the version you put online. Edits in the workshop " +
       "reach them when you press \"Update live version\"."), actions));
+}
+
+// ------------------------------------------------------------------ one-time install
+// Pick the website builder and how to get the steps (email or on screen); only then does anything get sent.
+function installSection(pub, id) {
+  const area = lEl("div", "install");
+  area.append(lEl("p", "muted small", "Loading…"));
+  Promise.all([apiJSON("/api/install/platforms"), apiJSON("/api/assistants")])
+    .then(([p, a]) => renderInstall(area, pub, id, p.platforms, a.assistants.filter((x) => x.website)))
+    .catch((err) => area.replaceChildren(lEl("p", "error small", err.message)));
+  return lSection("Add the chat bubble to your website",
+    lEl("p", "muted small", "You only do this once. After that, you pick which pages show the chat right here."), area);
+}
+
+function renderInstall(area, pub, id, platforms, liveAssistants) {
+  const choose = lEl("select", "install-platform");
+  choose.id = "install-platform";
+  const blank = new Option("Choose one…", "");
+  blank.disabled = true;
+  blank.selected = true;
+  choose.append(blank, ...platforms.map((p) => new Option(p.name, p.id)));
+  const chooseLabel = lEl("label", "install-label", "What is your website built with?");
+  chooseLabel.htmlFor = choose.id;
+
+  const how = lEl("fieldset", "install-how");
+  how.append(lEl("legend", "install-label", "How do you want the steps?"));
+  const radios = [["email", "Email me the instructions"], ["manual", "I'll paste it in myself"]].map(([value, text]) => {
+    const label = lEl("label", "install-option");
+    const radio = lEl("input");
+    radio.type = "radio";
+    radio.name = "install-how";
+    radio.value = value;
+    label.append(radio, document.createTextNode(` ${text}`));
+    how.append(label);
+    return radio;
+  });
+
+  const detail = lEl("div", "install-detail");
+  const show = () => {
+    const guide = platforms.find((p) => p.id === choose.value);
+    const method = (radios.find((r) => r.checked) || {}).value;
+    if (!guide || !method) {
+      detail.replaceChildren(lEl("p", "muted tiny", "Choose both to continue."));
+      return;
+    }
+    detail.replaceChildren(...(method === "email" ? emailChoice(guide, id, liveAssistants) : manualSteps(guide, pub)));
+  };
+  choose.addEventListener("change", show);
+  radios.forEach((r) => r.addEventListener("change", show));
+  show();
+  area.replaceChildren(chooseLabel, choose, how, detail);
+}
+
+function emailChoice(guide, id, liveAssistants) {
+  const agent = lEl("select", "install-agent");
+  agent.id = "install-agent";
+  liveAssistants.forEach((a) => agent.append(new Option(a.build.name || "Untitled assistant", a.id, false, a.id === id)));
+  const agentLabel = lEl("label", "install-label", "Which assistant?");
+  agentLabel.htmlFor = agent.id;
+  const result = lEl("p", "small");
+  result.setAttribute("aria-live", "polite");
+  const send = lButton("Send the instructions", "btn", async () => {
+    const out = await apiJSON(`/api/assistants/${encodeURIComponent(agent.value)}/install/email`,
+      { method: "POST", body: { platform: guide.id } });
+    result.className = "ok small";
+    result.textContent = `Sent to ${out.to}. Open it on the computer you use to edit your website.`;
+  });
+  return [agentLabel, agent, lEl("p", "muted tiny", `We'll email you the code and the ${guide.name} steps.`), send, result];
+}
+
+function manualSteps(guide, pub) {
+  const steps = lEl("ol", "install-steps");
+  guide.steps.forEach((s) => steps.append(lEl("li", null, s)));
+  return [lEl("p", "small", "The code to paste:"), copyRow(pub.embed_snippet, "Website code", true),
+    lEl("p", "small", `Steps for ${guide.name}:`), steps,
+    guide.note ? lEl("p", "muted tiny", guide.note) : null,
+    lEl("p", "muted tiny", "If the bubble doesn't show up, your site's security settings may block it: ask your " +
+      `web designer to allow ${new URL(pub.hosted_url).origin}.`)].filter(Boolean);
 }
 
 // ------------------------------------------------------------------ messages customers left
