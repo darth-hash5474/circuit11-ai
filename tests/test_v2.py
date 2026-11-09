@@ -394,3 +394,27 @@ def test_homepage_for_visitors_app_for_members_and_seo_files(tmp_path):
     assert "Sitemap:" in visitor.get("/robots.txt").text and "Disallow: /api/" in visitor.get("/robots.txt").text
     assert "<loc>" in visitor.get("/sitemap.xml").text
     assert visitor.get("/console").status_code == 200
+
+
+def test_failed_code_emails_do_not_use_up_the_limit(tmp_path):
+    from shelf.emailer import EmailDeliveryError
+    env = Env(tmp_path)
+    aid = env.assistant()
+    sent = []
+
+    def flaky(email, name, code):
+        if len(sent) < 10:
+            sent.append("fail")
+            raise EmailDeliveryError("The email service couldn't send the message.")
+        sent.append(code)
+    env.app.state  # the go-live sender is injected through create_app
+    app = create_app(llm_factory=lambda: env.llm, budget=SpendLedger(tmp_path / "s2.db", daily_limit_usd=5),
+                     store=env.store, email_sender=flaky, alert_background=False, background_jobs=False)
+    owner = TestClient(app)
+    owner.cookies = env.owner.cookies
+    for _ in range(10):                                   # ten failures in a row
+        assert owner.post(f"/api/assistants/{aid}/launch/send-code", headers=H).status_code == 502
+    for _ in range(5):                                    # still allowed: five real sends
+        assert owner.post(f"/api/assistants/{aid}/launch/send-code", headers=H).status_code == 200
+    r = owner.post(f"/api/assistants/{aid}/launch/send-code", headers=H)
+    assert r.status_code == 429 and "minute" in r.json()["detail"] and "newest code" in r.json()["detail"]

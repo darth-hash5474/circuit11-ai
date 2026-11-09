@@ -220,6 +220,19 @@ class RateLimiter:
             recent = sum(1 for t in hits if now - t < self.window_s)
             return recent >= self.per_window or len(hits) >= self.per_day
 
+    def retry_after(self, key: str) -> float:
+        """Seconds until `key` may try again (0 when it isn't limited)."""
+        now = time.time()
+        with self._lock:
+            hits = sorted(t for t in self._hits.get(key, []) if now - t < 86400)
+        recent = [t for t in hits if now - t < self.window_s]
+        waits = [0.0]
+        if len(recent) >= self.per_window:
+            waits.append(recent[len(recent) - self.per_window] + self.window_s - now)
+        if len(hits) >= self.per_day:
+            waits.append(hits[len(hits) - self.per_day] + 86400 - now)
+        return max(waits)
+
     def allow(self, key: str) -> bool:
         now = time.time()
         with self._lock:
@@ -249,7 +262,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     pubs = Publisher(db)
     login_limits = RateLimiter(per_window=10, window_s=900, per_day=100)   # failed logins per IP
     signup_limits = RateLimiter(per_window=5, window_s=3600, per_day=20)   # signups per IP
-    go_live_limits = RateLimiter(per_window=3, window_s=600, per_day=8)
+    go_live_limits = RateLimiter(per_window=5, window_s=600, per_day=20)   # sent code emails per account
     checkout_limits = RateLimiter(per_window=5, window_s=600, per_day=20)
     waitlist_limits = RateLimiter(per_window=5, window_s=3600, per_day=15)
     go_live_verify_limits = RateLimiter(per_window=10, window_s=600, per_day=30)
@@ -800,6 +813,13 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             raise HTTPException(404, "That assistant isn't on your shelf.")
         return item
 
+    def code_limit_message(key: str) -> str:
+        wait = go_live_limits.retry_after(key)
+        minutes = max(1, math.ceil(wait / 60))
+        when = f"about {minutes} minute{'s' if minutes != 1 else ''}" if wait < 3600 else "tomorrow"
+        return (f"You've requested several codes recently. Please use the newest code in your email, "
+                f"or try again in {when}.")
+
     def managed_item(user: dict, aid: str) -> dict:
         """Owner/operator only: reviewers can read an assistant but can't publish, bill, or unpublish it."""
         item = found(db.get_assistant(user["id"], aid))
@@ -958,8 +978,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         user = require_user(request)
         if not billing_configured():
             raise HTTPException(503, "Go-live isn't configured yet. Ask the site owner to finish Stripe and email setup.")
-        if not go_live_limits.allow(f"user:{user['id']}"):
-            raise HTTPException(429, "Too many go-live requests. Please wait a few minutes.")
+        if go_live_limits.blocked(f"user:{user['id']}"):
+            raise HTTPException(429, code_limit_message(f"user:{user['id']}"))
         assistant = managed_item(user, aid)
         if assistant["active"]:
             raise HTTPException(409, "This assistant is already live.")
@@ -974,6 +994,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             send_code(user["email"], assistant["build"]["name"], code)
         except EmailDeliveryError as exc:
             raise HTTPException(502, str(exc)) from None
+        go_live_limits.allow(f"user:{user['id']}")
         return {"sent": True, "expires_in": 600}
 
     @app.post("/api/assistants/{aid}/go-live/verify")
@@ -1332,8 +1353,9 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         user = require_user(request)
         if not email_configured():
             raise HTTPException(503, "Email isn't set up on this server yet, so we can't send a confirmation code.")
-        if not go_live_limits.allow(f"user:{user['id']}"):
-            raise HTTPException(429, "Too many codes requested. Please wait a few minutes.")
+        limit_key = f"user:{user['id']}"
+        if go_live_limits.blocked(limit_key):
+            raise HTTPException(429, code_limit_message(limit_key))
         assistant = managed_item(user, aid)
         problems = launch_problems(assistant["build"])
         if problems:
@@ -1345,6 +1367,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             send_code(user["email"], assistant["build"]["name"], code)
         except EmailDeliveryError as exc:
             raise HTTPException(502, str(exc)) from None
+        go_live_limits.allow(limit_key)        # only emails that actually went out count
         return {"sent": True, "to": user["email"], "expires_in": 600}
 
     @app.post("/api/assistants/{aid}/launch")
