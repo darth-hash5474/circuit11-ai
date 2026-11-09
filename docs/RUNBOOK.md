@@ -1,0 +1,98 @@
+# Cortex Mods runbook
+
+Short, practical steps for running Cortex Mods on Fly.io (app `agentshelf`, one machine, volume
+`agentshelf_data` mounted at `/data`).
+
+## Environment variables
+
+Set secrets with `fly secrets set NAME=value -a agentshelf` (this restarts the machine). Never commit them.
+
+| Variable | Needed for | Notes |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Real AI replies | Without it, practice replies are used and live chats are handed to a person. |
+| `MODEL_PREMIUM`, `MODEL_CHEAP` | Model routing | Cheap: greetings, classification, formatting (handoff summaries, eval judging). Premium: everything else. Legacy `CORTEXMODS_MODEL*` are fallbacks. |
+| `CORTEXMODS_DAILY_BUDGET_USD` | Whole-service AI ceiling | Fails closed. Default $3. |
+| `CORTEXMODS_USER_DAILY_BUDGET_USD` | Per-account / workspace ceiling | Fails closed. |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Billing | Test keys (`sk_test_`) work right away. Live keys also need `CORTEXMODS_ENABLE_LIVE_BILLING=1`. |
+| `CORTEXMODS_PUBLIC_URL` | Stripe return URLs, email links, canonical URL, sitemap | e.g. `https://agentshelf.fly.dev`. |
+| `RESEND_API_KEY`, `CORTEXMODS_FROM_EMAIL` | All email (handoffs, codes, resets, receipts to customers) | Verify the sender domain in Resend. |
+| `CORTEXMODS_DATA_KEY` | Encryption of conversations at rest | Strongly recommended. See "Rotating keys". |
+| `CORTEXMODS_ALERT_EMAIL` | Error, budget and refund alerts to you | |
+| `CORTEXMODS_OPERATOR_EMAIL` | Platform operator role | That account gets operator access to every workspace. |
+| `CORTEXMODS_BOOKING_URL`, `CORTEXMODS_MANAGED_*` | Optional managed service | Empty monthly price disables managed checkout. |
+
+Full list with defaults: `.env.example`.
+
+## Stripe webhook events
+
+Endpoint `https://<host>/api/stripe/webhook`, events: `checkout.session.completed`,
+`checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
+`customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`,
+`invoice.paid`, `invoice.payment_failed`, `charge.refunded`. Each event id is processed once
+(`stripe_events`), so Stripe retries and replays are harmless.
+
+## Deploying
+
+```bash
+.venv/bin/python -m pytest -q                         # must pass
+fly volumes snapshots create <volume-id> -a agentshelf  # safety copy before schema changes
+fly deploy -a agentshelf --remote-only
+curl -s https://agentshelf.fly.dev/health              # {"ok": true}
+```
+
+## Migrations
+
+Schema changes live in `shelf/migrations.py` as numbered versions and run automatically on startup,
+each in its own transaction (a failure rolls that version back and the app won't start, so the
+previous machine image keeps the data untouched). `rollback_latest()` reverses the newest version but
+refuses once real data exists in the tables it would drop.
+
+## Rolling back a bad release
+
+1. `fly releases -a agentshelf` and redeploy the previous image:
+   `fly deploy -a agentshelf --image <previous image ref>`.
+2. Code rollbacks are safe across migrations 1-5: new columns and tables are ignored by older code.
+3. If data itself is damaged, restore from a volume snapshot
+   (`fly volumes snapshots list <volume-id>`, then create a volume from it) or from a daily copy in
+   `/data/backups/` (stop traffic, copy over `/data/shelf.db`, restart).
+
+## Rotating keys
+
+- **Stripe / Resend / Anthropic:** create the new key in the provider, `fly secrets set`, confirm the
+  site works, then revoke the old key.
+- **`CORTEXMODS_DATA_KEY`:** set the new key as `CORTEXMODS_DATA_KEY` and move the old one to
+  `CORTEXMODS_DATA_KEY_PREVIOUS` (both are tried for reading). Old rows stay readable. Drop the old key
+  only after every conversation encrypted with it has passed its retention period.
+- **First switch from the key file to an env key:** copy the file's contents
+  (`fly ssh console -C "cat /data/.data_key"`) into `CORTEXMODS_DATA_KEY_PREVIOUS`, set a new
+  `CORTEXMODS_DATA_KEY`, then delete `/data/.data_key`.
+- **Leaked site key (pk_...):** the owner presses "New key" in Website settings; the old snippet stops.
+
+## Handling a data deletion request
+
+1. Ask which business they talked to and the email or phone number they used.
+2. In the Team console for that workspace: **Data → Erase a customer's data**, enter the contact.
+   This deletes every conversation in that workspace with that contact, plus matching "leave a message"
+   records. It is audit-logged (without the contact itself).
+3. For a whole business: the owner uses **Data → Delete all conversations**, or deletes their account
+   (subscriptions are canceled first).
+4. Backups roll off within 7 days (in-app) and 14 days (Fly snapshots); tell the requester that.
+
+## When the AI provider is down
+
+Nothing to do in an emergency. Live chats automatically tell customers the team will follow up
+(with the business's real hours), create an escalation in the inbox, and email reviewers. Test drives
+switch to practice replies. You get an alert if the daily budget runs out. If the outage is long,
+consider pausing busy assistants from their Website settings.
+
+## Background jobs (run inside the app)
+
+Every ~30 s: deliver queued email (retries 2/4/8/16/32 min, then marked failed). Hourly: delete
+conversations past each workspace's retention, downgrade plans past their payment grace period.
+Every 5 min: reminders for held replies past a workspace's reminder time, eval reruns for assistants
+whose rules or info changed. `/api/operator/workspaces` shows pending and failed email counts.
+
+## Logs
+
+The app writes one JSON line per request (method, path without query string, status, ms). Request
+bodies, message content, tokens and keys are never logged. `fly logs -a agentshelf`.

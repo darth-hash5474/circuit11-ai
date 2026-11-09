@@ -58,7 +58,7 @@ def match_rules(text: str, rules: list[dict]) -> list[dict]:
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 _URL = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 _PHONE = re.compile(r"(?<!\w)(\+?\d[\d\s().-]{6,}\d)(?!\w)")
-_NAME_INTRO = re.compile(r"\b(my name is|i am|i'm|this is)\s+([A-Z][a-z]+(\s+[A-Z][a-z]+)?)")
+_NAME_INTRO = re.compile(r"\b((?i:my name is|i am|i'm|this is))\s+([A-Z][a-z]+(\s+[A-Z][a-z]+)?)")
 
 
 def redact(text: str) -> str:

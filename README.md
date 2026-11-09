@@ -5,17 +5,35 @@ personality, pick its skills, teach it about your business, set the rules it alw
 choose where it works, and try it out before you pay anything. Every assistant you build lives
 on your own shelf, ready to customize, test, or turn on and off.
 
-> Status: **workshop and demo prototype.** People can sign up, build AI assistants, and try six
-> fictional business websites with sample assistants. Published website chat and per-assistant
-> Stripe subscriptions are wired for testing. Email, calendar, SMS, payments, and other external
-> connections are not implemented; waitlist requests are stored for a future one-time launch notice.
+> Status: **self-serve beta.** Businesses sign up, build and test an assistant, put it on their
+> website for free, upgrade per assistant through Stripe (test mode until live billing is enabled),
+> and handle handoffs in the Team console. Calendar, SMS, payments, and inbox connections are not
+> implemented; those show "Join the waitlist".
+
+## Handoffs, review, and the Team console
+
+- **Live chat keeps a server-side, encrypted transcript.** Customers see "AI assistant" in the header, a
+  disclosure line, and a **Talk to a person** button.
+- **Handoff triggers:** the customer asks for a person, a risk rule set to "hand off" matches (pricing,
+  refunds, legal, medical, commitments, or custom words), the AI uses its `escalate_to_human` action, the AI
+  is unsure twice in a row, or the AI provider/budget is unavailable. The customer is told what happens
+  next using the workspace's business hours; no response time is ever invented.
+- **Held replies:** risk rules can be set to "hold for approval". Live chat can't wait, so the draft is held
+  for staff and the customer is handed off. "Leave a message" follow-ups get an AI-drafted email reply that
+  is held (approve-first mode, the default) or sent automatically (auto mode, only if no rule matches).
+- **Team console** (`/console`): inbox with filters, transcript + AI summary, reply as a person (emailed
+  when the customer consented), resolve, approve/edit/reject held replies, good/bad ratings, corrections
+  (an owner must accept them; they become rules or info with an audit entry), evals with an adversarial
+  pack and regressions, go-live checklist, business hours, retention, notification emails, usage, audit
+  log, export, erase-on-request, managed billing, and an operator console with private notes.
+- Runbook: [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
 ## Your account and shelf
 
 - Sign up or log in with an email and password. You see assistants in workspaces where you are a member.
 - Each account starts with a private workspace and a `client_owner` membership. Owners can add
   existing accounts as `client_reviewer`; set `CORTEXMODS_OPERATOR_EMAIL` to grant the platform
-  operator role across workspaces. Reviewer inbox and client portal features are not implemented.
+  operator role across workspaces. The **Team console** (`/console`) is the reviewer inbox and client portal.
 - **My Shelf** is the home screen after login. Filter assistants by active status, customize,
   test drive, duplicate, delete, or turn them on and off.
 - **Add new assistant** opens the workshop. Changes are saved to that assistant on your shelf
