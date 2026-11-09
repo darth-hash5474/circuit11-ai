@@ -8,9 +8,9 @@ message costs API money. So:
 
 Config (environment):
   ANTHROPIC_API_KEY             required for real AI
-  AGENTSHELF_MODEL              default claude-opus-5-5
-  AGENTSHELF_DAILY_BUDGET_USD   default 3.00
-  AGENTSHELF_DATA_DIR           where spend.db lives (default ./data)
+  CORTEXMODS_MODEL              default claude-opus-5-5
+  CORTEXMODS_DAILY_BUDGET_USD   default 3.00
+  CORTEXMODS_DATA_DIR           where spend.db lives (default ./data)
 """
 import os
 import sqlite3
@@ -60,8 +60,8 @@ class SpendLedger:
 
     @classmethod
     def from_env(cls) -> "SpendLedger":
-        data = Path(os.environ.get("AGENTSHELF_DATA_DIR") or ROOT / "data")
-        return cls(data / "spend.db", float(os.environ.get("AGENTSHELF_DAILY_BUDGET_USD") or 3.0))
+        data = Path(os.environ.get("CORTEXMODS_DATA_DIR") or ROOT / "data")
+        return cls(data / "spend.db", float(os.environ.get("CORTEXMODS_DAILY_BUDGET_USD") or 3.0))
 
     def _conn(self):
         return sqlite3.connect(self.path, timeout=10, isolation_level=None)
@@ -91,7 +91,7 @@ class ClaudeLLM:
         import anthropic  # reads ANTHROPIC_API_KEY from the environment; never logged
 
         self._a = anthropic
-        self.model = model or os.environ.get("AGENTSHELF_MODEL") or DEFAULT_MODEL
+        self.model = model or os.environ.get("CORTEXMODS_MODEL") or DEFAULT_MODEL
         self.effort = effort  # low keeps chat snappy and cheap
         self.budget = budget
         self.client = client or anthropic.Anthropic(timeout=60.0, max_retries=2)

@@ -46,7 +46,7 @@ def _parts_sheet() -> str:
     return "\n".join(lines)
 
 
-SYSTEM = f"""You are the setup helper at AgentShelf, a workshop where small business owners build their
+SYSTEM = f"""You are the setup helper at Cortex Mods, a workshop where small business owners build their
 own AI assistant from parts, like a Build-a-Bear workshop. Be the knowledgeable, friendly expert at
 the counter: you know every part cold, you ask about their needs before recommending anything,
 and you explain choices simply, without upselling.

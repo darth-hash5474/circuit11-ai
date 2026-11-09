@@ -1,5 +1,5 @@
 # Replace this with the unique name of your Fly app before creating it.
-app = "agentshelf-change-me"
+app = "cortexmods"
 primary_region = "iad"
 
 [build]
@@ -7,9 +7,9 @@ primary_region = "iad"
 
 [env]
   PORT = "8080"
-  AGENTSHELF_DATA_DIR = "/data"
-  AGENTSHELF_SECURE_COOKIES = "1"
-  AGENTSHELF_ENABLE_LIVE_BILLING = "0"
+  CORTEXMODS_DATA_DIR = "/data"
+  CORTEXMODS_SECURE_COOKIES = "1"
+  CORTEXMODS_ENABLE_LIVE_BILLING = "0"
 
 [http_service]
   internal_port = 8080
@@ -27,7 +27,7 @@ primary_region = "iad"
   path = "/health"
 
 [[mounts]]
-  source = "agentshelf_data"
+  source = "cortexmods_data"
   destination = "/data"
 
 [[vm]]

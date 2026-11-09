@@ -1,4 +1,4 @@
-"""AgentShelf web app: the workshop page plus a small JSON API.
+"""Cortex Mods web app: the workshop page plus a small JSON API.
 
     uvicorn web.main:app --reload        then open http://127.0.0.1:8000
 
@@ -40,8 +40,8 @@ ON_BREAK = "The setup helper isn't available right now. You can keep building, a
 
 def load_dotenv(path: Path = ROOT / ".env") -> None:
     """Git-ignored .env in the project root (KEY=VALUE lines). Real env vars win.
-    AGENTSHELF_SKIP_DOTENV=1 turns this off (the test suite sets it so tests never see real keys)."""
-    if os.environ.get("AGENTSHELF_SKIP_DOTENV") == "1" or not path.is_file():
+    CORTEXMODS_SKIP_DOTENV=1 turns this off (the test suite sets it so tests never see real keys)."""
+    if os.environ.get("CORTEXMODS_SKIP_DOTENV") == "1" or not path.is_file():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -166,10 +166,10 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     go_live_verify_limits = RateLimiter(per_window=10, window_s=600, per_day=30)
     demo_site_limits = RateLimiter(per_window=12, window_s=600, per_day=60)
     live_chat_limits = RateLimiter(per_window=15, window_s=600, per_day=60)   # per visitor, per site key
-    secure_cookie = (os.environ.get("AGENTSHELF_SECURE_COOKIES") == "1"
-                     or urlsplit(os.environ.get("AGENTSHELF_PUBLIC_URL", "")).scheme == "https")
+    secure_cookie = (os.environ.get("CORTEXMODS_SECURE_COOKIES") == "1"
+                     or urlsplit(os.environ.get("CORTEXMODS_PUBLIC_URL", "")).scheme == "https")
     shared: dict = {}
-    app = FastAPI(title="AgentShelf", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Cortex Mods", docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 
@@ -191,7 +191,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         return ClaudeLLM(budget=ledger, client=shared["client"])
 
     def public_url() -> str | None:
-        value = os.environ.get("AGENTSHELF_PUBLIC_URL", "").strip().rstrip("/")
+        value = os.environ.get("CORTEXMODS_PUBLIC_URL", "").strip().rstrip("/")
         if not value:
             return None
         parsed = urlsplit(value)
@@ -205,7 +205,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     def stripe_configured() -> bool:
         key = os.environ.get("STRIPE_SECRET_KEY", "")
         test_mode = key.startswith("sk_test_")
-        live_mode = key.startswith("sk_live_") and os.environ.get("AGENTSHELF_ENABLE_LIVE_BILLING") == "1"
+        live_mode = key.startswith("sk_live_") and os.environ.get("CORTEXMODS_ENABLE_LIVE_BILLING") == "1"
         return bool((test_mode or live_mode) and os.environ.get("STRIPE_WEBHOOK_SECRET") and public_url())
 
     def billing_configured() -> bool:
@@ -272,8 +272,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         if (request.url.path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH", "DELETE")
                 and request.url.path != "/api/stripe/webhook"
                 and not request.url.path.startswith("/api/public/")
-                and request.headers.get("x-agentshelf") != "1"):
-            return JSONResponse({"error": "missing x-agentshelf header"}, status_code=403)
+                and request.headers.get("x-cortexmods") != "1"):
+            return JSONResponse({"error": "missing x-cortexmods header"}, status_code=403)
         resp = await call_next(request)
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
@@ -462,7 +462,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                         "unit_amount": amount_cents,
                         "recurring": {"interval": "month"},
                         "product_data": {
-                            "name": f"AgentShelf: {name}",
+                            "name": f"Cortex Mods: {name}",
                             "description": base["tagline"] if base else "Custom AI assistant",
                         },
                     },
@@ -630,7 +630,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         base = site_base(request)
         return {
             **pub, "usage": pubs.usage(aid),
-            "embed_snippet": f'<script src="{base}/static/widget.js" data-agentshelf-key="{pub["site_key"]}" async></script>',
+            "embed_snippet": f'<script src="{base}/static/widget.js" data-cortexmods-key="{pub["site_key"]}" async></script>',
             "hosted_url": f"{base}/chat/{pub['site_key']}",
         }
 

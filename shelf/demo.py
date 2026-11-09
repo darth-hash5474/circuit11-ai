@@ -40,7 +40,7 @@ def system_prompt(build: dict, live: bool = False) -> str:
     parts = [
         f"You are {name}, an AI {base.name.lower()} for a small business ({base.tagline.lower()}).",
         *(LIVE_RULES if live else
-          ["This is a test drive in AgentShelf: the business owner is playing the role of a customer."]),
+          ["This is a test drive in Cortex Mods: the business owner is playing the role of a customer."]),
         f"Voice: {persona.description}. Typical opener: \"{persona.sample}\"" if persona else "Voice: clear and helpful.",
         ("Skills you have (you can't take actions yet: explain the next step instead, never claim it's done):" if live
          else "Skills you have (actions are simulated in this demo: say what you would do, never claim it's done):"),

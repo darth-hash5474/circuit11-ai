@@ -12,7 +12,7 @@ from shelf.llm import FakeLLM, LLMError, SpendLedger
 from shelf.publishing import PublishError, launch_problems, normalize_origin
 from web.main import create_app
 
-H = {"x-agentshelf": "1"}
+H = {"x-cortexmods": "1"}
 SITE = "https://mysalon.example"
 READY = {"name": "Snip", "base": "scheduler", "personality": "friendly", "skills": ["book_meetings"],
          "knowledge": [{"type": "faq", "label": "Hours", "text": "Open 9-6 Tue-Sat."}],
@@ -56,7 +56,7 @@ class Env:
         return r.json()["site_key"]
 
     def chat(self, key, text="What are your hours?", origin=SITE):
-        visitor = TestClient(self.app)  # a stranger: no cookies, no x-agentshelf header
+        visitor = TestClient(self.app)  # a stranger: no cookies, no x-cortexmods header
         headers = {"origin": origin} if origin else {}
         return visitor.post("/api/public/chat", json={"key": key, "messages": [{"role": "user", "content": text}]},
                             headers=headers)

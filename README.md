@@ -1,4 +1,4 @@
-# AgentShelf
+# Cortex Mods
 
 **Build your own AI assistant, like a Build-a-Bear workshop.** Choose its job, give it a
 personality, pick its skills, teach it about your business, set the rules it always follows,
@@ -40,19 +40,19 @@ on your own shelf, ready to customize, test, or turn on and off.
    ```text
    STRIPE_SECRET_KEY=sk_test_...
    STRIPE_WEBHOOK_SECRET=whsec_...
-   AGENTSHELF_PUBLIC_URL=https://your-test-host.example
+   CORTEXMODS_PUBLIC_URL=https://your-test-host.example
    RESEND_API_KEY=re_...
-   AGENTSHELF_FROM_EMAIL=AgentShelf <verified@your-domain.example>
-   AGENTSHELF_SECURE_COOKIES=1
-   AGENTSHELF_ENABLE_LIVE_BILLING=0
+   CORTEXMODS_FROM_EMAIL=Cortex Mods <verified@your-domain.example>
+   CORTEXMODS_SECURE_COOKIES=1
+   CORTEXMODS_ENABLE_LIVE_BILLING=0
    ```
 
 5. In local development, forward Stripe test events to `http://127.0.0.1:8000/api/stripe/webhook`
    with Stripe CLI, use `http://127.0.0.1:8000` as the local public URL, and set
-   `AGENTSHELF_SECURE_COOKIES=0`. Set secure cookies to `1` when using HTTPS.
+   `CORTEXMODS_SECURE_COOKIES=0`. Set secure cookies to `1` when using HTTPS.
 
 The Go live button emails a random code that expires after 10 minutes. After verification,
-Checkout starts the assistant's monthly subscription. Keep `AGENTSHELF_ENABLE_LIVE_BILLING=0`:
+Checkout starts the assistant's monthly subscription. Keep `CORTEXMODS_ENABLE_LIVE_BILLING=0`:
 live charging is intentionally disabled until the actual assistant runtime, integrations,
 deployment, legal terms, and support flow are ready. A successful test subscription does not
 deploy or connect an assistant.
@@ -71,13 +71,13 @@ Before deploying:
 2. Create the Fly app and a persistent volume in that same region. The volume is required; without
    it, account and billing data can be lost when a machine is replaced.
 3. Configure provider credentials as Fly secrets, not in this repository. For initial testing use
-   Stripe **test-mode** keys and keep `AGENTSHELF_ENABLE_LIVE_BILLING=0`. Set
-   `AGENTSHELF_PUBLIC_URL` to the HTTPS Fly hostname (or to a custom domain only after confirming
+   Stripe **test-mode** keys and keep `CORTEXMODS_ENABLE_LIVE_BILLING=0`. Set
+   `CORTEXMODS_PUBLIC_URL` to the HTTPS Fly hostname (or to a custom domain only after confirming
    its DNS and certificate are intended for this app). Configure Resend and an optional
    `ANTHROPIC_API_KEY` separately.
 4. Deploy and verify `/health`, account signup/login, and the sample demos. Use Stripe test mode
    and confirm a webhook reaches `/api/stripe/webhook` before considering the billing flow tested.
-5. Do not attach `cortexmods.com` until confirming it should serve AgentShelf rather than an
+5. Do not attach `cortexmods.com` until confirming it should serve Cortex Mods rather than an
    existing site. DNS and certificate changes can affect whatever currently uses that domain.
 
 The template runs one machine because SQLite and in-memory rate limits are not configured for
@@ -86,7 +86,7 @@ customer-owned assistant publishing, and real integration execution before produ
 
 ## Try the business demo websites
 
-Start AgentShelf, then open `/demos`. The Demo Lab contains six fictional businesses matching the
+Start Cortex Mods, then open `/demos`. The Demo Lab contains six fictional businesses matching the
 workshop jobs: customer support, sales, appointments, tutoring, office help, and research. Each
 site has its own sample business information and chat assistant. Suggested questions exercise the
 same assistant prompt and response path as the workshop's Test drive.
@@ -122,8 +122,8 @@ those pieces are built and tested.
   break and the test drive switches to clearly labeled practice replies.
 
 **Cost controls** (every visitor's message costs API money): a daily spend cap
-(`AGENTSHELF_DAILY_BUDGET_USD`, default $3, fails closed), a per-visitor rate limit, size
-limits on messages and builds, and a required `x-agentshelf` header on API calls.
+(`CORTEXMODS_DAILY_BUDGET_USD`, default $3, fails closed), a per-visitor rate limit, size
+limits on messages and builds, and a required `x-cortexmods` header on API calls.
 
 ## Run it
 

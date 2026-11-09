@@ -80,7 +80,7 @@ class AccountError(ValueError):
 
 # --------------------------------------------------------------------------- passwords
 def _scrypt_n() -> int:
-    return int(os.environ.get("AGENTSHELF_SCRYPT_N") or 2 ** 15)
+    return int(os.environ.get("CORTEXMODS_SCRYPT_N") or 2 ** 15)
 
 
 def hash_password(password: str) -> str:
@@ -138,7 +138,7 @@ class Store:
     @classmethod
     def from_env(cls) -> "Store":
         root = Path(__file__).resolve().parent.parent
-        return cls(Path(os.environ.get("AGENTSHELF_DATA_DIR") or root / "data") / "shelf.db")
+        return cls(Path(os.environ.get("CORTEXMODS_DATA_DIR") or root / "data") / "shelf.db")
 
     def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.path, timeout=10, isolation_level=None)

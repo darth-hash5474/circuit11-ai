@@ -4,18 +4,18 @@ from fastapi.testclient import TestClient
 import os
 import tempfile
 
-os.environ["AGENTSHELF_DATA_DIR"] = tempfile.mkdtemp(prefix="shelf-test-")
+os.environ["CORTEXMODS_DATA_DIR"] = tempfile.mkdtemp(prefix="shelf-test-")
 os.environ["ANTHROPIC_API_KEY"] = ""
 
 from web.main import create_app  # noqa: E402
 
 client = TestClient(create_app())
-H = {"x-agentshelf": "1"}
+H = {"x-cortexmods": "1"}
 
 
 def test_page_and_assets():
     r = client.get("/")
-    assert r.status_code == 200 and "AgentShelf" in r.text
+    assert r.status_code == 200 and "Cortex Mods" in r.text
     for path in ("/static/app.js", "/static/figure.js", "/static/icons.js", "/static/app.css", "/static/logo.svg"):
         assert client.get(path).status_code == 200, path
 

@@ -8,7 +8,7 @@ from shelf.llm import FakeLLM, LLMError, SpendLedger
 from shelf.scenarios import SCENARIOS
 from web.main import create_app
 
-H = {"x-agentshelf": "1"}
+H = {"x-cortexmods": "1"}
 
 
 def make_client(tmp_path, replies):

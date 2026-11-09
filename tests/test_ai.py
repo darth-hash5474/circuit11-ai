@@ -10,7 +10,7 @@ from shelf.llm import BudgetExceeded, ClaudeLLM, FakeLLM, LLMError, SpendLedger,
 from shelf.accounts import Store
 from web.main import RateLimiter, create_app
 
-H = {"x-agentshelf": "1"}
+H = {"x-cortexmods": "1"}
 LOCKED = list(LOCKED_GUARDRAILS)
 SALON = {
     "name": "Snip", "base": "scheduler", "personality": "friendly",
@@ -106,7 +106,7 @@ def fake_client(parsed, stop="end_turn"):
 
 
 def test_claude_wrapper_records_cost_and_sends_settings(tmp_path, monkeypatch):
-    monkeypatch.delenv("AGENTSHELF_MODEL", raising=False)
+    monkeypatch.delenv("CORTEXMODS_MODEL", raising=False)
     led = SpendLedger(tmp_path / "s.db", daily_limit_usd=5)
     client, sent = fake_client(tech.TechReply(reply="hi", suggestion=None))
     out = ClaudeLLM(budget=led, client=client).ask("sys", [{"role": "user", "content": "x"}], tech.TechReply)
