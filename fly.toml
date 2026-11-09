@@ -10,6 +10,26 @@ primary_region = "dfw"
   DESKFLYAI_DATA_DIR = "/data"
   DESKFLYAI_SECURE_COOKIES = "1"
   DESKFLYAI_ENABLE_LIVE_BILLING = "0"
+  DESKFLYAI_PUBLIC_URL = "https://deskflyai.com"
+  # Operator powers need an authenticator code on top of the password.
+  DESKFLYAI_REQUIRE_OPERATOR_MFA = "1"
+  DESKFLYAI_MFA_WINDOW_S = "14400"
+  # Models and per-invocation limits.
+  DESKFLYAI_MODEL_LIVE = "claude-opus-5-5"
+  DESKFLYAI_MODEL_TEST = "claude-opus-5-5"
+  MAX_STEPS = "8"
+  DESKFLYAI_TOKEN_BUDGET = "20000"
+  DESKFLYAI_EXECUTION_TIMEOUT_SECONDS = "60"
+  # Daily AI spend caps (USD).
+  DESKFLYAI_DAILY_BUDGET_USD = "3.00"
+  DESKFLYAI_USER_DAILY_BUDGET_USD = "3.00"
+  DESKFLYAI_REQUEST_RESERVE_USD = "1.00"
+  DESKFLYAI_ASSISTANT_DAILY_USD_FREE = "0.25"
+  DESKFLYAI_ASSISTANT_DAILY_USD_PAID = "2.00"
+  # Evals, managed plan and billing defaults.
+  DESKFLYAI_EVAL_PASS_THRESHOLD = "0.9"
+  DESKFLYAI_MANAGED_MONTHLY_CREDITS = "2000"
+  DESKFLYAI_BILLING_GRACE_DAYS = "7"
 
 [http_service]
   internal_port = 8080
