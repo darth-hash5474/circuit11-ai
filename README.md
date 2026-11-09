@@ -1,8 +1,9 @@
 # AgentShelf
 
-**Build-a-Bear for AI agents.** Pick a base, give it a personality, snap on skills, pack its
-backpack with your business knowledge, give it a heart (guardrails), put it on the stand
-(integrations), and box it up.
+**Build your own AI assistant, like a Build-a-Bear workshop.** Choose its job, give it a
+personality, pick its skills, teach it about your business, set the rules it always follows,
+choose where it works, and try it out before you pay anything. Every assistant you build lives
+on your own shelf, ready to customize, test, or turn on and off.
 
 > Status: **workshop and demo prototype.** People can sign up, build AI assistants, and try six
 > fictional business websites with sample assistants. Per-assistant Stripe subscriptions and
@@ -109,16 +110,16 @@ email must be connected and permissioned separately; the current skills describe
 do not perform those actions. Do not promise production deployment or real-world actions until
 those pieces are built and tested.
 
-## The Tech and the Demo Booth
+## The setup helper and the test drive
 
-- **The Tech** ("Ask the Tech"): the workshop's AI expert. It knows every part on the shelf,
-  asks about your business, explains parts in plain words, and writes up a
-  **work order** you can snap onto your agent with one click. It can only suggest real parts.
-- **The Demo Booth** ("Test drive"): try your agent before talking price. Your build runs
-  on the real model; "Try asking" offers one-click sample customer questions, and the
-  **parts in use** tiles light up each part (knowledge, skills, guardrails) as it's used.
-- Without `ANTHROPIC_API_KEY` (or once the daily budget is spent), the Tech takes a break and
-  the booth uses simulated replies.
+- **Setup helper** ("Ask for help"): an AI expert that knows every part in the workshop. It
+  asks about your business, explains the choices in plain words, and suggests a complete setup
+  you can apply with one click. It can only suggest parts that really exist.
+- **Test drive:** talk to your assistant the way a customer would, before you pay anything. It
+  runs on the real AI using your setup. "Try asking" offers one-click sample questions, and the
+  **parts in use** tiles light up whenever your assistant uses a piece of info, a skill, or a rule.
+- Without `ANTHROPIC_API_KEY` (or once the daily budget is used up), the setup helper takes a
+  break and the test drive switches to clearly labeled practice replies.
 
 **Cost controls** (every visitor's message costs API money): a daily spend cap
 (`AGENTSHELF_DAILY_BUDGET_USD`, default $3, fails closed), a per-visitor rate limit, size
@@ -129,7 +130,7 @@ limits on messages and builds, and a required `x-agentshelf` header on API calls
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
-cp .env.example .env                 # add ANTHROPIC_API_KEY for the Tech + Demo Booth
+cp .env.example .env                 # add ANTHROPIC_API_KEY for the setup helper + test drive
 python -m uvicorn web.main:app --reload    # then open http://127.0.0.1:8000
 python -m pytest -q
 ```
@@ -139,23 +140,24 @@ python -m pytest -q
 ```
 shelf/catalog.py        the parts bin: bases, personalities, skills, knowledge types,
                         guardrails, integrations, example pricing; validate(), quote(), readiness()
-shelf/tech.py           the Tech: parts sheet prompt, work orders, suggestion cleaning
-shelf/demo.py           the Demo Booth agent: prompt from the build, parts-in-use signals
+shelf/tech.py           setup helper: parts sheet prompt, suggested setups, suggestion cleaning
+shelf/demo.py           test drive: the assistant's prompt from the setup, parts-in-use signals
 shelf/scenarios.py      fictional sample businesses and grounded practice replies
 shelf/llm.py            Claude wrapper, daily spend cap, fake model for tests
 web/main.py             FastAPI: workshop, billing, demo sites, and chat APIs
 web/templates/          the workshop page
 web/static/
   app.js                login, shelf, workshop state + rendering and autosave
-  figure.js             draws the agent "minifig" as SVG; new parts get a snap-on animation
+  figure.js             draws the assistant as an SVG robot; newly added parts animate on
   icons.js              small line-icon set
   app.css               design tokens, light/dark, brick-style part cards, the box
 tests/                  catalog, pricing, validation, API
 ```
 
-**The figure is the build:** base → body color and chest emblem, personality → face,
-skills → tool badges around it, knowledge → backpack, guardrails → heart-shield,
-integrations → studs on the display stand.
+**The robot shows the setup:** job → body color and chest-screen icon, personality → the
+expression on its visor, skills → tool badges around it, info → the power pack on its back (with a
+count), rules → the shield on its chest, connections → lights on its display stand. (In the code
+these are `base`, `personality`, `skills`, `knowledge`, `guardrails`, and `integrations`.)
 
 **Pricing lives in one place** (`shelf/catalog.py`). The page shows it live; `/api/quote`
 recomputes it on the server, which is what checkout will trust.
