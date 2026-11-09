@@ -83,75 +83,75 @@ class Integration:
 
 
 BASES = (
-    Base("support", "Support Agent", "Answers customer questions 24/7", "#2F6FED", "headset", 19,
+    Base("support", "Customer Helper", "Answers your customers' questions, day or night", "#2F6FED", "headset", 19,
          ("answer_faq", "handoff"), "Hi! How can I help you today?",
          ("What are your hours?", "My order arrived damaged. What now?", "Can I talk to a real person?")),
-    Base("sales", "Sales Assistant", "Qualifies leads and books demos", "#E8553D", "chart", 29,
+    Base("sales", "Sales Helper", "Talks with people interested in buying and sets up calls", "#E8553D", "chart", 29,
          ("qualify_leads", "book_meetings"), "Hey there! What brings you in today?",
          ("How much does it cost?", "We're a team of 12. Is this a fit?", "Can I see a demo this week?")),
-    Base("scheduler", "Scheduler", "Books, moves, and confirms appointments", "#1AAE7A", "calendar", 19,
+    Base("scheduler", "Appointment Booker", "Books, moves, and confirms appointments", "#1AAE7A", "calendar", 19,
          ("book_meetings", "send_reminders"), "Hi! Want to book a time?",
          ("Can I book something for Tuesday afternoon?", "I need to move my appointment.", "Do you take walk-ins?")),
-    Base("tutor", "Tutor", "Guides learners to the answer, never gives it", "#8B5CF6", "book", 19,
+    Base("tutor", "Tutor", "Helps students learn by giving hints, not answers", "#8B5CF6", "book", 19,
          ("explain_concepts", "quiz"), "Hi! What are you working on?",
          ("Just give me the answer to number 3.", "I don't get fractions at all.", "Can you quiz me before my test?")),
-    Base("ops", "Ops Assistant", "Handles the busywork behind the scenes", "#F2A900", "gear", 24,
+    Base("ops", "Office Helper", "Handles everyday paperwork and emails for you", "#F2A900", "gear", 24,
          ("summarize", "draft_emails"), "Ready to help. What needs doing?",
          ("Summarize this week's customer emails.", "Draft a reply to a late-payment email.", "What's on my plate today?")),
-    Base("researcher", "Researcher", "Digs up answers and summarizes them", "#0EA5B7", "magnifier", 24,
+    Base("researcher", "Research Helper", "Looks things up and gives you a short summary", "#0EA5B7", "magnifier", 24,
          ("summarize", "answer_faq"), "Hi! What should I look into?",
          ("What do our customers complain about most?", "Find me three competitors.", "Summarize our refund policy.")),
 )
 
 PERSONALITIES = (
-    Personality("friendly", "Friendly", "Warm, upbeat, and easy to talk to", "friendly",
+    Personality("friendly", "Friendly", "Warm and easy to talk to", "friendly",
                 "Happy to help! Here's what I found:"),
-    Personality("professional", "Professional", "Polished, precise, and calm", "professional",
+    Personality("professional", "Professional", "Polite, calm, and businesslike", "professional",
                 "Certainly. Here is the information you requested:"),
-    Personality("playful", "Playful", "Fun and a little cheeky, but still helpful", "playful",
+    Personality("playful", "Playful", "Fun and lighthearted, but still helpful", "playful",
                 "Ooh, good one! Here's the scoop:"),
-    Personality("concise", "Straight to the point", "Short answers, no fluff", "concise",
+    Personality("concise", "Straight to the point", "Short, simple answers", "concise",
                 "Here you go:"),
 )
 
 SKILLS = (
-    Skill("answer_faq", "Answer FAQs", "Answers common questions from your knowledge", "chat"),
-    Skill("handoff", "Hand off to a human", "Passes tricky conversations to your team", "hand"),
-    Skill("book_meetings", "Book meetings", "Finds open times and books them", "calendar"),
-    Skill("send_reminders", "Send reminders", "Nudges people before appointments", "bell"),
-    Skill("qualify_leads", "Qualify leads", "Asks the right questions to find good fits", "filter"),
-    Skill("draft_emails", "Draft emails", "Writes replies for you to approve", "mail"),
-    Skill("summarize", "Summarize", "Turns long threads and docs into short notes", "lines"),
-    Skill("take_orders", "Take orders", "Collects order details step by step", "cart"),
-    Skill("explain_concepts", "Explain concepts", "Teaches with hints and examples", "bulb"),
-    Skill("quiz", "Quiz me", "Checks understanding with practice questions", "check"),
+    Skill("answer_faq", "Answer common questions", "Uses the info you give it to answer customers", "chat"),
+    Skill("handoff", "Pass to a person", "Sends tricky questions to you or your staff", "hand"),
+    Skill("book_meetings", "Book appointments", "Finds an open time and books it", "calendar"),
+    Skill("send_reminders", "Send reminders", "Reminds people before their appointment", "bell"),
+    Skill("qualify_leads", "Find good customers", "Asks a few questions to see if someone is a good fit", "filter"),
+    Skill("draft_emails", "Write emails", "Writes email replies for you to check and send", "mail"),
+    Skill("summarize", "Sum things up", "Turns long emails and documents into short notes", "lines"),
+    Skill("take_orders", "Take orders", "Takes down what a customer wants to order", "cart"),
+    Skill("explain_concepts", "Explain things", "Explains ideas with hints and examples", "bulb"),
+    Skill("quiz", "Practice questions", "Asks practice questions to check understanding", "check"),
 )
 
 KNOWLEDGE_TYPES = (
-    KnowledgeType("faq", "FAQ", "Questions and answers your customers ask", "Q: What are your hours?\nA: 9 to 5, Monday to Friday."),
-    KnowledgeType("policy", "Policy", "Returns, refunds, shipping, rules", "Refunds within 30 days with a receipt."),
-    KnowledgeType("prices", "Price list", "Products, services, and prices", "Haircut: $30\nColor: $80"),
-    KnowledgeType("website", "Website page", "A page to learn from (link)", "https://example.com/about"),
-    KnowledgeType("notes", "Notes", "Anything else it should know", "We're closed on public holidays."),
+    KnowledgeType("faq", "Common questions", "Questions customers ask, with your answers", "Q: What are your hours?\nA: 9 to 5, Monday to Friday."),
+    KnowledgeType("policy", "Policies", "Returns, refunds, shipping, and other rules", "Refunds within 30 days with a receipt."),
+    KnowledgeType("prices", "Price list", "What you sell and what it costs", "Haircut: $30\nColor: $80"),
+    KnowledgeType("website", "Web page", "A link to a page on your website", "https://example.com/about"),
+    KnowledgeType("notes", "Notes", "Anything else it should know about your business", "We're closed on public holidays."),
 )
 
 GUARDRAILS = (
-    Guardrail("privacy", "Protects private data", "Never reveals personal or payment details", locked=True),
-    Guardrail("spend_cap", "Spending cap", "Stops before it exceeds your monthly AI budget", locked=True),
-    Guardrail("on_topic", "Stays on topic", "Politely declines anything outside your business"),
-    Guardrail("handoff_when_unsure", "Asks for help when unsure", "Hands off instead of guessing"),
-    Guardrail("approval", "Your approval before sending", "Emails and messages wait for your OK", default_on=False),
-    Guardrail("no_advice", "No medical, legal, or financial advice", "Points people to a professional instead"),
+    Guardrail("privacy", "Keeps private info private", "Never shares personal or payment details", locked=True),
+    Guardrail("spend_cap", "Monthly cost limit", "Stops before it goes over your monthly budget", locked=True),
+    Guardrail("on_topic", "Stays on topic", "Politely says no to anything unrelated to your business"),
+    Guardrail("handoff_when_unsure", "Gets a person when unsure", "Asks you or your staff instead of guessing"),
+    Guardrail("approval", "Waits for your OK", "Doesn't send emails or messages until you approve them", default_on=False),
+    Guardrail("no_advice", "No medical, legal, or financial advice", "Suggests seeing a professional instead"),
 )
 
 INTEGRATIONS = (
-    Integration("website_chat", "Website chat", "A chat bubble on your site", "bubble"),
-    Integration("email", "Email", "Reads and drafts email replies", "mail"),
-    Integration("calendar", "Calendar", "Google Calendar or Outlook", "calendar"),
-    Integration("team_chat", "Team chat", "Slack or Discord alerts and handoffs", "team"),
-    Integration("sms", "Text messages", "Replies to customers by SMS", "phone"),
-    Integration("payments", "Payments", "Takes deposits and payments", "card"),
-    Integration("webhooks", "Webhooks", "Connect anything else", "plug"),
+    Integration("website_chat", "Website chat", "A chat box on your website", "bubble"),
+    Integration("email", "Email", "Helps answer your email", "mail"),
+    Integration("calendar", "Calendar", "Works with Google Calendar or Outlook", "calendar"),
+    Integration("team_chat", "Team chat", "Sends alerts to your team in Slack or Discord", "team"),
+    Integration("sms", "Text messages", "Texts back and forth with customers", "phone"),
+    Integration("payments", "Payments", "Takes deposits and payments online", "card"),
+    Integration("webhooks", "Other apps", "Connects to other tools you use (setup help needed)", "plug"),
 )
 
 
@@ -226,16 +226,16 @@ def quote(build: Build) -> dict:
     base = next((b for b in BASES if b.id == build.base), None)
     lines = []
     if base:
-        lines.append({"label": f"{base.name} base", "usd": base.price_usd})
+        lines.append({"label": base.name, "usd": base.price_usd})
     extra_skills = max(0, len(build.skills) - p["included_skills"])
     if extra_skills:
         lines.append({"label": f"{extra_skills} extra skill(s)", "usd": extra_skills * p["extra_skill_usd"]})
     extra_knowledge = max(0, len(build.knowledge) - p["included_knowledge"])
     if extra_knowledge:
-        lines.append({"label": f"{extra_knowledge} extra knowledge source(s)",
+        lines.append({"label": f"{extra_knowledge} extra piece(s) of info",
                       "usd": extra_knowledge * p["extra_knowledge_usd"]})
     if build.integrations:
-        lines.append({"label": f"{len(build.integrations)} integration(s)",
+        lines.append({"label": f"{len(build.integrations)} connection(s)",
                       "usd": len(build.integrations) * p["integration_usd"]})
     return {"lines": lines, "total_usd": sum(line["usd"] for line in lines)}
 

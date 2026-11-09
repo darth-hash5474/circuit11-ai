@@ -53,8 +53,8 @@ def system_prompt(build: dict) -> str:
             parts.append(f"<item n=\"{i}\" type=\"{k.get('type')}\" label=\"{label[:60]}\">\n{k.get('text', '')[:4000]}\n</item>")
     else:
         parts.append("(No knowledge yet. You don't know this business's details: hours, prices, policies.)")
-    parts.append("Reply in 1-4 short sentences, plain text. Then fill in which knowledge items, skills, and "
-                 "guardrails you actually used.")
+    parts.append("Talk like a friendly person at a small business: everyday words, no jargon. Reply in 1-4 short "
+                 "sentences, plain text. Then fill in which knowledge items, skills, and guardrails you actually used.")
     return "\n".join(parts)
 
 

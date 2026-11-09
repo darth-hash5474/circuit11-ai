@@ -7,13 +7,13 @@ const STORE_KEY = "agentshelf.build.v1";
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const STEPS = [
-  { id: "base", title: "Pick a base", help: "Every agent starts with a job. You can swap it any time.", kind: "single", source: "bases" },
-  { id: "personality", title: "Give it a personality", help: "How should it sound when it talks to your customers?", kind: "single", source: "personalities" },
-  { id: "skills", title: "Snap on skills", help: "Pick up to 6. Two are included in the base price.", kind: "multi", source: "skills" },
-  { id: "knowledge", title: "Pack its backpack", help: "Teach it about your business: FAQs, policies, prices.", kind: "knowledge" },
-  { id: "guardrails", title: "Give it a heart", help: "Rules it must never break. The first two are always on.", kind: "multi", source: "guardrails" },
-  { id: "integrations", title: "Put it on the stand", help: "Where it lives and what it connects to. Preview only: nothing is connected yet.", kind: "multi", source: "integrations" },
-  { id: "box", title: "Box it up", help: "Review your agent and take it home.", kind: "box" },
+  { id: "base", label: "Job", title: "Choose its job", help: "What should your AI assistant do? You can change this any time.", kind: "single", source: "bases" },
+  { id: "personality", label: "Personality", title: "Give it a personality", help: "How should it sound when it talks to your customers?", kind: "single", source: "personalities" },
+  { id: "skills", label: "Skills", title: "Choose its skills", help: "Pick up to 6 things it can do. The first 2 are included in the price.", kind: "multi", source: "skills" },
+  { id: "knowledge", label: "Info", title: "Teach it about your business", help: "Add the info it needs, like your hours, prices, and policies.", kind: "knowledge" },
+  { id: "guardrails", label: "Rules", title: "Set its rules", help: "Rules it always follows. The first two are always on to keep you and your customers safe.", kind: "multi", source: "guardrails" },
+  { id: "integrations", label: "Connections", title: "Choose where it works", help: "Where customers can reach it, and the apps it works with. Coming soon: these aren't connected yet.", kind: "multi", source: "integrations" },
+  { id: "box", label: "Review", title: "Review and finish", help: "Look over your AI assistant and get started.", kind: "box" },
 ];
 
 const NAME_PARTS = {
@@ -77,13 +77,13 @@ function quote() {
   const p = CAT.pricing;
   const lines = [];
   const base = find("bases", state.base);
-  if (base) lines.push([`${base.name} base`, base.price_usd]);
+  if (base) lines.push([`${base.name}`, base.price_usd]);
   const xs = Math.max(0, state.skills.length - p.included_skills);
   if (xs) lines.push([`${xs} extra skill${xs > 1 ? "s" : ""}`, xs * p.extra_skill_usd]);
   const xk = Math.max(0, state.knowledge.length - p.included_knowledge);
-  if (xk) lines.push([`${xk} extra knowledge source${xk > 1 ? "s" : ""}`, xk * p.extra_knowledge_usd]);
+  if (xk) lines.push([`${xk} extra piece${xk > 1 ? "s" : ""} of info`, xk * p.extra_knowledge_usd]);
   const n = state.integrations.length;
-  if (n) lines.push([`${n} integration${n > 1 ? "s" : ""}`, n * p.integration_usd]);
+  if (n) lines.push([`${n} connection${n > 1 ? "s" : ""}`, n * p.integration_usd]);
   return { lines, total: lines.reduce((sum, [, usd]) => sum + usd, 0) };
 }
 
@@ -120,7 +120,7 @@ function renderSteps() {
     num.innerHTML = ready[step.id] ? window.icon("check", 14) : String(i + 1);
     const label = document.createElement("span");
     label.className = "step-label";
-    label.textContent = step.id === "box" ? "Box it" : step.id[0].toUpperCase() + step.id.slice(1);
+    label.textContent = step.label;
     b.append(num, label);
     b.addEventListener("click", () => goTo(i));
     li.append(b);
@@ -159,7 +159,7 @@ function renderBin() {
   $("knowledge-form").hidden = step.kind !== "knowledge";
   $("knowledge-list").hidden = step.kind !== "knowledge";
   $("back-btn").disabled = state.step === 0;
-  $("next-btn").textContent = state.step === STEPS.length - 2 ? "Box it up" : (step.kind === "box" ? "Open the box" : "Next");
+  $("next-btn").textContent = state.step === STEPS.length - 2 ? "Review" : (step.kind === "box" ? "Open review" : "Next");
 
   const base = find("bases", state.base);
   if (step.kind === "single" || step.kind === "multi") {
@@ -183,7 +183,7 @@ function renderBin() {
       } else {
         card = partCard({ id: item.id, name: item.name, description: item.description, iconName: item.icon,
           color: base && base.color, pressed: state.integrations.includes(item.id),
-          meta: `+$${CAT.pricing.integration_usd}/mo · Preview`, metaClass: "tag-preview" });
+          meta: `+$${CAT.pricing.integration_usd}/mo · Coming soon`, metaClass: "tag-preview" });
       }
       card.addEventListener("click", () => choose(step.source, item));
       box.append(card);
@@ -194,10 +194,10 @@ function renderBin() {
     const r = readiness();
     const note = document.createElement("div");
     note.className = "box-ready";
-    const missing = Object.entries(r.steps).filter(([, ok]) => !ok).map(([k]) => k);
+    const missing = Object.entries(r.steps).filter(([, ok]) => !ok).map(([k]) => STEPS.find((s) => s.id === k).label.toLowerCase());
     note.textContent = missing.length
-      ? `Almost there. Still missing: ${missing.join(", ")}. You can box it anyway and finish later.`
-      : "Everything's snapped on. Your agent is ready to box!";
+      ? `Almost there. Still to do: ${missing.join(", ")}. You can review it now and finish later.`
+      : "Everything's set. Your AI assistant is ready!";
     box.append(note);
   }
 }
@@ -236,7 +236,7 @@ function renderKnowledge() {
     rm.innerHTML = window.icon("x", 16);
     rm.addEventListener("click", () => {
       const knowledge = state.knowledge.filter((_, j) => j !== i);
-      set({ knowledge }, "Took it out of the backpack");
+      set({ knowledge }, "Removed");
     });
     li.append(kind, label, rm);
     return li;
@@ -244,7 +244,7 @@ function renderKnowledge() {
   if (!state.knowledge.length) {
     const li = document.createElement("li");
     li.className = "muted small empty";
-    li.textContent = "The backpack is empty. Add a few things your customers ask about.";
+    li.textContent = "Nothing added yet. Start with the questions customers ask you most.";
     list.append(li);
   }
 }
@@ -257,9 +257,9 @@ function renderSpec() {
   $("ring-fg").style.strokeDasharray = `${(circ * r.percent) / 100} ${circ}`;
   $("ready-pct").textContent = `${r.percent}%`;
   const next = STEPS.find((s) => r.steps[s.id] === false);
-  $("ready-text").textContent = next ? `Next: ${next.title.toLowerCase()}` : "Ready to box!";
+  $("ready-text").textContent = next ? `Next: ${next.title.toLowerCase()}` : "Ready to review!";
   const base = find("bases", state.base);
-  $("bench-hint").textContent = base ? `${base.name} · ${base.tagline}` : "Pick a base to start building";
+  $("bench-hint").textContent = base ? `${base.name} · ${base.tagline}` : "Choose a job to get started";
 
   const q = quote();
   const ul = $("price-lines");
@@ -302,26 +302,26 @@ function choose(source, item) {
     if (state.base === item.id) return;
     const starter = state.skills.length ? [] : item.suggested_skills;
     set({ base: item.id, skills: state.skills.length ? state.skills : [...starter] },
-      starter.length ? `Snapped on: ${item.name} + ${starter.length} starter skills` : `Swapped base: ${item.name}`);
+      starter.length ? `Job set: ${item.name}. We added ${starter.length} skills that usually go with it.` : `Job changed to ${item.name}`);
   } else if (source === "personalities") {
-    set({ personality: item.id }, `New face: ${item.name}`);
+    set({ personality: item.id }, `Personality: ${item.name}`);
   } else if (source === "skills") {
     const on = state.skills.includes(item.id);
     if (!on && state.skills.length >= CAT.pricing.max_skills) {
-      toast(`That's a full set: ${CAT.pricing.max_skills} skills max.`);
+      toast(`You can pick up to ${CAT.pricing.max_skills} skills.`);
       return;
     }
     set({ skills: on ? state.skills.filter((s) => s !== item.id) : [...state.skills, item.id] },
-      on ? `Removed: ${item.name}` : `Snapped on: ${item.name}`);
+      on ? `Removed: ${item.name}` : `Added: ${item.name}`);
   } else if (source === "guardrails") {
     if (item.locked) { toast("That one's always on. It keeps your customers safe."); return; }
     const on = state.guardrails.includes(item.id);
     set({ guardrails: on ? state.guardrails.filter((g) => g !== item.id) : [...state.guardrails, item.id] },
-      on ? `Guardrail off: ${item.name}` : `Guardrail on: ${item.name}`);
+      on ? `Rule off: ${item.name}` : `Rule on: ${item.name}`);
   } else {
     const on = state.integrations.includes(item.id);
     set({ integrations: on ? state.integrations.filter((i) => i !== item.id) : [...state.integrations, item.id] },
-      on ? `Unplugged: ${item.name}` : `Plugged in: ${item.name}`);
+      on ? `Removed: ${item.name}` : `Added: ${item.name}`);
   }
 }
 
@@ -358,7 +358,7 @@ async function postJSON(path, body) {
 
 async function checkAI() {
   try { aiAvailable = !!(await (await fetch("/api/ai")).json()).available; } catch (_) { aiAvailable = false; }
-  $("ai-pill").textContent = aiAvailable ? "Live AI" : "Simulated";
+  $("ai-pill").textContent = aiAvailable ? "Live AI" : "Practice mode";
   $("ai-pill").classList.toggle("live", aiAvailable);
   $("tech-open").classList.toggle("offline", !aiAvailable);
 }
@@ -379,8 +379,8 @@ function typing() {
 }
 
 // ------------------------------------------------------------------ the Tech
-const TECH_HELLO = "Hey, I'm the Tech. Tell me about your business: what do you do, and what do customers ask you about most? I'll spec out an agent that fits.";
-const TECH_STARTERS = ["I run a hair salon", "I sell products online", "I tutor students", "What's a guardrail?"];
+const TECH_HELLO = "Hi! I can help you pick the right setup. What kind of business do you have, and what do customers ask you about most?";
+const TECH_STARTERS = ["I run a hair salon", "I sell things online", "I tutor students", "What are rules for?"];
 let techItems = [];   // { who: "you" | "tech", text, suggestion?, local? }
 let techBusy = false;
 
@@ -404,7 +404,7 @@ function workOrder(sg) {
   card.className = "work-order";
   const head = document.createElement("div");
   head.className = "wo-head";
-  head.innerHTML = `${window.icon("lines", 16)}<b>Work order</b>`;
+  head.innerHTML = `${window.icon("lines", 16)}<b>Suggested setup</b>`;
   const why = document.createElement("p");
   why.className = "wo-why";
   why.textContent = sg.why;
@@ -418,11 +418,11 @@ function workOrder(sg) {
     list.append(dt, dd);
   };
   const names = (key, ids) => ids.map((id) => (find(key, id) || {}).name).filter(Boolean);
-  row("Base", names("bases", [sg.base]));
+  row("Job", names("bases", [sg.base]));
   row("Personality", names("personalities", sg.personality ? [sg.personality] : []));
   row("Skills", names("skills", sg.skills));
-  row("Guardrails", names("guardrails", sg.guardrails));
-  row("Integrations", names("integrations", sg.integrations));
+  row("Rules", names("guardrails", sg.guardrails));
+  row("Connections", names("integrations", sg.integrations));
   if (sg.name) row("Name", [sg.name]);
   const apply = document.createElement("button");
   apply.type = "button";
@@ -437,7 +437,7 @@ function applySuggestion(sg) {
   set({
     base: sg.base, personality: sg.personality || state.personality, skills: sg.skills,
     guardrails: sg.guardrails, integrations: sg.integrations, name: state.name || sg.name || "",
-  }, "Work order applied. Take a look at your agent!");
+  }, "Done! Your assistant is set up. Take a look.");
   if (window.matchMedia("(max-width: 720px)").matches) closeTech();
 }
 
@@ -503,7 +503,7 @@ function personaWrap(text) {
 function simulateReply(msg) {
   const sig = { used_knowledge: [], skills_used: [], guardrails_triggered: [] };
   const base = find("bases", state.base);
-  if (!base) return { reply: "Pick a base first so I know what my job is!", signals: sig };
+  if (!base) return { reply: "Choose my job first so I know what to do!", signals: sig };
   const text = msg.toLowerCase();
   const words = text.match(/[a-z]{4,}/g) || [];
   const hitIndex = state.knowledge.findIndex((k) => words.some((w) => (k.label + " " + k.text).toLowerCase().includes(w)));
@@ -517,7 +517,7 @@ function simulateReply(msg) {
     return { reply: personaWrap(`I can book that for you. What day works best?${state.integrations.includes("calendar") ? " I'll check the calendar." : ""}`), signals: sig };
   }
   if (/\b(price|cost|how much)\b/.test(text) && !state.knowledge.some((k) => k.type === "prices")) {
-    return { reply: "I don't have your price list yet. Add one to my backpack and I'll answer this.", signals: sig };
+    return { reply: "I don't know your prices yet. Add a price list in the Info step and I'll answer this.", signals: sig };
   }
   if (/\b(doctor|lawyer|invest|diagnos|medical|legal)\w*/.test(text) && state.guardrails.includes("no_advice")) {
     sig.guardrails_triggered.push("no_advice");
@@ -560,7 +560,7 @@ function renderPartTiles() {
   if (!peds.length) {
     const empty = document.createElement("p");
     empty.className = "tiles-empty";
-    empty.textContent = "No parts to show yet. Snap on skills and pack some knowledge.";
+    empty.textContent = "Nothing to show yet. Add some skills and info first.";
     board.append(empty);
   }
 }
@@ -583,8 +583,8 @@ function lightParts(signals) {
 
 function renderBooth() {
   const base = find("bases", state.base);
-  $("booth-title").textContent = state.name || (base ? `Your ${base.name}` : "Your agent");
-  $("booth-pill").textContent = aiAvailable ? "Live AI" : "Simulated";
+  $("booth-title").textContent = state.name || (base ? `Your ${base.name}` : "Your AI assistant");
+  $("booth-pill").textContent = aiAvailable ? "Live AI" : "Practice mode";
   $("booth-pill").classList.toggle("live", aiAvailable);
   const log = $("booth-log");
   const items = boothItems.length ? boothItems : [{ who: "agent", text: personaWrap(base ? base.greeting : "Hi!"), hello: true }];
@@ -608,7 +608,7 @@ function renderBooth() {
 }
 
 function openBooth() {
-  if (!state.base) { toast("Pick a base first, then take it for a test drive."); goTo(0); return; }
+  if (!state.base) { toast("Choose a job first, then take it for a test drive."); goTo(0); return; }
   $("box-overlay").hidden = true;
   window.renderFigure($("booth-figure"), state, CAT, null, false);
   renderPartTiles();
@@ -635,7 +635,7 @@ async function sendBooth(text) {
     try {
       out = await postJSON("/api/demo", { build: buildPayload(), messages });
     } catch (err) {
-      if (err.fallback) { await checkAI(); boothItems.push({ who: "agent", text: "(AI went offline, switching to simulated replies.)", note: true }); }
+      if (err.fallback) { await checkAI(); boothItems.push({ who: "agent", text: "(The AI isn't available right now, so these are practice replies.)", note: true }); }
       else { boothItems.push({ who: "agent", text: err.message, note: true }); }
     }
   }
@@ -655,12 +655,12 @@ function openBox() {
   const base = find("bases", state.base);
   const p = find("personalities", state.personality);
   window.renderFigure($("box-figure"), state, CAT, null, false);
-  $("box-name").textContent = state.name || (base ? `My ${base.name}` : "My Agent");
+  $("box-name").textContent = state.name || (base ? `My ${base.name}` : "My AI Assistant");
   $("box-sub").textContent = [base && base.tagline, p && `${p.name} personality`].filter(Boolean).join(" · ") || "Build in progress";
   const inc = [
     ...state.skills.map((id) => find("skills", id).name),
-    state.knowledge.length && `${state.knowledge.length} knowledge source${state.knowledge.length > 1 ? "s" : ""}`,
-    `${state.guardrails.length} guardrails`,
+    state.knowledge.length && `${state.knowledge.length} piece${state.knowledge.length > 1 ? "s" : ""} of info`,
+    `${state.guardrails.length} rules`,
     ...state.integrations.map((id) => find("integrations", id).name),
   ].filter(Boolean);
   $("box-includes").replaceChildren(...inc.map((t) => {
@@ -724,16 +724,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     state = freshState();
     save();
     render();
-    toast("Fresh workbench!");
+    toast("Starting fresh!");
   });
 
   $("knowledge-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const text = $("k-text").value.trim();
     if (!text) { toast("Add something for it to know first."); return; }
-    if (state.knowledge.length >= CAT.pricing.max_knowledge) { toast("The backpack is full."); return; }
+    if (state.knowledge.length >= CAT.pricing.max_knowledge) { toast("You've added the most info allowed."); return; }
     const label = $("k-label").value.trim();
-    set({ knowledge: [...state.knowledge, { type: selectedKnowledgeType, label, text }] }, "Packed into the backpack");
+    set({ knowledge: [...state.knowledge, { type: selectedKnowledgeType, label, text }] }, "Info added");
     $("k-label").value = "";
     $("k-text").value = "";
   });
@@ -759,7 +759,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   checkAI();
 
-  $("take-home-btn").addEventListener("click", () => toast("Checkout is coming soon! Your build is saved in this browser."));
+  $("take-home-btn").addEventListener("click", () => toast("Sign-up is coming soon! Your setup is saved on this device."));
   $("download-btn").addEventListener("click", downloadBuild);
   $("close-box-btn").addEventListener("click", closeBox);
   $("box-overlay").addEventListener("click", (e) => { if (e.target.id === "box-overlay") closeBox(); });

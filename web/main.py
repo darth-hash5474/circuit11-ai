@@ -27,7 +27,7 @@ from shelf.tech import ask_tech
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 REQUEST_RESERVE_USD = 0.10   # headroom a single AI request needs before it starts
-ON_BREAK = "The Tech is on a break right now. You can keep building, and the Demo Booth will use simulated replies."
+ON_BREAK = "The setup helper isn't available right now. You can keep building, and the test drive will use practice replies."
 
 
 def load_dotenv(path: Path = ROOT / ".env") -> None:
@@ -190,20 +190,20 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         try:
             return ask_tech(msgs, build, make_llm())
         except LLMError as exc:
-            return JSONResponse({"error": f"The Tech couldn't answer ({exc}).", "fallback": True}, status_code=503)
+            return JSONResponse({"error": f"The setup helper couldn't answer ({exc}).", "fallback": True}, status_code=503)
 
     @app.post("/api/demo")
     def demo(request: Request, body: ChatIn):
         build, msgs = checked_build(body), messages_of(body)
         if not build["base"]:
-            raise HTTPException(422, "pick a base before plugging in")
+            raise HTTPException(422, "choose a job before the test drive")
         blocked = guard_ai(request)
         if blocked:
             return blocked
         try:
             return demo_reply(build, msgs, make_llm())
         except LLMError as exc:
-            return JSONResponse({"error": f"The demo hit a snag ({exc}).", "fallback": True}, status_code=503)
+            return JSONResponse({"error": f"The test drive hit a problem ({exc}).", "fallback": True}, status_code=503)
 
     return app
 

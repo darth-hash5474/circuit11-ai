@@ -17,9 +17,9 @@
       <span class="brick" aria-hidden="true"><i></i><i></i></span>
       <span class="word">Agent<b>Shelf</b></span>
     </a>
-    <p class="tag">Build-an-agent workshop</p>
+    <p class="tag">Build your own AI assistant</p>
     <button class="btn small tech-btn" id="tech-open" type="button" aria-controls="tech" aria-expanded="false">
-      <span class="tech-dot" aria-hidden="true"></span>Ask the Tech
+      <span class="tech-dot" aria-hidden="true"></span>Ask for help
     </button>
     <button class="btn ghost small" id="reset-btn" type="button">Start over</button>
   </header>
@@ -45,7 +45,7 @@
         <input id="k-label" maxlength="60" placeholder="e.g. Store hours">
         <label for="k-text" class="label">What should it know?</label>
         <textarea id="k-text" rows="4" maxlength="4000"></textarea>
-        <button class="btn" type="submit">Pack it in the backpack</button>
+        <button class="btn" type="submit">Add this info</button>
       </form>
       <ul id="knowledge-list" class="knowledge-list" hidden></ul>
 
@@ -56,10 +56,10 @@
     </section>
 
     <!-- Workbench: the figure -->
-    <section class="bench" aria-label="Your agent">
+    <section class="bench" aria-label="Your AI assistant">
       <div class="mat">
         <svg id="figure" viewBox="0 0 260 340" role="img" aria-labelledby="figure-title">
-          <title id="figure-title">Your agent figure</title>
+          <title id="figure-title">Your AI assistant</title>
         </svg>
       </div>
       <p class="bench-hint" id="bench-hint"></p>
@@ -68,9 +68,9 @@
     <!-- Spec sheet: name, readiness, price, demo booth -->
     <aside class="panel spec" aria-label="Spec sheet">
       <div class="name-row">
-        <label for="agent-name" class="label">Agent name</label>
+        <label for="agent-name" class="label">Assistant's name</label>
         <div class="name-input">
-          <input id="agent-name" maxlength="40" placeholder="Name your agent">
+          <input id="agent-name" maxlength="40" placeholder="Give it a name">
           <button class="icon-btn" id="dice-btn" type="button" title="Random name" aria-label="Random name"></button>
         </div>
       </div>
@@ -82,22 +82,22 @@
         </svg>
         <div>
           <b id="ready-pct">0%</b>
-          <span class="muted small" id="ready-text">Pick a base to begin</span>
+          <span class="muted small" id="ready-text">Choose a job to begin</span>
         </div>
       </div>
 
       <div class="price">
         <div class="price-total"><span id="price-total">$0</span><small>/month</small></div>
         <ul id="price-lines" class="price-lines"></ul>
-        <p class="muted tiny">Example pricing while AgentShelf is in preview.</p>
+        <p class="muted tiny">Example prices. Final prices may change.</p>
       </div>
 
       <div class="booth-card">
         <div class="booth-card-head">
-          <b>Demo booth</b>
+          <b>Try it out</b>
           <span class="pill" id="ai-pill">Checking…</span>
         </div>
-        <p class="muted small">Try your agent the way a customer would, before you talk price.</p>
+        <p class="muted small">Try your AI assistant the way a customer would, before you pay anything.</p>
         <button class="btn booth-btn" id="booth-open" type="button">Test drive</button>
       </div>
     </aside>
@@ -113,29 +113,29 @@
       <ul class="box-includes" id="box-includes"></ul>
       <div class="box-sticker"><span id="box-price"></span><small>/mo</small></div>
       <div class="box-actions">
-        <button class="btn" id="take-home-btn" type="button">Take it home</button>
-        <button class="btn ghost" id="box-try-btn" type="button">Try it before you take it home</button>
-        <button class="btn ghost" id="download-btn" type="button">Download build</button>
-        <button class="btn ghost" id="close-box-btn" type="button">Keep building</button>
+        <button class="btn" id="take-home-btn" type="button">Get started</button>
+        <button class="btn ghost" id="box-try-btn" type="button">Try it first</button>
+        <button class="btn ghost" id="download-btn" type="button">Save a copy</button>
+        <button class="btn ghost" id="close-box-btn" type="button">Keep editing</button>
       </div>
-      <p class="muted tiny" id="box-note">Checkout is coming soon. Your build is saved in this browser.</p>
+      <p class="muted tiny" id="box-note">Sign-up is coming soon. Your setup is saved on this device.</p>
     </div>
   </div>
 
-  <!-- The Tech: workshop AI assistant -->
+  <!-- Setup helper: workshop AI assistant -->
   <aside class="drawer" id="tech" hidden aria-labelledby="tech-title">
     <div class="drawer-head">
       <span class="tech-avatar" aria-hidden="true"></span>
       <div>
-        <b id="tech-title">The Tech</b>
-        <span class="muted small" id="tech-sub">Knows every part on the shelf</span>
+        <b id="tech-title">Setup helper</b>
+        <span class="muted small" id="tech-sub">Helps you choose the right setup</span>
       </div>
-      <button class="icon-btn" id="tech-close" type="button" aria-label="Close the Tech"></button>
+      <button class="icon-btn" id="tech-close" type="button" aria-label="Close the setup helper"></button>
     </div>
     <div class="drawer-log" id="tech-log" aria-live="polite"></div>
     <div class="chips starter" id="tech-starters"></div>
     <form class="drawer-form" id="tech-form" autocomplete="off">
-      <input id="tech-input" maxlength="1000" placeholder="Tell the Tech about your business…" aria-label="Message the Tech">
+      <input id="tech-input" maxlength="1000" placeholder="Tell us about your business…" aria-label="Message the setup helper">
       <button class="btn small" type="submit">Send</button>
     </form>
   </aside>
@@ -144,13 +144,13 @@
   <div class="booth" id="booth" hidden role="dialog" aria-modal="true" aria-labelledby="booth-title">
     <div class="booth-bar">
       <div>
-        <span class="eyebrow light">Demo booth</span>
-        <b id="booth-title">Your agent</b>
+        <span class="eyebrow light">Test drive</span>
+        <b id="booth-title">Your AI assistant</b>
       </div>
       <span class="pill" id="booth-pill"></span>
       <div class="booth-actions">
-        <button class="btn ghost on-dark" id="booth-close" type="button">Back to the workshop</button>
-        <button class="btn" id="booth-box" type="button">Box it up</button>
+        <button class="btn ghost on-dark" id="booth-close" type="button">Back to editing</button>
+        <button class="btn" id="booth-box" type="button">Review</button>
       </div>
     </div>
     <div class="booth-stage">
@@ -162,13 +162,13 @@
           <div class="chips" id="booth-samples"></div>
         </div>
         <form class="booth-form" id="booth-form" autocomplete="off">
-          <input id="booth-input" maxlength="1000" placeholder="Talk to it like a customer would…" aria-label="Message your agent">
+          <input id="booth-input" maxlength="1000" placeholder="Talk to it like a customer would…" aria-label="Message your AI assistant">
           <button class="btn" type="submit">Send</button>
         </form>
       </div>
     </div>
-    <div class="parts-in-use" aria-label="Your agent's parts">
-      <span class="parts-in-use-label">Parts in use <small>light up when your agent uses them</small></span>
+    <div class="parts-in-use" aria-label="Parts your assistant used">
+      <span class="parts-in-use-label">Parts in use <small>light up when your assistant uses them</small></span>
       <div class="part-tiles" id="part-tiles"></div>
     </div>
   </div>
