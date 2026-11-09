@@ -204,3 +204,19 @@ def test_shelf_needs_login_and_header(app):
     aid = c.post("/api/assistants", json={}, headers=H).json()["id"]
     assert c.delete(f"/api/assistants/{aid}").status_code == 403
     assert c.put(f"/api/assistants/{aid}", json={}).status_code == 403
+
+
+def test_old_database_gets_new_columns(tmp_path):
+    """A database made before amount_cents existed still works after an upgrade."""
+    import sqlite3
+    from shelf.accounts import SCHEMA
+    path = tmp_path / "old.db"
+    old_schema = SCHEMA.replace("    amount_cents INTEGER,\n", "")
+    assert old_schema != SCHEMA
+    with sqlite3.connect(path) as c:
+        c.executescript(old_schema)
+    store = Store(path)
+    uid = store.create_user("old@example.com", "correct horse 42")
+    item = store.create_assistant(uid, {})
+    assert store.list_assistants(uid)[0]["id"] == item["id"]
+    Store(path)  # running the upgrade twice is harmless

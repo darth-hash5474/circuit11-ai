@@ -74,6 +74,21 @@ CREATE TABLE IF NOT EXISTS go_live_codes (
 """
 
 
+# Columns added after the first release. CREATE TABLE IF NOT EXISTS never changes a table that
+# already exists, so older databases get these added on startup. Add new columns here too.
+ADDED_COLUMNS = {
+    "assistant_billing": {"amount_cents": "INTEGER"},
+}
+
+
+def upgrade_old_tables(c) -> None:
+    for table, columns in ADDED_COLUMNS.items():
+        have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+        for name, kind in columns.items():
+            if name not in have:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+
+
 class AccountError(ValueError):
     """Something the user can fix; the message is safe to show."""
 
@@ -132,6 +147,7 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as c:
             c.executescript(SCHEMA)
+            upgrade_old_tables(c)
             c.execute("UPDATE assistants SET active = 0 WHERE NOT EXISTS "
                       "(SELECT 1 FROM assistant_billing b WHERE b.assistant_id = assistants.id AND b.status = 'active')")
 
