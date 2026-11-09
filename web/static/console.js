@@ -113,6 +113,7 @@
     }
     if (me && me.workspaces.length > 1) items.push(["Workspaces", "#/", "picker", 0]);
     if (me && me.is_operator) items.push(["Operator", "#/operator", "operator", 0]);
+    if (me && me.is_operator && !me.operator_locked) items.push(["Vault agents", "#/operator/agents", "vault", 0]);
     items.forEach(function (it) {
       add(nav, h("a", { href: it[1], class: it[2] === current ? "on" : null }, it[0],
         it[3] ? h("span", { class: "count", text: String(it[3]) }) : null));
@@ -120,6 +121,10 @@
     if (ov && ov.operating_as_operator) {
       banner.textContent = "Operating as the platform operator in " + ov.workspace.name +
         ". Changes you make here are recorded in this client's audit log.";
+      banner.hidden = false;
+    } else if (me && me.billing_exempt) {
+      banner.textContent = "Vault login active: agent runs you start aren't billed, and are recorded as exempt usage. " +
+        "This ends when your authenticator unlock expires, you log out, or you log in again.";
       banner.hidden = false;
     } else {
       banner.hidden = true;
@@ -136,13 +141,14 @@
     var q = raw.indexOf("?");
     var query = new URLSearchParams(q >= 0 ? raw.slice(q + 1) : "");
     var parts = (q >= 0 ? raw.slice(0, q) : raw).split("/").filter(Boolean);
-    var ready = me ? Promise.resolve(me) : api("/api/console/me").then(function (data) {
+    var ready = api("/api/console/me").then(function (data) {
       me = data;
       document.getElementById("c-email").textContent = data.user.email;
       return data;
     });
     ready.then(function () {
       if (version !== routeVersion) return;
+      if (parts[0] === "operator" && parts[1] === "agents") return viewVaultAgents();
       if (parts[0] === "operator") return viewOperator();
       if (parts[0] !== "w" || !parts[1]) return viewPicker();
       var wid = parseInt(parts[1], 10);
@@ -866,6 +872,79 @@
             });
           } }, field("Business name", name), field("Owner's email", email), h("button", { class: "c-btn primary", type: "submit", text: "Create workspace" })))
       );
+    });
+  }
+
+
+  // ------------------------------------------------------------------ operator: agents in the vault
+  function viewVaultAgents() {
+    setNav(null, null, "vault");
+    if (!me.is_operator) { render(card("Not available", h("p", { text: "This page is for the platform operator." }))); return; }
+    if (me.operator_locked) { viewAuthenticator(); return; }
+    var panel = h("div");
+
+    function reload() { route(); }
+    function runPanel(a) {
+      clear(panel);
+      var box = h("textarea", { maxlength: "4000", placeholder: "Say something to this agent" });
+      var out = h("div");
+      add(panel, card("Run " + (a.name || "this assistant") + " (" + a.workspace + ")",
+        h("p", { class: "lead", text: me.billing_exempt
+          ? "Vault login active: this run isn't billed. It is recorded as exempt usage."
+          : "This run uses a message credit from the workspace." }),
+        box,
+        h("button", { class: "c-btn primary", type: "button", text: "Run", onclick: function () {
+          clear(out);
+          act(api("/api/workspaces/" + a.workspace_id + "/agents/" + encodeURIComponent(a.id) + "/run",
+            { method: "POST", body: { messages: [{ role: "user", content: box.value }] } })).then(function (r) {
+            var b = r.billing || {};
+            add(out, h("p", { text: r.reply }),
+              h("p", { class: "small c-muted", text: b.exempt
+                ? "Not billed (vault login). Would have cost " + b.exempt_amount + " message credit."
+                : (b.credits_charged ? "Used " + b.credits_charged + " message credit." : "No credit used.") }));
+          });
+        } }), out));
+    }
+    function editName(a) {
+      var name = window.prompt("New name for this assistant", a.name || "");
+      if (name == null || !name.trim()) return;
+      act(api("/api/operator/agents/" + encodeURIComponent(a.id)), null).then(function (d) {
+        var build = d.build; build.name = name.trim().slice(0, 40);
+        act(api("/api/operator/agents/" + encodeURIComponent(a.id) + "/config", { method: "PUT", body: { build: build } }), "Saved").then(reload);
+      });
+    }
+    function button(text, onclick, cls) { return h("button", { class: "c-btn small " + (cls || "ghost"), type: "button", text: text, onclick: onclick }); }
+
+    api("/api/operator/agents").then(function (data) {
+      var rows = data.agents.map(function (a) {
+        var base = "/api/operator/agents/" + encodeURIComponent(a.id);
+        return h("tr", null,
+          h("td", { text: a.workspace }),
+          h("td", null, h("a", { href: "#/w/" + a.workspace_id + "/a/" + encodeURIComponent(a.id), text: a.name || "(unnamed)" })),
+          h("td", { class: "small", text: a.owner_email || "" }),
+          h("td", null, a.published ? pill(a.published === "live" ? "Live" : "Paused", a.published === "live" ? "done" : "held") : pill("Not published", "role")),
+          h("td", null,
+            button("Run", function () { runPanel(a); }),
+            button("Rename", function () { editName(a); }),
+            a.published ? button(a.published === "live" ? "Pause" : "Resume", function () {
+              act(api(base + (a.published === "live" ? "/pause" : "/resume"), { method: "POST" }), a.published === "live" ? "Paused" : "Resumed").then(reload);
+            }) : null,
+            a.published ? button("Rotate key", function () {
+              if (!window.confirm("Rotate the install key? The embed code on the client's website stops working until they paste the new one.")) return;
+              act(api(base + "/rotate-key", { method: "POST" }), "Key rotated").then(reload);
+            }) : null,
+            button("Delete", function () {
+              if (window.prompt("Type DELETE to permanently delete " + (a.name || "this assistant") + " and its setup.") !== "DELETE") return;
+              act(api(base, { method: "DELETE", body: { confirm: "DELETE" } }), "Deleted").then(reload);
+            })));
+      });
+      render(
+        h("h1", { text: "Vault agents" }),
+        h("p", { class: "lead", text: "Every assistant in every workspace. Changes here are recorded in the audit log of the assistant's workspace." }),
+        card("Assistants (" + data.agents.length + ")", h("div", { class: "scroll" }, h("table", { class: "t" },
+          h("thead", null, h("tr", null, ["Workspace", "Assistant", "Owner", "Status", "Actions"].map(function (t) { return h("th", { text: t }); }))),
+          h("tbody", null, rows)))),
+        panel);
     });
   }
 

@@ -15,8 +15,18 @@ from contextvars import ContextVar
 LOCKED_OPERATOR: ContextVar[int | None] = ContextVar("locked_operator", default=None)
 
 
+# The verified session behind this request as (user_id, sha256 of its cookie token), else None. Set in the
+# same single place as the lock (Store.user_for). It only says WHICH session to look up: whether that session
+# is currently unlocked is always re-read from the database (Store.billing_exempt), never trusted from here.
+SESSION: ContextVar[tuple[int, str] | None] = ContextVar("session", default=None)
+
+
 def set_locked_operator(user_id: int | None) -> None:
     LOCKED_OPERATOR.set(user_id)
+
+
+def set_session(user_id: int | None, token_hash: str | None = None) -> None:
+    SESSION.set((user_id, token_hash) if user_id is not None and token_hash else None)
 
 
 def install(conn) -> None:
