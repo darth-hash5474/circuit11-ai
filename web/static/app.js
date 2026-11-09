@@ -15,10 +15,12 @@ const STEPS = [
   { id: "box", label: "Review", title: "Review and finish", help: "Look over your AI assistant and get started.", kind: "box" },
 ];
 
-const NAME_PARTS = {
-  adj: ["Sunny", "Swift", "Clever", "Bright", "Steady", "Nimble", "Cosmic", "Cozy", "Trusty", "Zippy"],
-  noun: { support: "Helper", sales: "Closer", scheduler: "Planner", tutor: "Coach", ops: "Fixer", researcher: "Scout" },
-};
+// One-word names, like a real assistant would have (not "Sunny Helper"). Avoids other companies' AI names.
+const NAME_IDEAS = [
+  "Ada", "Juno", "Milo", "Nova", "Remy", "Iris", "Ollie", "Wren", "Theo", "Mabel",
+  "Quinn", "Hazel", "Arlo", "Ivy", "Felix", "Pearl", "Rory", "June", "Otis", "Luna",
+  "Sage", "Finn", "Maple", "Echo", "Rosie", "Atlas", "Penny", "Kit", "Lark", "Bea",
+];
 
 let CAT = null;
 let state = null;
@@ -727,9 +729,9 @@ function goTo(i) {
 }
 
 function randomName() {
-  const adj = NAME_PARTS.adj[Math.floor(Math.random() * NAME_PARTS.adj.length)];
-  const noun = NAME_PARTS.noun[state.base] || "Bot";
-  set({ name: `${adj} ${noun}` }, `Say hi to ${adj} ${noun}!`);
+  const choices = NAME_IDEAS.filter((n) => n !== state.name);   // never "roll" the same name twice in a row
+  const name = choices[Math.floor(Math.random() * choices.length)];
+  set({ name }, `Say hi to ${name}!`);
 }
 
 // ------------------------------------------------------------------ AI plumbing
