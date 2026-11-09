@@ -731,10 +731,62 @@
     });
   }
 
+  // ------------------------------------------------------------------ operator authenticator
+  // Operator tools stay locked until an authenticator code is entered. First visit: set the app up.
+  function viewAuthenticator() {
+    setNav(null, null, "operator");
+    function done() { me = null; route(); }
+    if (me.mfa && me.mfa.enrolled) {
+      var code = h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "20", placeholder: "123456", required: true });
+      render(
+        h("h1", { text: "Operator tools are locked" }),
+        card("Enter your authenticator code",
+          h("p", { class: "lead", text: "Open your authenticator app and type the 6-digit code for Cortex Mods. A recovery code also works, once." }),
+          h("form", { class: "stack", onsubmit: function (e) {
+            e.preventDefault();
+            act(api("/api/auth/mfa/verify", { method: "POST", body: { code: code.value } }), "Unlocked").then(done);
+          } }, field("Code", code), h("button", { class: "c-btn primary", type: "submit", text: "Unlock" }))));
+      code.focus();
+      return;
+    }
+    var password = h("input", { type: "password", autocomplete: "current-password", maxlength: "200", required: true });
+    var step2 = h("div");
+    render(
+      h("h1", { text: "Set up your authenticator" }),
+      h("p", { class: "lead", text: "Operator tools reach every client workspace, so they need a code from your phone as well as your password." }),
+      card("Step 1: confirm it's you",
+        h("form", { class: "stack", onsubmit: function (e) {
+          e.preventDefault();
+          act(api("/api/auth/mfa/begin", { method: "POST", body: { password: password.value } })).then(function (s) {
+            password.value = "";
+            var first = h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "10", placeholder: "123456", required: true });
+            clear(step2);
+            add(step2, card("Step 2: add it to your app",
+              h("p", { text: "In your authenticator app choose \"Enter a setup key\" and type this key (time-based, 6 digits):" }),
+              h("p", null, h("code", { text: s.secret })),
+              h("p", { class: "c-muted small" }, "On this phone? ", h("a", { href: s.otpauth_uri, text: "Open it in your authenticator app" }), "."),
+              h("form", { class: "stack", onsubmit: function (ev) {
+                ev.preventDefault();
+                act(api("/api/auth/mfa/confirm", { method: "POST", body: { code: first.value } })).then(function (r) {
+                  render(
+                    h("h1", { text: "Save your recovery codes" }),
+                    card("Shown only once",
+                      h("p", { class: "lead", text: "Each code works one time if you lose your phone. Store them somewhere safe, like a password manager." }),
+                      h("ul", { class: "list" }, r.recovery_codes.map(function (c) { return h("li", null, h("code", { text: c })); })),
+                      h("button", { class: "c-btn primary", type: "button", text: "I've saved them", onclick: done })));
+                });
+              } }, field("First code from the app", first), h("button", { class: "c-btn primary", type: "submit", text: "Finish setup" }))));
+            first.focus();
+          });
+        } }, field("Your password", password), h("button", { class: "c-btn primary", type: "submit", text: "Continue" }))),
+      step2);
+  }
+
   // ------------------------------------------------------------------ operator
   function viewOperator() {
     setNav(null, null, "operator");
     if (!me.is_operator) { render(card("Not available", h("p", { text: "This page is for the platform operator." }))); return; }
+    if (me.operator_locked) { viewAuthenticator(); return; }
     api("/api/operator/workspaces").then(function (data) {
       var name = h("input", { type: "text", maxlength: "80", placeholder: "Sunny Dental" });
       var email = h("input", { type: "email", maxlength: "254", placeholder: "owner@sunnydental.com" });

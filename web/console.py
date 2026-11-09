@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from shelf.accounts import AccountError
+from shelf.accounts import MFA_REQUIRED_MESSAGE, AccountError
 from shelf.evals import Evals, summarize_case_counts
 from shelf.handoff import propose_correction, redact
 from shelf.inbox import InboxError
@@ -123,6 +123,12 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     def access(request: Request, wid: int, allowed: set[str] = REVIEW) -> tuple[dict, set[str]]:
         user = ctx.require_user(request)
         roles = db.roles(user["id"], wid)
+        if "operator" in roles and not ctx.operator_unlocked(request):
+            # Until the authenticator code is entered, an operator is treated as an ordinary member:
+            # the operator role (which reaches every workspace) is simply not in effect.
+            roles = roles - {"operator"}
+            if not roles:
+                raise HTTPException(403, MFA_REQUIRED_MESSAGE)
         if not roles:
             raise HTTPException(404, "That workspace isn't available.")
         if not roles & allowed:
@@ -133,6 +139,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         user = ctx.require_user(request)
         if not db.is_operator(user["id"]):
             raise HTTPException(404, "Not found.")
+        if not ctx.operator_unlocked(request):
+            raise HTTPException(403, MFA_REQUIRED_MESSAGE)
         return user
 
     def agent_or_404(wid: int, aid: str) -> dict:
@@ -148,7 +156,10 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     @app.get("/api/console/me")
     def console_me(request: Request):
         user = ctx.require_user(request)
-        return {"user": user, "is_operator": db.is_operator(user["id"]),
+        is_operator = db.is_operator(user["id"])
+        return {"user": user, "is_operator": is_operator,
+                "operator_locked": is_operator and not ctx.operator_unlocked(request),
+                "mfa": db.mfa_status(user["id"]) if is_operator else None,
                 "workspaces": db.list_workspaces(user["id"]), "ai_available": ctx.ai_available("formatting")}
 
     @app.get("/api/workspaces/{wid}/overview")

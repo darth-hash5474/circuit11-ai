@@ -21,10 +21,12 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import mfa
 from .catalog import LOCKED_GUARDRAILS, Build, quote, validate
 from .crypto import Cipher
 from .migrations import migrate
 
+MFA_REQUIRED_MESSAGE = "Enter your authenticator code to unlock operator tools."
 SESSION_TTL_S = 30 * 24 * 3600
 MAX_ASSISTANTS = 25
 MIN_PASSWORD = 10
@@ -88,6 +90,21 @@ CREATE TABLE IF NOT EXISTS beta_waitlist (
     updated_at REAL NOT NULL,
     PRIMARY KEY (user_id, assistant_id, integration_id)
 );
+CREATE TABLE IF NOT EXISTS mfa_secrets (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    secret_enc BLOB NOT NULL,
+    confirmed_at REAL,
+    last_step INTEGER NOT NULL DEFAULT 0,
+    failures INTEGER NOT NULL DEFAULT 0,
+    locked_until REAL NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    used_at REAL,
+    PRIMARY KEY (user_id, code_hash)
+);
 """
 
 
@@ -95,6 +112,7 @@ CREATE TABLE IF NOT EXISTS beta_waitlist (
 # already exists, so older databases get these added on startup. Add new columns here too.
 ADDED_COLUMNS = {
     "assistant_billing": {"amount_cents": "INTEGER"},
+    "sessions": {"mfa_at": "REAL"},      # when this login last entered an authenticator code
 }
 
 
@@ -524,6 +542,118 @@ class Store:
                 "WHERE s.token_hash = ? AND s.expires_at > ?",
                 (hashlib.sha256(token.encode()).hexdigest(), time.time())).fetchone()
         return dict(row) if row else None
+
+    # ----------------------------------------------------------------- authenticator (operator step-up)
+    # The password gets you a session. The authenticator code unlocks operator powers on that
+    # session for MFA_WINDOW_S, then the operator is asked again. Logging out ends it immediately.
+    @staticmethod
+    def mfa_required() -> bool:
+        return os.environ.get("CORTEXMODS_REQUIRE_OPERATOR_MFA", "1") != "0"
+
+    @staticmethod
+    def _mfa_window_s() -> int:
+        return int(os.environ.get("CORTEXMODS_MFA_WINDOW_S") or 4 * 3600)
+
+    MFA_MAX_FAILURES = 5
+    MFA_LOCK_S = 15 * 60
+
+    def _mfa_audit(self, user_id: int, action: str, details: dict | None = None) -> None:
+        """Audit rows need a workspace; use the person's own, so the entry sits in their history."""
+        self.log_audit(user_id, self.workspace_id_for_user(user_id) or 0, action, "user", str(user_id), details)
+
+    def mfa_status(self, user_id: int) -> dict:
+        with self._conn() as c:
+            row = c.execute("SELECT confirmed_at, locked_until FROM mfa_secrets WHERE user_id = ?", (user_id,)).fetchone()
+            left = c.execute("SELECT COUNT(*) FROM mfa_recovery_codes WHERE user_id = ? AND used_at IS NULL",
+                             (user_id,)).fetchone()[0]
+        enrolled = bool(row and row["confirmed_at"])
+        return {"enrolled": enrolled, "pending": bool(row and not row["confirmed_at"]),
+                "recovery_codes_left": left if enrolled else 0,
+                "locked_for_s": max(0, int(row["locked_until"] - time.time())) if row else 0}
+
+    def mfa_begin(self, user_id: int, email: str) -> dict:
+        """Start enrollment: make a fresh secret (replacing an unfinished one). The caller has already
+        re-checked the password, so a stolen session alone can't enroll the thief's own phone."""
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT confirmed_at FROM mfa_secrets WHERE user_id = ?", (user_id,)).fetchone()
+            if row and row["confirmed_at"]:
+                c.execute("COMMIT")
+                raise AccountError("An authenticator is already set up on this account.")
+            secret = mfa.new_secret()
+            c.execute("INSERT OR REPLACE INTO mfa_secrets (user_id, secret_enc, created_at) VALUES (?, ?, ?)",
+                      (user_id, self.cipher.encrypt(secret), time.time()))
+            c.execute("COMMIT")
+        return {"secret": secret, "otpauth_uri": mfa.provisioning_uri(secret, email)}
+
+    def _mfa_attempt(self, user_id: int, token: str | None, code: str, *, enrolling: bool) -> list[str]:
+        """Check a code. Success unlocks this session (and, when enrolling, returns the recovery codes).
+        Raises AccountError for anything the person can fix; wrong guesses are counted and lock the
+        account for MFA_LOCK_S after MFA_MAX_FAILURES in a row."""
+        now = time.time()
+        problem, recovery, used_recovery = None, [], False
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT * FROM mfa_secrets WHERE user_id = ?", (user_id,)).fetchone()
+            if not row or bool(row["confirmed_at"]) == enrolling:
+                problem = ("Start the authenticator setup first." if enrolling
+                           else "Set up your authenticator first.")
+            elif row["locked_until"] > now:
+                problem = f"Too many wrong codes. Try again in {int((row['locked_until'] - now) // 60) + 1} minutes."
+            else:
+                secret = self.cipher.decrypt(row["secret_enc"])
+                step = mfa.match(secret, code, now, row["last_step"])
+                if step is None and not enrolling:
+                    digest = mfa.hash_recovery(code)
+                    if digest and c.execute("UPDATE mfa_recovery_codes SET used_at = ? "
+                                            "WHERE user_id = ? AND code_hash = ? AND used_at IS NULL",
+                                            (now, user_id, digest)).rowcount:
+                        used_recovery = True
+                if step is None and not used_recovery:
+                    failures = row["failures"] + 1
+                    locked = now + self.MFA_LOCK_S if failures >= self.MFA_MAX_FAILURES else 0
+                    c.execute("UPDATE mfa_secrets SET failures = ?, locked_until = ? WHERE user_id = ?",
+                              (0 if locked else failures, locked, user_id))
+                    problem = "That code isn't right. Check the time on your phone and try the newest code."
+                else:
+                    c.execute("UPDATE mfa_secrets SET failures = 0, locked_until = 0, last_step = ?, "
+                              "confirmed_at = COALESCE(confirmed_at, ?) WHERE user_id = ?",
+                              (step if step is not None else row["last_step"], now, user_id))
+                    if enrolling:
+                        recovery = mfa.new_recovery_codes()
+                        c.execute("DELETE FROM mfa_recovery_codes WHERE user_id = ?", (user_id,))
+                        c.executemany("INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES (?, ?)",
+                                      [(user_id, mfa.hash_recovery(r)) for r in recovery])
+                    if token:
+                        c.execute("UPDATE sessions SET mfa_at = ? WHERE token_hash = ?",
+                                  (now, hashlib.sha256(token.encode()).hexdigest()))
+            c.execute("COMMIT")      # committed before raising, so a wrong guess still counts
+        if problem:
+            self._mfa_audit(user_id, "mfa.failed" if "isn't right" in problem else "mfa.refused")
+            raise AccountError(problem)
+        self._mfa_audit(user_id, "mfa.enrolled" if enrolling else
+                        ("mfa.recovery_code_used" if used_recovery else "mfa.unlocked"))
+        return recovery
+
+    def mfa_confirm(self, user_id: int, token: str | None, code: str) -> list[str]:
+        """Finish enrollment with the first code from the app. Returns the recovery codes, shown once."""
+        return self._mfa_attempt(user_id, token, code, enrolling=True)
+
+    def mfa_verify(self, user_id: int, token: str | None, code: str) -> None:
+        """Unlock operator powers on this session with an authenticator code or a recovery code."""
+        self._mfa_attempt(user_id, token, code, enrolling=False)
+
+    def operator_unlocked(self, token: str | None) -> bool:
+        """True when this session may use operator powers: it entered a code recently (or the
+        requirement is switched off with CORTEXMODS_REQUIRE_OPERATOR_MFA=0, for local development)."""
+        if not self.mfa_required():
+            return True
+        if not token:
+            return False
+        with self._conn() as c:
+            row = c.execute("SELECT mfa_at FROM sessions WHERE token_hash = ? AND expires_at > ?",
+                            (hashlib.sha256(token.encode()).hexdigest(), time.time())).fetchone()
+        return bool(row and row["mfa_at"] and time.time() - row["mfa_at"] < self._mfa_window_s())
 
     @staticmethod
     def _utc_day(now: float | None = None) -> str:

@@ -68,6 +68,24 @@ refuses once real data exists in the tables it would drop.
   `CORTEXMODS_DATA_KEY`, then delete `/data/.data_key`.
 - **Leaked site key (pk_...):** the owner presses "New key" in Website settings; the old snippet stops.
 
+## Operator authenticator (lost phone)
+
+Operator powers need a code from an authenticator app on top of the password
+(`CORTEXMODS_REQUIRE_OPERATOR_MFA=1`, the default). Each login must unlock again, and an unlock lasts
+`CORTEXMODS_MFA_WINDOW_S` seconds (4 hours by default). Five wrong codes in a row lock the account for
+15 minutes.
+
+- **Lost phone, still have recovery codes:** log in, open Operator, and enter a recovery code instead of
+  an app code. Each one works once. Eight are shown at setup.
+- **Lost phone and recovery codes:** this needs access to the Fly volume on purpose, so a stolen password
+  can't reset it. Run
+  `fly ssh console -C "sqlite3 /data/shelf.db \"DELETE FROM mfa_secrets WHERE user_id = (SELECT id FROM users WHERE email = 'you@example.com')\""`
+  (recovery codes go with it), then log in and set the authenticator up again. If `sqlite3` isn't in the
+  image, use `python3 -c` with the `sqlite3` module instead.
+- **Locked out because of a lost `CORTEXMODS_DATA_KEY`:** the stored secret can't be read. Recovery codes
+  still work; otherwise use the step above.
+- **Local development:** set `CORTEXMODS_REQUIRE_OPERATOR_MFA=0`. Never do this in production.
+
 ## Handling a data deletion request
 
 1. Ask which business they talked to and the email or phone number they used.
