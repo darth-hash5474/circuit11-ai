@@ -78,10 +78,27 @@
       </div>
       <button class="btn" id="add-btn" type="button">+ Add new assistant</button>
     </div>
-    <p class="billing-notice">Stripe is in test mode. <a href="/demos">Explore six sample business websites</a>. Publishing your own assistant to a website or app is not available yet.</p>
+    <p class="billing-notice">Stripe is in test mode. <a href="/demos">Explore six sample business websites</a> to see assistants at work.</p>
     <div class="shelf-filters" role="tablist" id="shelf-filters"></div>
     <div class="shelf-list" id="shelf-list" aria-live="polite"></div>
+    <p class="shelf-foot"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> ·
+      <button type="button" class="text-action danger" id="delete-account-open">Delete my account</button></p>
   </section>
+
+  <dialog class="panel confirm-dialog" id="delete-dialog" aria-labelledby="delete-title">
+    <form id="delete-form" method="dialog">
+      <h2 id="delete-title">Delete your account?</h2>
+      <p>This permanently deletes your account and every assistant on your shelf. Any assistant on a website stops
+        working right away, and paid subscriptions are canceled so you won't be charged again. This can't be undone.</p>
+      <label class="label" for="delete-password">Type your password to confirm</label>
+      <input id="delete-password" type="password" autocomplete="current-password" maxlength="200" required>
+      <p class="auth-error" id="delete-error" role="alert"></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn ghost" id="delete-cancel">Keep my account</button>
+        <button type="submit" class="btn danger-fill" id="delete-confirm">Delete everything</button>
+      </div>
+    </form>
+  </dialog>
 
   <div id="workshop-view" hidden>
   <nav class="steps" aria-label="Build steps">

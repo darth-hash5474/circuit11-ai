@@ -83,6 +83,10 @@ class AuthIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class DeleteAccountIn(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
+
+
 class ForgotIn(BaseModel):
     email: str = Field(min_length=3, max_length=254)
 
@@ -422,6 +426,38 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     @app.post("/api/auth/logout")
     def logout(request: Request):
         db.end_session(request.cookies.get(SESSION_COOKIE))
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(SESSION_COOKIE, path="/")
+        return resp
+
+    @app.delete("/api/account")
+    def delete_account(request: Request, body: DeleteAccountIn):
+        """Delete everything. Paid subscriptions are canceled first, so nobody is billed for a deleted account."""
+        user = require_user(request)
+        ip = client_ip(request)
+        if login_limits.blocked(ip):
+            raise HTTPException(429, "Too many tries. Please wait 15 minutes and try again.")
+        if db.authenticate(user["email"], body.password) != user["id"]:
+            login_limits.allow(ip)
+            raise HTTPException(400, "That password isn't right, so nothing was deleted.")
+        billing = db.open_billing(user["id"])
+        if billing["subscriptions"] or billing["checkouts"]:
+            import stripe
+            client = make_stripe_client()
+            for sub_id in billing["subscriptions"]:
+                try:
+                    client.v1.subscriptions.cancel(sub_id)
+                except stripe.InvalidRequestError:
+                    pass   # already canceled or gone on Stripe's side
+                except stripe.StripeError:
+                    raise HTTPException(502, "We couldn't cancel your subscription with Stripe, so nothing was "
+                                             "deleted. Please try again in a few minutes.") from None
+            for session_id in billing["checkouts"]:
+                try:
+                    client.v1.checkout.sessions.expire(session_id)
+                except stripe.StripeError:
+                    pass   # an unfinished checkout that can't be closed will simply expire
+        db.delete_user(user["id"])
         resp = JSONResponse({"ok": True})
         resp.delete_cookie(SESSION_COOKIE, path="/")
         return resp

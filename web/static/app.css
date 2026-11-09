@@ -488,3 +488,15 @@ body.no-scroll { overflow: hidden; }
 .auth-tabs[hidden], .auth-links [hidden] { display: none; }
 .auth-legal { margin: 12px 0 0; text-align: center; }
 .auth-legal a { color: inherit; }
+
+.shelf-foot { margin: 36px 0 0; color: var(--muted); font-size: 13px; text-align: center; }
+.shelf-foot a { color: inherit; }
+.text-action.danger { color: #B42318; font-size: inherit; font-weight: 600; }
+.confirm-dialog { width: min(440px, calc(100vw - 32px)); border: 1px solid var(--line); color: var(--ink); }
+.confirm-dialog::backdrop { background: rgba(10, 12, 16, .55); }
+.confirm-dialog h2 { margin: 0 0 8px; font-size: 20px; }
+.confirm-dialog p { font-size: 14px; }
+.confirm-dialog input { width: 100%; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+.btn.danger-fill { background: #B42318; border-color: #B42318; color: #fff; }
+@media (prefers-color-scheme: dark) { .text-action.danger { color: #FF938A; } }

@@ -204,6 +204,24 @@ class Store:
             row = c.execute("SELECT id, email FROM users WHERE id = ?", (user_id,)).fetchone()
         return dict(row) if row else None
 
+    # ----------------------------------------------------------------- deleting an account
+    def open_billing(self, user_id: int) -> dict:
+        """Stripe things to stop before an account is deleted: live subscriptions and open checkouts."""
+        with self._conn() as c:
+            rows = c.execute("SELECT stripe_subscription_id, checkout_session_id, status FROM assistant_billing "
+                             "WHERE user_id = ?", (user_id,)).fetchall()
+        return {
+            "subscriptions": [r["stripe_subscription_id"] for r in rows if r["stripe_subscription_id"]
+                              and r["status"] not in ("canceled", "incomplete_expired")],
+            "checkouts": [r["checkout_session_id"] for r in rows if r["checkout_session_id"]
+                          and r["status"] == "checkout_pending"],
+        }
+
+    def delete_user(self, user_id: int) -> bool:
+        """Delete the account and everything under it (assistants, publications, sessions, codes)."""
+        with self._conn() as c:
+            return c.execute("DELETE FROM users WHERE id = ?", (user_id,)).rowcount == 1
+
     # ----------------------------------------------------------------- password reset
     def create_password_reset(self, email: str) -> tuple[str, str] | None:
         """(email, one-time token) if the account exists. Only the token's hash is stored."""

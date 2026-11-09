@@ -280,3 +280,63 @@ def test_only_the_token_hash_is_stored(tmp_path):
     token = link_token(sent[0][2])
     raw = (tmp_path / "shelf.db").read_bytes()
     assert token.encode() not in raw
+
+
+# ------------------------------------------------------------------ deleting an account
+def test_delete_account_removes_everything_and_cancels_billing(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    canceled, expired = [], []
+    fake_stripe = SimpleNamespace(v1=SimpleNamespace(
+        subscriptions=SimpleNamespace(cancel=lambda sid: canceled.append(sid)),
+        checkout=SimpleNamespace(sessions=SimpleNamespace(expire=lambda sid: expired.append(sid)))))
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_fake")
+    store = Store(tmp_path / "shelf.db")
+    app = create_app(llm_factory=lambda: None, budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5), store=store,
+                     stripe_client_factory=lambda key: fake_stripe)
+    owner, other = TestClient(app), TestClient(app)
+    owner.post("/api/auth/signup", json={"email": "owner@example.com", "password": PW}, headers=H)
+    other.post("/api/auth/signup", json={"email": "other@example.com", "password": PW}, headers=H)
+    paid = owner.post("/api/assistants", json={}, headers=H).json()["id"]
+    pending = owner.post("/api/assistants", json={}, headers=H).json()["id"]
+    kept = other.post("/api/assistants", json={}, headers=H).json()["id"]
+    uid = owner.get("/api/me").json()["user"]["id"]
+    with store._conn() as c:
+        c.execute("INSERT INTO assistant_billing (assistant_id, user_id, stripe_subscription_id, status, updated_at) "
+                  "VALUES (?, ?, 'sub_123', 'active', 0)", (paid, uid))
+        c.execute("INSERT INTO assistant_billing (assistant_id, user_id, checkout_session_id, status, updated_at) "
+                  "VALUES (?, ?, 'cs_456', 'checkout_pending', 0)", (pending, uid))
+
+    r = owner.request("DELETE", "/api/account", json={"password": "wrong password here"}, headers=H)
+    assert r.status_code == 400 and owner.get("/api/me").status_code == 200 and canceled == []
+
+    r = owner.request("DELETE", "/api/account", json={"password": PW}, headers=H)
+    assert r.status_code == 200
+    assert canceled == ["sub_123"] and expired == ["cs_456"]
+    assert owner.get("/api/me").status_code == 401
+    assert TestClient(app).post("/api/auth/login", json={"email": "owner@example.com", "password": PW},
+                                headers=H).status_code == 401
+    with store._conn() as c:
+        assert c.execute("SELECT COUNT(*) FROM assistants WHERE user_id = ?", (uid,)).fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM assistant_billing WHERE user_id = ?", (uid,)).fetchone()[0] == 0
+    assert other.get(f"/api/assistants/{kept}").status_code == 200          # other people's data is untouched
+
+
+def test_delete_account_keeps_everything_if_stripe_fails(tmp_path, monkeypatch):
+    import stripe
+    from types import SimpleNamespace
+    def boom(sid):
+        raise stripe.APIConnectionError("down")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_fake")
+    store = Store(tmp_path / "shelf.db")
+    app = create_app(llm_factory=lambda: None, budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5), store=store,
+                     stripe_client_factory=lambda key: SimpleNamespace(v1=SimpleNamespace(
+                         subscriptions=SimpleNamespace(cancel=boom))))
+    owner = TestClient(app)
+    owner.post("/api/auth/signup", json={"email": "owner@example.com", "password": PW}, headers=H)
+    aid = owner.post("/api/assistants", json={}, headers=H).json()["id"]
+    uid = owner.get("/api/me").json()["user"]["id"]
+    with store._conn() as c:
+        c.execute("INSERT INTO assistant_billing (assistant_id, user_id, stripe_subscription_id, status, updated_at) "
+                  "VALUES (?, ?, 'sub_1', 'active', 0)", (aid, uid))
+    assert owner.request("DELETE", "/api/account", json={"password": PW}, headers=H).status_code == 502
+    assert owner.get(f"/api/assistants/{aid}").status_code == 200

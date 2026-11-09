@@ -1178,6 +1178,31 @@ document.addEventListener("DOMContentLoaded", async () => {
     await saveNow();
     window.location.hash = "#/shelf";
   });
+  $("delete-account-open").addEventListener("click", () => {
+    $("delete-password").value = "";
+    $("delete-error").textContent = "";
+    $("delete-dialog").showModal();
+    $("delete-password").focus();
+  });
+  $("delete-cancel").addEventListener("click", () => $("delete-dialog").close());
+  $("delete-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    $("delete-confirm").disabled = true;
+    try {
+      await apiJSON("/api/account", { method: "DELETE", body: { password: $("delete-password").value } });
+      $("delete-dialog").close();
+      currentUser = null;
+      assistantId = null;
+      state = null;
+      window.location.hash = "#/login";
+      toast("Your account and assistants were deleted.", 5000);
+    } catch (err) {
+      $("delete-error").textContent = err.message;
+    } finally {
+      $("delete-confirm").disabled = false;
+      $("delete-password").value = "";
+    }
+  });
   $("logout-btn").addEventListener("click", async () => {
     try {
       await apiJSON("/api/auth/logout", { method: "POST", body: {} });
