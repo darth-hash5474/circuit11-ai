@@ -9,6 +9,7 @@ simulated replies.
 """
 import hashlib
 import os
+import re
 import secrets
 import threading
 import time
@@ -316,6 +317,22 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
         return templates.TemplateResponse(request, "index.html", {})
+
+    def contact_email() -> str:
+        """Where people can reach us: CORTEXMODS_CONTACT_EMAIL, else the address we send email from."""
+        explicit = os.environ.get("CORTEXMODS_CONTACT_EMAIL", "").strip()
+        if explicit:
+            return explicit
+        found_addr = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", os.environ.get("CORTEXMODS_FROM_EMAIL", ""))
+        return found_addr.group(0) if found_addr else "hello@cortexmods.com"
+
+    @app.get("/privacy", response_class=HTMLResponse)
+    def privacy(request: Request):
+        return templates.TemplateResponse(request, "privacy.html", {"contact": contact_email()})
+
+    @app.get("/terms", response_class=HTMLResponse)
+    def terms(request: Request):
+        return templates.TemplateResponse(request, "terms.html", {"contact": contact_email()})
 
     @app.get("/demos", response_class=HTMLResponse)
     def demo_sites_index(request: Request):

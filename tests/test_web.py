@@ -43,3 +43,16 @@ def test_quote_api_prices_and_validates():
 
 def test_health():
     assert client.get("/health").json() == {"ok": True}
+
+
+def test_privacy_and_terms_pages(tmp_path, monkeypatch):
+    from shelf.llm import SpendLedger
+    from web.main import create_app
+    monkeypatch.setenv("CORTEXMODS_FROM_EMAIL", "CortexMods <agent@cortexmods.com>")
+    c = TestClient(create_app(llm_factory=lambda: None, budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=1),
+                              store=__import__("shelf.accounts", fromlist=["Store"]).Store(tmp_path / "a.db")))
+    p = c.get("/privacy")
+    assert p.status_code == 200 and "Anthropic" in p.text and "agent@cortexmods.com" in p.text
+    t = c.get("/terms")
+    assert t.status_code == 200 and "Kansas" in t.text
+    assert 'href="/privacy"' in c.get("/").text and 'href="/terms"' in c.get("/").text

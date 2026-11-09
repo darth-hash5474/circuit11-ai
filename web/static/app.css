@@ -486,3 +486,5 @@ body.no-scroll { overflow: hidden; }
 .auth-ok:empty { display: none; }
 .auth-links { display: flex; justify-content: center; margin-top: 12px; }
 .auth-tabs[hidden], .auth-links [hidden] { display: none; }
+.auth-legal { margin: 12px 0 0; text-align: center; }
+.auth-legal a { color: inherit; }

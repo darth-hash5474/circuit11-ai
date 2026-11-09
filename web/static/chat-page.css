@@ -12,3 +12,4 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 ui-sa
 .cp-missing { max-width: 520px; margin: 18vh auto 0; padding: 0 16px; text-align: center; }
 .cp-missing h1 { font-size: 24px; margin: 0 0 8px; }
 .cp-missing p { color: var(--muted); }
+.cp-note a { color: inherit; }
