@@ -133,6 +133,8 @@ class RunRequest(Strict):
 
 class RunResult(BaseModel):
     request_id: str
+    exempt: bool = Field(description="True if no credit was charged because the token holds billing:exempt.")
+    credits_charged: int = Field(description="Message credits taken from the workspace for this run.")
     reply: str
     answered: bool
     escalate: bool
@@ -229,6 +231,9 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         # The operator's all-workspaces power is off unless this token was explicitly granted it.
         if not principal.operator:
             access.set_locked_operator(principal.user_id)
+        # This request has no cookie session, and its only billing identity is this token (Store.billing_exempt).
+        access.set_session(None)
+        access.set_api_token(principal.user_id, principal.token_id)
         tokens.record_use(principal, scope or "", request.method, request.url.path)
         return principal
 
@@ -462,8 +467,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                 lambda llm: demo_reply(full, messages, llm, live=True, restricted_topics=restricted,
                                        disclosure=settings.get("ai_disclosure_text", "")),
                 ctx.request_reserve_usd(), workspace_id=wid,
-                meter_credits=not p.payment_exempt,       # only an explicit billing:exempt skips customer credits
-            )
+            )          # credits are metered by the store, which alone decides exemption (Store.billing_exempt)
         except CreditsExhausted:
             return JSONResponse({"status": "credits_exhausted", "action_required": "upgrade_tier"}, status_code=402)
         except DuplicateUsageRequest:
@@ -474,7 +478,9 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             return JSONResponse({"status": "budget_reached"}, status_code=429)
         except LLMError:
             raise err(503, "ai_unavailable", "The AI provider hit a problem. Try again in a moment.") from None
-        return {"request_id": supplied, "reply": result["reply"], "answered": bool(result["answered"]),
+        billing = db.run_billing(wid, request_id)
+        return {"request_id": supplied, "exempt": billing["exempt"], "credits_charged": billing["credits_charged"],
+                "reply": result["reply"], "answered": bool(result["answered"]),
                 "escalate": bool(result["escalate"]), "escalation_reason": result["escalation_reason"],
                 "escalation_summary": result["escalation_summary"]}
 
