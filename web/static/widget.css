@@ -1,18 +1,21 @@
 /* CortexMods chat bubble. Loaded inside the widget's shadow root, so it never touches the host
-   site's styles. --cm-accent is the assistant's job color, set by widget.js. */
+   site's styles. --cm-accent, the corner radii, the font, and light/dark are matched to the host site by widget.js. */
 :host { all: initial; }
 .cm {
   --cm-ink: #16181D; --cm-muted: #646875; --cm-line: #E5E0D4; --cm-bg: #FFFFFF; --cm-soft: #F5F2EA;
   position: fixed; right: 20px; bottom: 20px; z-index: 2147483000;
-  font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--cm-ink);
+  font: 15px/1.45 var(--cm-font, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); color: var(--cm-ink);
 }
 @media (prefers-color-scheme: dark) {
   .cm { --cm-ink: #F1EFE9; --cm-muted: #A2A5B0; --cm-line: #2C2F38; --cm-bg: #1B1D23; --cm-soft: #20232A; }
 }
+/* Automatic styling (widget.js) matches the host page's own light or dark background. */
+.cm.cm-light { --cm-ink: #16181D; --cm-muted: #646875; --cm-line: #E5E0D4; --cm-bg: #FFFFFF; --cm-soft: #F5F2EA; }
+.cm.cm-dark { --cm-ink: #F1EFE9; --cm-muted: #A2A5B0; --cm-line: #2C2F38; --cm-bg: #1B1D23; --cm-soft: #20232A; }
 .cm *, .cm *::before, .cm *::after { box-sizing: border-box; }
 
 .cm-launcher {
-  width: 58px; height: 58px; border-radius: 50%; border: 0; cursor: pointer; float: right;
+  width: 58px; height: 58px; border-radius: var(--cm-launcher-radius, 50%); border: 0; cursor: pointer; float: right;
   background: var(--cm-accent); color: #fff; display: grid; place-items: center;
   box-shadow: 0 10px 28px -8px rgba(0, 0, 0, .45); transition: transform .15s ease;
 }
@@ -22,7 +25,7 @@
 .cm-panel {
   width: min(370px, calc(100vw - 40px)); height: min(540px, calc(100vh - 110px)); margin-bottom: 12px;
   display: flex; flex-direction: column; background: var(--cm-bg); border: 1px solid var(--cm-line);
-  border-radius: 18px; overflow: hidden; box-shadow: 0 24px 60px -20px rgba(0, 0, 0, .45);
+  border-radius: var(--cm-radius, 18px); overflow: hidden; box-shadow: 0 24px 60px -20px rgba(0, 0, 0, .45);
   animation: cm-in .22s cubic-bezier(.25, 1.2, .45, 1);
 }
 .cm-panel[hidden] { display: none; }
@@ -44,8 +47,8 @@
 .cm-msg.typing { color: var(--cm-muted); letter-spacing: .2em; }
 
 .cm-form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--cm-line); background: var(--cm-bg); }
-.cm-form input { flex: 1; min-width: 0; font: inherit; color: var(--cm-ink); background: var(--cm-soft); border: 1px solid var(--cm-line); border-radius: 10px; padding: 9px 11px; }
-.cm-send { border: 0; border-radius: 10px; padding: 0 14px; font: inherit; font-weight: 700; cursor: pointer; background: var(--cm-accent); color: #fff; }
+.cm-form input { flex: 1; min-width: 0; font: inherit; color: var(--cm-ink); background: var(--cm-soft); border: 1px solid var(--cm-line); border-radius: var(--cm-btn-radius, 10px); padding: 9px 11px; }
+.cm-send { border: 0; border-radius: var(--cm-btn-radius, 10px); padding: 0 14px; font: inherit; font-weight: 700; cursor: pointer; background: var(--cm-accent); color: #fff; }
 .cm-send:disabled { opacity: .5; cursor: progress; }
 .cm-foot { display: block; text-align: center; font-size: 11px; padding: 6px; color: var(--cm-muted); text-decoration: none; background: var(--cm-bg); }
 .cm-foot:hover { text-decoration: underline; }
@@ -58,16 +61,16 @@
 .cm-leave-form { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--cm-soft); }
 .cm-leave-title { margin: 0; font-size: 14px; font-weight: 600; }
 .cm-field { display: grid; gap: 4px; font-size: 13px; color: var(--cm-muted); }
-.cm-field input, .cm-field textarea { font: inherit; font-size: 14px; color: var(--cm-ink); background: var(--cm-bg); border: 1px solid var(--cm-line); border-radius: 10px; padding: 8px 10px; resize: vertical; }
+.cm-field input, .cm-field textarea { font: inherit; font-size: 14px; color: var(--cm-ink); background: var(--cm-bg); border: 1px solid var(--cm-line); border-radius: var(--cm-btn-radius, 10px); padding: 8px 10px; resize: vertical; }
 .cm-leave-status { min-height: 18px; margin: 0; font-size: 13px; color: var(--cm-muted); }
 .cm-leave-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .cm-leave-actions .cm-send { padding: 9px 14px; }
-.cm-ghost { border: 1px solid var(--cm-line); border-radius: 10px; padding: 9px 12px; background: var(--cm-bg); color: var(--cm-ink); font: inherit; cursor: pointer; }
+.cm-ghost { border: 1px solid var(--cm-line); border-radius: var(--cm-btn-radius, 10px); padding: 9px 12px; background: var(--cm-bg); color: var(--cm-ink); font: inherit; cursor: pointer; }
 .cm textarea:focus-visible { outline: 3px solid #2F6FED; outline-offset: 2px; }
 
 /* Page mode: the hosted chat page fills the screen instead of floating. */
 .cm.page { position: static; }
-.cm.page .cm-panel { width: 100%; height: 100%; margin: 0; border-radius: 18px; animation: none; }
+.cm.page .cm-panel { width: 100%; height: 100%; margin: 0; border-radius: var(--cm-radius, 18px); animation: none; }
 
 @media (max-width: 480px) {
   .cm:not(.page) { right: 12px; bottom: 12px; }
@@ -85,7 +88,7 @@
 .cm-contact { align-self: stretch; display: grid; gap: 8px; padding: 10px; border: 1px solid var(--cm-line); border-radius: 12px; background: var(--cm-bg); }
 .cm-contact-title { margin: 0; font-size: 13px; font-weight: 600; }
 .cm-contact input[type="text"], .cm-contact input:not([type]) { font: inherit; font-size: 14px; color: var(--cm-ink); background: var(--cm-soft);
-             border: 1px solid var(--cm-line); border-radius: 10px; padding: 8px 10px; }
+             border: 1px solid var(--cm-line); border-radius: var(--cm-btn-radius, 10px); padding: 8px 10px; }
 .cm-contact .cm-send { padding: 8px 12px; justify-self: end; }
 .cm-consent { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; color: var(--cm-muted); }
 .cm-consent-note { margin: 0; font-size: 12px; color: var(--cm-muted); }

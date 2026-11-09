@@ -51,14 +51,25 @@
       followPages(host, profile.pages);
     }
     var root = host.attachShadow({ mode: "open" });
-    host.style.setProperty("--cm-accent", profile.color || "#2F6FED");
+    var look = pageMode ? null : siteStyle();
+    host.style.setProperty("--cm-accent", script.getAttribute("data-color") || (look && look.accent) ||
+      profile.color || "#2F6FED");
+    if (look) {
+      if (look.font) host.style.setProperty("--cm-font", look.font);
+      var radii = { square: ["8px", "6px", "3px"], soft: ["18px", "14px", "8px"], round: ["50%", "20px", "999px"] }[look.shape];
+      if (radii) {
+        host.style.setProperty("--cm-launcher-radius", radii[0]);
+        host.style.setProperty("--cm-radius", radii[1]);
+        host.style.setProperty("--cm-btn-radius", radii[2]);
+      }
+    }
 
     var css = el("link");
     css.rel = "stylesheet";
     css.href = API + "/static/widget.css";
     root.appendChild(css);
 
-    var wrap = el("div", pageMode ? "cm page" : "cm");
+    var wrap = el("div", pageMode ? "cm page" : "cm" + (look ? (look.dark ? " cm-dark" : " cm-light") : ""));
     var panel = el("section", "cm-panel");
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "Chat with " + profile.name + ", an AI assistant");
@@ -387,6 +398,105 @@
     root.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && !pageMode) { toggle(false); if (launcher) launcher.focus(); }
     });
+  }
+
+  // ------------------------------------------------------------------ automatic styling
+  // Match the bubble to the site it's on: the site's main brand color (from its buttons, header, and
+  // links), how rounded its buttons are, its font, and whether the page is light or dark. Runs once in
+  // the visitor's browser; nothing about the page is sent anywhere. A data-color="#hex" on the script
+  // tag still wins for the color. Falls back to the assistant's own color when nothing stands out.
+  function rgb(text) {
+    var m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?/.exec(text || "");
+    if (!m) return null;
+    var a = m[4] == null ? 1 : m[4].slice(-1) === "%" ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+    return { r: +m[1], g: +m[2], b: +m[3], a: a };
+  }
+
+  function hsl(c) {
+    var r = c.r / 255, g = c.g / 255, b = c.b / 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+    return { s: d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1)), l: l };
+  }
+
+  function luminance(c) {
+    function ch(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+    return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+  }
+
+  function hex(c) {
+    return "#" + [c.r, c.g, c.b].map(function (v) { return ("0" + Math.round(v).toString(16)).slice(-2); }).join("");
+  }
+
+  function visible(node) {
+    var box = node.getBoundingClientRect();
+    return box.width > 0 && box.height > 0;
+  }
+
+  function pageBackground() {
+    var nodes = [document.body, document.documentElement];
+    for (var i = 0; i < nodes.length; i++) {
+      var c = nodes[i] && rgb(getComputedStyle(nodes[i]).backgroundColor);
+      if (c && c.a > 0.5) return c;
+    }
+    return { r: 255, g: 255, b: 255, a: 1 };
+  }
+
+  function siteStyle() {
+    try {
+      var votes = {};
+      var best = null;
+      function vote(text, weight) {
+        var c = rgb(text);
+        if (!c || c.a < 0.6) return;
+        var h = hsl(c);
+        if (h.s < 0.25 || h.l < 0.12 || h.l > 0.88) return;     // greys, black, and white aren't brand colors
+        var k = [c.r >> 4, c.g >> 4, c.b >> 4].join(",");
+        votes[k] = votes[k] || { c: c, w: 0 };
+        votes[k].w += weight;
+        if (!best || votes[k].w > best.w) best = votes[k];
+      }
+      var buttons = Array.prototype.slice.call(document.querySelectorAll(
+        "button, input[type=submit], [role=button], a[class*=button], a[class*=btn], .button, .btn, [class*=cta]"), 0, 80)
+        .filter(visible);
+      var radii = [];
+      buttons.forEach(function (b) {
+        var cs = getComputedStyle(b);
+        vote(cs.backgroundColor, 3);
+        var height = b.getBoundingClientRect().height;
+        var r = parseFloat(cs.borderTopLeftRadius) || 0;
+        if (rgb(cs.backgroundColor) && rgb(cs.backgroundColor).a > 0.5 && height) radii.push(r / height);
+      });
+      Array.prototype.slice.call(document.querySelectorAll("header, nav, [role=banner]"), 0, 6).forEach(function (n) {
+        vote(getComputedStyle(n).backgroundColor, 2);
+      });
+      Array.prototype.slice.call(document.querySelectorAll("a[href]"), 0, 60).filter(visible).forEach(function (a) {
+        vote(getComputedStyle(a).color, 1);
+      });
+
+      var accent = null;
+      if (best) {
+        var c = { r: best.c.r, g: best.c.g, b: best.c.b };
+        // White text sits on the accent, so darken until it's readable (WCAG 4.5:1).
+        for (var i = 0; i < 12 && (1.05) / (luminance(c) + 0.05) < 4.5; i++) {
+          c = { r: c.r * 0.88, g: c.g * 0.88, b: c.b * 0.88 };
+        }
+        accent = hex(c);
+      }
+
+      var shape = null;
+      if (radii.length) {
+        radii.sort(function (x, y) { return x - y; });
+        var mid = radii[Math.floor(radii.length / 2)];
+        shape = mid >= 0.4 ? "round" : mid < 0.08 ? "square" : "soft";
+      }
+
+      var font = (getComputedStyle(document.body).fontFamily || "").trim();
+      if (/^(monospace|serif|sans-serif|system-ui)$/i.test(font) || font.length > 300) font = "";
+
+      return { accent: accent, shape: shape, font: font, dark: luminance(pageBackground()) < 0.2 };
+    } catch (e) {
+      return null;     // never let styling break the chat
+    }
   }
 
   // The owner can limit the bubble to some pages (e.g. /checkout). The server sends that list for this

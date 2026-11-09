@@ -230,7 +230,8 @@ function installSection(pub, id) {
     .then(([p, a]) => renderInstall(area, pub, id, p.platforms, a.assistants.filter((x) => x.website)))
     .catch((err) => area.replaceChildren(lEl("p", "error small", err.message)));
   return lSection("Add the chat bubble to your website",
-    lEl("p", "muted small", "You only do this once. After that, you pick which pages show the chat right here."), area,
+    lEl("p", "muted small", "You only do this once. After that, you pick which pages show the chat right here. " +
+      "The bubble matches your site's colors, font, and button shape on its own."), area,
     installCheck(id));
 }
 
