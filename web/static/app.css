@@ -154,9 +154,14 @@ input:focus, textarea:focus { outline: none; border-color: var(--blue); box-shad
 .fig-stud-empty { fill: var(--stand); stroke: color-mix(in srgb, var(--ink) 10%, transparent); stroke-width: 1; }
 .fig-plate { fill: var(--plate); }
 .fig-plate-text { fill: var(--plate-text); font: 800 12px var(--font); letter-spacing: .04em; }
-.fig-ghost rect, .fig-ghost path { fill: none; stroke: var(--line-strong); stroke-width: 2.5; stroke-dasharray: 7 6; }
+.fig-ghost rect, .fig-ghost path, .fig-ghost circle { fill: none; stroke: var(--line-strong); stroke-width: 2.5; stroke-dasharray: 7 6; }
 .fig-ghost text, .fig-face-q { fill: var(--muted); font: 800 30px var(--font); }
-.fig-face-q { fill: #A88A2A; font-size: 26px; }
+.fig-face-q { font-size: 22px; }
+.fig-antenna { animation: blink 2.4s ease-in-out infinite; }
+.fig-led { animation: blink 1.8s ease-in-out infinite; }
+.fig-led.d2 { animation-delay: .6s; }
+.fig-face { filter: drop-shadow(0 0 2px rgba(91, 227, 255, .6)); }
+@keyframes blink { 50% { opacity: .35; } }
 .fig-tool { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.5; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .12)); }
 .fig-badge { fill: var(--ink); }
 .fig-badge-text { fill: var(--bg); font: 800 13px var(--font); }
