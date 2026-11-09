@@ -2,6 +2,8 @@
 import os
 import tempfile
 
+# Never load the real .env (it holds real Anthropic/Stripe/Resend keys) during tests.
+os.environ["AGENTSHELF_SKIP_DOTENV"] = "1"
 os.environ["AGENTSHELF_DATA_DIR"] = tempfile.mkdtemp(prefix="shelf-test-")
 os.environ["ANTHROPIC_API_KEY"] = ""
 os.environ["AGENTSHELF_PUBLIC_URL"] = ""

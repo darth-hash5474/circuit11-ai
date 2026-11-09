@@ -17,7 +17,7 @@ from typing import Callable, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
@@ -27,6 +27,7 @@ from shelf.catalog import Build, PRICING, catalog, quote, readiness, validate
 from shelf.demo import demo_reply
 from shelf.emailer import EmailDeliveryError, resend_configured, send_go_live_code
 from shelf.llm import LLM, BudgetExceeded, ClaudeLLM, LLMError, SpendLedger
+from shelf.publishing import PublishError, Publisher
 from shelf.scenarios import SCENARIOS, offline_reply, scenario_build
 from shelf.tech import ask_tech
 
@@ -38,8 +39,9 @@ ON_BREAK = "The setup helper isn't available right now. You can keep building, a
 
 
 def load_dotenv(path: Path = ROOT / ".env") -> None:
-    """Git-ignored .env in the project root (KEY=VALUE lines). Real env vars win."""
-    if not path.is_file():
+    """Git-ignored .env in the project root (KEY=VALUE lines). Real env vars win.
+    AGENTSHELF_SKIP_DOTENV=1 turns this off (the test suite sets it so tests never see real keys)."""
+    if os.environ.get("AGENTSHELF_SKIP_DOTENV") == "1" or not path.is_file():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -105,6 +107,20 @@ class PublicChatIn(BaseModel):
     messages: list[Msg] = Field(min_length=1, max_length=16)
 
 
+class PublishIn(BaseModel):
+    allowed_websites: list[str] | None = Field(default=None, max_length=20)
+
+
+class PublicationUpdateIn(BaseModel):
+    allowed_websites: list[str] | None = Field(default=None, max_length=20)
+    status: Literal["live", "paused"] | None = None
+
+
+class LiveChatIn(BaseModel):
+    key: str = Field(min_length=3, max_length=64)
+    messages: list[Msg] = Field(min_length=1, max_length=16)
+
+
 # --------------------------------------------------------------------------- per-visitor limits
 class RateLimiter:
     """In-memory sliding windows per client: short burst limit + daily limit."""
@@ -143,11 +159,13 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     ledger = budget or SpendLedger.from_env()
     limits = limiter or RateLimiter()
     db = store or Store.from_env()
+    pubs = Publisher(db)
     login_limits = RateLimiter(per_window=10, window_s=900, per_day=100)   # failed logins per IP
     signup_limits = RateLimiter(per_window=5, window_s=3600, per_day=20)   # signups per IP
     go_live_limits = RateLimiter(per_window=3, window_s=600, per_day=8)
     go_live_verify_limits = RateLimiter(per_window=10, window_s=600, per_day=30)
     demo_site_limits = RateLimiter(per_window=12, window_s=600, per_day=60)
+    live_chat_limits = RateLimiter(per_window=15, window_s=600, per_day=60)   # per visitor, per site key
     secure_cookie = (os.environ.get("AGENTSHELF_SECURE_COOKIES") == "1"
                      or urlsplit(os.environ.get("AGENTSHELF_PUBLIC_URL", "")).scheme == "https")
     shared: dict = {}
@@ -253,6 +271,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     async def security_headers(request: Request, call_next):
         if (request.url.path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH", "DELETE")
                 and request.url.path != "/api/stripe/webhook"
+                and not request.url.path.startswith("/api/public/")
                 and request.headers.get("x-agentshelf") != "1"):
             return JSONResponse({"error": "missing x-agentshelf header"}, status_code=403)
         resp = await call_next(request)
@@ -601,6 +620,123 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                 "fallback": True,
                 "notice": f"The AI provider isn't available ({exc}); showing a practice reply.",
             }
+
+
+    # ------------------------------------------------------------- publishing (owner side)
+    def site_base(request: Request) -> str:
+        return public_url() or f"{request.url.scheme}://{request.url.netloc}"
+
+    def publication_json(request: Request, aid: str, pub: dict) -> dict:
+        base = site_base(request)
+        return {
+            **pub, "usage": pubs.usage(aid),
+            "embed_snippet": f'<script src="{base}/static/widget.js" data-agentshelf-key="{pub["site_key"]}" async></script>',
+            "hosted_url": f"{base}/chat/{pub['site_key']}",
+        }
+
+    @app.post("/api/assistants/{aid}/publish")
+    def publish(request: Request, aid: str, body: PublishIn):
+        """First launch, or "update live version": freezes the current setup for customers."""
+        user = require_user(request)
+        assistant = found(db.get_assistant(user["id"], aid))
+        try:
+            pub = pubs.publish(user["id"], aid, assistant["build"], body.allowed_websites)
+        except PublishError as exc:
+            raise HTTPException(400, str(exc)) from None
+        return publication_json(request, aid, pub)
+
+    @app.get("/api/assistants/{aid}/publication")
+    def get_publication(request: Request, aid: str):
+        user = require_user(request)
+        found(db.get_assistant(user["id"], aid))
+        pub = pubs.get(user["id"], aid)
+        return {"published": False} if pub is None else {"published": True, **publication_json(request, aid, pub)}
+
+    @app.put("/api/assistants/{aid}/publication")
+    def update_publication(request: Request, aid: str, body: PublicationUpdateIn):
+        user = require_user(request)
+        found(db.get_assistant(user["id"], aid))
+        try:
+            pub = pubs.update(user["id"], aid, body.allowed_websites, body.status)
+        except PublishError as exc:
+            raise HTTPException(400, str(exc)) from None
+        if pub is None:
+            raise HTTPException(404, "This assistant isn't on a website yet.")
+        return publication_json(request, aid, pub)
+
+    @app.post("/api/assistants/{aid}/publication/new-key")
+    def rotate_publication_key(request: Request, aid: str):
+        """Retire the old key (e.g. it was copied somewhere it shouldn't be). The old snippet stops working."""
+        user = require_user(request)
+        found(db.get_assistant(user["id"], aid))
+        pub = pubs.rotate_key(user["id"], aid)
+        if pub is None:
+            raise HTTPException(404, "This assistant isn't on a website yet.")
+        return publication_json(request, aid, pub)
+
+    @app.delete("/api/assistants/{aid}/publication")
+    def unpublish(request: Request, aid: str):
+        """Take it back to the shelf: the key stops working immediately."""
+        user = require_user(request)
+        found(db.get_assistant(user["id"], aid))
+        if not pubs.unpublish(user["id"], aid):
+            raise HTTPException(404, "This assistant isn't on a website yet.")
+        return {"ok": True}
+
+    # ------------------------------------------------------------- publishing (customer side)
+    def own_origins(request: Request) -> set[str]:
+        own = {f"{request.url.scheme}://{request.url.netloc}".lower()}
+        if public_url():
+            own.add(public_url().rstrip("/").lower())
+        return own
+
+    def cors(resp, origin: str | None):
+        if origin:
+            resp.headers["Access-Control-Allow-Origin"] = origin
+            resp.headers["Vary"] = "Origin"
+        return resp
+
+    def live_error(message: str, status: int, origin: str | None = None) -> JSONResponse:
+        return cors(JSONResponse({"error": message}, status_code=status), origin)
+
+    @app.options("/api/public/chat")
+    def public_chat_preflight(request: Request):
+        """Browsers ask before cross-site JSON posts. The real per-site check happens on the POST."""
+        resp = cors(Response(status_code=204), request.headers.get("origin"))
+        resp.headers["Access-Control-Allow-Methods"] = "POST"
+        resp.headers["Access-Control-Allow-Headers"] = "content-type"
+        resp.headers["Access-Control-Max-Age"] = "600"
+        return resp
+
+    @app.post("/api/public/chat")
+    def public_chat(request: Request, body: LiveChatIn):
+        """Real customers chatting with a published assistant. No login, no cookies."""
+        origin = request.headers.get("origin")
+        pub = pubs.by_key(body.key)
+        if pub is None:
+            return live_error("This assistant isn't available.", 404, origin)
+        allowed = set(pub["allowed_origins"]) | own_origins(request)
+        if not origin or origin.rstrip("/").lower() not in allowed:
+            # Not one of the owner's websites: no CORS header, so other sites' pages can't read the answer.
+            return JSONResponse({"error": "This assistant isn't set up for this website."}, status_code=403)
+        if pub["status"] != "live":
+            return live_error("This assistant is taking a break right now. Please contact the business directly.", 423, origin)
+        messages = [m.model_dump() for m in body.messages][-12:]
+        if messages[-1]["role"] != "user":
+            return live_error("The last message must be from the customer.", 422, origin)
+        if not live_chat_limits.allow(f"{pub['site_key']}:{client_ip(request)}"):
+            return live_error("You're sending messages very quickly. Please wait a few minutes.", 429, origin)
+        if not ai_available():
+            return live_error("The assistant isn't available right now. Please contact the business directly.", 503, origin)
+        if not pubs.take_message(pub["assistant_id"]):
+            return live_error("The assistant has reached its message limit for this month. "
+                              "Please contact the business directly.", 429, origin)
+        try:
+            result = demo_reply(pub["build"], messages, make_llm(), live=True)
+        except LLMError:
+            pubs.refund_message(pub["assistant_id"])
+            return live_error("The assistant isn't available right now. Please contact the business directly.", 503, origin)
+        return cors(JSONResponse({"reply": result["reply"]}), origin)
 
     return app
 

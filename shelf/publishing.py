@@ -1,0 +1,237 @@
+"""Taking an assistant "out of the store": publishing it so real customers can chat with it.
+
+Pipeline (owner side):
+  1. The owner confirms by email (one-time code) that they want it live.  [shelf/accounts.py]
+  2. The setup must be complete: a job, a personality, and at least one piece of info.
+  3. A FROZEN SNAPSHOT of the setup is published. Edits in the workshop don't reach customers
+     until the owner presses "update live version".
+  4. A public SITE KEY (pk_...) is issued. It isn't secret: it's pasted into the owner's site.
+  5. The owner lists ALLOWED WEBSITES; browsers on other sites are refused.
+
+Runtime (customer side, see web/main.py /api/public/chat): the key must be live, the
+request must come from an allowed website, the assistant must have monthly messages left,
+and per-visitor and overall spend limits apply.
+
+Honest limits: the allowed-website check stops other sites' browsers, but a determined person can
+fake an Origin header outside a browser. The monthly allowance and spend caps are the real
+protection against abuse. Conversations are not stored.
+"""
+import json
+import re
+import secrets
+import sqlite3
+import time
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
+from .catalog import Build, validate
+
+FREE_MONTHLY_MESSAGES = 50       # free tier: enough to try it with real customers
+PAID_MONTHLY_MESSAGES = 2000     # with an active subscription
+MAX_ALLOWED_SITES = 10
+CONSENT_WINDOW_S = 30 * 60       # an email confirmation is good for 30 minutes
+STATUSES = ("live", "paused")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS publications (
+    assistant_id TEXT PRIMARY KEY REFERENCES assistants(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    site_key TEXT UNIQUE NOT NULL,
+    snapshot_json TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    allowed_origins TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'live',
+    published_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS publication_usage (
+    assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+    month TEXT NOT NULL,
+    messages INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (assistant_id, month)
+);
+"""
+
+_HOST_RE = re.compile(r"^(localhost|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})$")
+
+
+class PublishError(ValueError):
+    """Something the owner can fix; the message is safe to show."""
+
+
+def _month(now: float | None = None) -> str:
+    return datetime.fromtimestamp(now or time.time(), timezone.utc).strftime("%Y-%m")
+
+
+def new_site_key() -> str:
+    return "pk_" + secrets.token_urlsafe(18)
+
+
+def normalize_origin(raw: str) -> str:
+    """'mysalon.com' or 'https://www.mysalon.com/' -> 'https://www.mysalon.com'."""
+    text = (raw or "").strip().lower().rstrip("/")
+    if not text:
+        raise PublishError("Website addresses can't be empty.")
+    if "://" not in text:
+        text = "https://" + text
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError:
+        raise PublishError(f"'{raw}' isn't a website address.") from None
+    host = parts.hostname or ""
+    if parts.path not in ("", "/") or parts.query or parts.fragment or parts.username or parts.password:
+        raise PublishError(f"Use just the website address, like https://example.com (not '{raw}').")
+    if "*" in text or not _HOST_RE.match(host):
+        raise PublishError(f"'{raw}' isn't a website address.")
+    local = host in ("localhost",)
+    if parts.scheme not in ("https", "http") or (parts.scheme == "http" and not local):
+        raise PublishError(f"'{raw}' must start with https:// (http is only allowed for localhost testing).")
+    return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
+
+
+def clean_origins(values: list[str]) -> list[str]:
+    origins = list(dict.fromkeys(normalize_origin(v) for v in values if (v or "").strip()))
+    if len(origins) > MAX_ALLOWED_SITES:
+        raise PublishError(f"You can list up to {MAX_ALLOWED_SITES} websites.")
+    return origins
+
+
+def launch_problems(build: dict) -> list[str]:
+    """Plain-language reasons a setup isn't ready for real customers (empty list = ready)."""
+    problems = [f"Fix this first: {p}" for p in validate(Build(**build))]
+    if not build.get("base"):
+        problems.append("Choose its job.")
+    if not build.get("personality"):
+        problems.append("Give it a personality.")
+    if not build.get("knowledge"):
+        problems.append("Add at least one piece of info about your business, like your hours or prices.")
+    return problems
+
+
+class Publisher:
+    """Publishing state, stored alongside accounts in the same SQLite file."""
+
+    def __init__(self, store):
+        self.store = store
+        with store._conn() as c:
+            c.executescript(SCHEMA)
+
+    def _conn(self) -> sqlite3.Connection:
+        return self.store._conn()
+
+    @staticmethod
+    def _row(r) -> dict:
+        return {
+            "assistant_id": r["assistant_id"], "site_key": r["site_key"], "version": r["version"],
+            "allowed_origins": json.loads(r["allowed_origins"]), "status": r["status"],
+            "published_at": r["published_at"], "updated_at": r["updated_at"],
+        }
+
+    # ----------------------------------------------------------------- owner side
+    def get(self, user_id: int, aid: str) -> dict | None:
+        with self._conn() as c:
+            r = c.execute("SELECT * FROM publications WHERE assistant_id = ? AND user_id = ?", (aid, user_id)).fetchone()
+        return self._row(r) if r else None
+
+    def has_consent(self, user_id: int, aid: str, now: float | None = None) -> bool:
+        """A recent confirmed email code, or an active subscription, means the owner said yes."""
+        now = now or time.time()
+        with self._conn() as c:
+            code = c.execute("SELECT verified_at FROM go_live_codes WHERE assistant_id = ? AND user_id = ?",
+                             (aid, user_id)).fetchone()
+            paid = c.execute("SELECT 1 FROM assistant_billing WHERE assistant_id = ? AND user_id = ? AND status = 'active'",
+                             (aid, user_id)).fetchone()
+        return bool(paid) or bool(code and code["verified_at"] and now - code["verified_at"] <= CONSENT_WINDOW_S)
+
+    def publish(self, user_id: int, aid: str, build: dict, allowed_origins: list[str] | None = None) -> dict:
+        """First publish or 'update live version'. The caller has already checked ownership."""
+        problems = launch_problems(build)
+        if problems:
+            raise PublishError("Almost ready. " + " ".join(problems))
+        current = self.get(user_id, aid)
+        if current is None and not self.has_consent(user_id, aid):
+            raise PublishError("Please confirm with the code we email you before putting this assistant on a website.")
+        origins = clean_origins(allowed_origins) if allowed_origins is not None else \
+            (current["allowed_origins"] if current else [])
+        now, snapshot = time.time(), json.dumps(build)
+        with self._conn() as c:
+            if current is None:
+                c.execute("INSERT INTO publications (assistant_id, user_id, site_key, snapshot_json, version, "
+                          "allowed_origins, status, published_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, 'live', ?, ?)",
+                          (aid, user_id, new_site_key(), snapshot, json.dumps(origins), now, now))
+                c.execute("DELETE FROM go_live_codes WHERE assistant_id = ? AND user_id = ?", (aid, user_id))  # used up
+            else:
+                c.execute("UPDATE publications SET snapshot_json = ?, version = version + 1, allowed_origins = ?, "
+                          "updated_at = ? WHERE assistant_id = ? AND user_id = ?",
+                          (snapshot, json.dumps(origins), now, aid, user_id))
+        return self.get(user_id, aid)
+
+    def update(self, user_id: int, aid: str, allowed_origins: list[str] | None = None, status: str | None = None) -> dict | None:
+        current = self.get(user_id, aid)
+        if current is None:
+            return None
+        sets, args = ["updated_at = ?"], [time.time()]
+        if allowed_origins is not None:
+            sets.append("allowed_origins = ?")
+            args.append(json.dumps(clean_origins(allowed_origins)))
+        if status is not None:
+            if status not in STATUSES:
+                raise PublishError("Status must be live or paused.")
+            sets.append("status = ?")
+            args.append(status)
+        with self._conn() as c:
+            c.execute(f"UPDATE publications SET {', '.join(sets)} WHERE assistant_id = ? AND user_id = ?", (*args, aid, user_id))
+        return self.get(user_id, aid)
+
+    def rotate_key(self, user_id: int, aid: str) -> dict | None:
+        with self._conn() as c:
+            cur = c.execute("UPDATE publications SET site_key = ?, updated_at = ? WHERE assistant_id = ? AND user_id = ?",
+                            (new_site_key(), time.time(), aid, user_id))
+        return self.get(user_id, aid) if cur.rowcount else None
+
+    def unpublish(self, user_id: int, aid: str) -> bool:
+        with self._conn() as c:
+            return c.execute("DELETE FROM publications WHERE assistant_id = ? AND user_id = ?", (aid, user_id)).rowcount == 1
+
+    def monthly_limit(self, aid: str) -> int:
+        with self._conn() as c:
+            paid = c.execute("SELECT 1 FROM assistant_billing WHERE assistant_id = ? AND status = 'active'", (aid,)).fetchone()
+        return PAID_MONTHLY_MESSAGES if paid else FREE_MONTHLY_MESSAGES
+
+    def usage(self, aid: str, now: float | None = None) -> dict:
+        with self._conn() as c:
+            r = c.execute("SELECT messages FROM publication_usage WHERE assistant_id = ? AND month = ?",
+                          (aid, _month(now))).fetchone()
+        used, limit = (r["messages"] if r else 0), self.monthly_limit(aid)
+        return {"used": used, "limit": limit, "left": max(0, limit - used)}
+
+    # ----------------------------------------------------------------- customer side
+    def by_key(self, site_key: str) -> dict | None:
+        """The live snapshot for a public key (no owner data beyond what customers need)."""
+        if not site_key or not site_key.startswith("pk_") or len(site_key) > 64:
+            return None
+        with self._conn() as c:
+            r = c.execute("SELECT * FROM publications WHERE site_key = ?", (site_key,)).fetchone()
+        if not r:
+            return None
+        return {**self._row(r), "build": json.loads(r["snapshot_json"])}
+
+    def take_message(self, aid: str, now: float | None = None) -> bool:
+        """Atomically count one customer message against this month's allowance."""
+        month, limit = _month(now), self.monthly_limit(aid)
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            r = c.execute("SELECT messages FROM publication_usage WHERE assistant_id = ? AND month = ?", (aid, month)).fetchone()
+            if (r["messages"] if r else 0) >= limit:
+                c.execute("ROLLBACK")
+                return False
+            c.execute("INSERT INTO publication_usage (assistant_id, month, messages) VALUES (?, ?, 1) "
+                      "ON CONFLICT(assistant_id, month) DO UPDATE SET messages = messages + 1", (aid, month))
+            c.execute("COMMIT")
+        return True
+
+    def refund_message(self, aid: str, now: float | None = None) -> None:
+        with self._conn() as c:
+            c.execute("UPDATE publication_usage SET messages = MAX(0, messages - 1) WHERE assistant_id = ? AND month = ?",
+                      (aid, _month(now)))

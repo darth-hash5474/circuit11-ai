@@ -1,0 +1,275 @@
+"""Publishing: taking an assistant out of the store and onto a real website. Fake model only."""
+import sqlite3
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from shelf import publishing
+from shelf.accounts import Store
+from shelf.catalog import LOCKED_GUARDRAILS
+from shelf.llm import FakeLLM, LLMError, SpendLedger
+from shelf.publishing import PublishError, launch_problems, normalize_origin
+from web.main import create_app
+
+H = {"x-agentshelf": "1"}
+SITE = "https://mysalon.example"
+READY = {"name": "Snip", "base": "scheduler", "personality": "friendly", "skills": ["book_meetings"],
+         "knowledge": [{"type": "faq", "label": "Hours", "text": "Open 9-6 Tue-Sat."}],
+         "guardrails": list(LOCKED_GUARDRAILS), "integrations": []}
+
+
+def say(reply="We're open 9 to 6, Tuesday to Saturday."):
+    return {"reply": reply, "used_knowledge": [1], "skills_used": [], "guardrails_triggered": []}
+
+
+class Env:
+    """An app with a fake model, a temp store, and a logged-in owner."""
+
+    def __init__(self, tmp_path, replies=(), llm_factory="fake"):
+        self.store = Store(tmp_path / "shelf.db")
+        self.llm = FakeLLM(list(replies))
+        factory = (lambda: self.llm) if llm_factory == "fake" else llm_factory
+        self.app = create_app(llm_factory=factory, budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5), store=self.store)
+        self.owner = self.signup("owner@example.com")
+        self.uid = self.owner.get("/api/me").json()["user"]["id"]
+
+    def signup(self, email):
+        c = TestClient(self.app)
+        assert c.post("/api/auth/signup", json={"email": email, "password": "correct horse 42"}, headers=H).status_code == 201
+        return c
+
+    def assistant(self, build=READY) -> str:
+        return self.owner.post("/api/assistants", json={"build": build}, headers=H).json()["id"]
+
+    def confirm(self, aid):
+        assert self.store.issue_go_live_code(self.uid, aid, "secret-code")
+        assert self.store.verify_go_live_code(self.uid, aid, "secret-code")
+
+    def publish(self, aid, sites=(SITE,)):
+        return self.owner.post(f"/api/assistants/{aid}/publish", json={"allowed_websites": list(sites)}, headers=H)
+
+    def live(self, aid, sites=(SITE,)) -> str:
+        self.confirm(aid)
+        r = self.publish(aid, sites)
+        assert r.status_code == 200, r.text
+        return r.json()["site_key"]
+
+    def chat(self, key, text="What are your hours?", origin=SITE):
+        visitor = TestClient(self.app)  # a stranger: no cookies, no x-agentshelf header
+        headers = {"origin": origin} if origin else {}
+        return visitor.post("/api/public/chat", json={"key": key, "messages": [{"role": "user", "content": text}]},
+                            headers=headers)
+
+
+# --------------------------------------------------------------------------- rules
+@pytest.mark.parametrize("raw,want", [
+    ("mysalon.com", "https://mysalon.com"),
+    ("https://www.MySalon.com/", "https://www.mysalon.com"),
+    ("http://localhost:8000", "http://localhost:8000"),
+    ("https://shop.example.co.uk", "https://shop.example.co.uk"),
+])
+def test_normalize_origin_ok(raw, want):
+    assert normalize_origin(raw) == want
+
+
+@pytest.mark.parametrize("raw", ["http://mysalon.com", "https://mysalon.com/page", "*.mysalon.com", "ftp://x.com",
+                                 "https://user@site.com", "not a site", "", "https://mysalon.com?x=1"])
+def test_normalize_origin_rejects(raw):
+    with pytest.raises(PublishError):
+        normalize_origin(raw)
+
+
+def test_launch_problems_in_plain_words():
+    probs = " ".join(launch_problems({**READY, "base": None, "personality": None, "knowledge": []}))
+    assert "Choose its job" in probs and "personality" in probs and "at least one piece of info" in probs
+    assert launch_problems(READY) == []
+
+
+# --------------------------------------------------------------------------- owner side
+def test_publish_needs_email_confirmation(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant()
+    r = env.publish(aid)
+    assert r.status_code == 400 and "code we email you" in r.json()["detail"]
+    env.confirm(aid)
+    r = env.publish(aid)
+    assert r.status_code == 200
+    pub = r.json()
+    assert pub["site_key"].startswith("pk_") and pub["version"] == 1 and pub["status"] == "live"
+    assert pub["allowed_origins"] == [SITE]
+    assert pub["usage"] == {"used": 0, "limit": publishing.FREE_MONTHLY_MESSAGES, "left": publishing.FREE_MONTHLY_MESSAGES}
+    assert pub["site_key"] in pub["embed_snippet"] and pub["hosted_url"].endswith(pub["site_key"])
+
+
+def test_stale_confirmation_is_not_enough(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant()
+    env.confirm(aid)
+    with sqlite3.connect(env.store.path) as c:
+        c.execute("UPDATE go_live_codes SET verified_at = ?", (time.time() - publishing.CONSENT_WINDOW_S - 5,))
+    assert env.publish(aid).status_code == 400
+
+
+def test_publish_needs_a_complete_setup(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant({**READY, "knowledge": []})
+    env.confirm(aid)
+    r = env.publish(aid)
+    assert r.status_code == 400 and "piece of info" in r.json()["detail"]
+
+
+def test_snapshot_is_frozen_until_update(tmp_path):
+    env = Env(tmp_path, [say(), say(), say()])
+    aid = env.assistant()
+    key = env.live(aid)
+    env.owner.put(f"/api/assistants/{aid}", json={"build": {**READY, "name": "Snippy"}}, headers=H)
+    env.chat(key)
+    assert "You are Snip," in env.llm.calls[-1]["system"]  # customers still get the published version
+    r = env.publish(aid)                                     # "update live version": no new code needed
+    assert r.status_code == 200 and r.json()["version"] == 2 and r.json()["site_key"] == key
+    env.chat(key)
+    assert "You are Snippy," in env.llm.calls[-1]["system"]
+
+
+def test_allowed_websites_validation(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant()
+    env.live(aid)
+    bad = env.owner.put(f"/api/assistants/{aid}/publication", json={"allowed_websites": ["http://mysalon.com"]}, headers=H)
+    assert bad.status_code == 400 and "https://" in bad.json()["detail"]
+    many = [f"site{i}.example.com" for i in range(11)]
+    assert env.owner.put(f"/api/assistants/{aid}/publication", json={"allowed_websites": many}, headers=H).status_code == 400
+
+
+def test_other_users_cant_touch_publishing(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant()
+    env.live(aid)
+    bob = env.signup("bob@example.com")
+    assert bob.post(f"/api/assistants/{aid}/publish", json={}, headers=H).status_code == 404
+    assert bob.get(f"/api/assistants/{aid}/publication").status_code == 404
+    assert bob.put(f"/api/assistants/{aid}/publication", json={"status": "paused"}, headers=H).status_code == 404
+    assert bob.post(f"/api/assistants/{aid}/publication/new-key", headers=H).status_code == 404
+    assert bob.delete(f"/api/assistants/{aid}/publication", headers=H).status_code == 404
+    assert env.owner.get(f"/api/assistants/{aid}/publication").json()["status"] == "live"
+
+
+def test_owner_endpoints_need_login_and_header(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant()
+    anon = TestClient(env.app)
+    assert anon.post(f"/api/assistants/{aid}/publish", json={}, headers=H).status_code == 401
+    assert env.owner.post(f"/api/assistants/{aid}/publish", json={}).status_code == 403
+
+
+def test_paid_subscription_counts_as_consent_and_raises_the_allowance(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant()
+    with sqlite3.connect(env.store.path) as c:
+        c.execute("INSERT INTO assistant_billing (assistant_id, user_id, status, updated_at) VALUES (?, ?, 'active', ?)",
+                  (aid, env.uid, time.time()))
+    r = env.publish(aid)
+    assert r.status_code == 200 and r.json()["usage"]["limit"] == publishing.PAID_MONTHLY_MESSAGES
+
+
+# --------------------------------------------------------------------------- customer side
+def test_customer_chat_on_an_allowed_site(tmp_path):
+    env = Env(tmp_path, [say()])
+    key = env.live(env.assistant())
+    r = env.chat(key)
+    assert r.status_code == 200 and r.json() == {"reply": "We're open 9 to 6, Tuesday to Saturday."}
+    assert r.headers["access-control-allow-origin"] == SITE
+    system = env.llm.calls[0]["system"]
+    assert "real customers" in system and "Never say anything was booked" in system and "AI assistant" in system
+
+
+def test_other_websites_and_scripts_are_refused(tmp_path):
+    env = Env(tmp_path, [say()])
+    key = env.live(env.assistant())
+    other = env.chat(key, origin="https://evil.example")
+    assert other.status_code == 403 and "access-control-allow-origin" not in other.headers
+    assert env.chat(key, origin=None).status_code == 403
+    assert env.llm.calls == []
+
+
+def test_hosted_page_origin_is_always_allowed(tmp_path):
+    env = Env(tmp_path, [say()])
+    key = env.live(env.assistant(), sites=())
+    assert env.chat(key, origin="http://testserver").status_code == 200
+
+
+def test_unknown_key_pause_resume_rotate_unpublish(tmp_path):
+    env = Env(tmp_path, [say(), say()])
+    aid = env.assistant()
+    key = env.live(aid)
+    assert env.chat("pk_nope").status_code == 404
+    env.owner.put(f"/api/assistants/{aid}/publication", json={"status": "paused"}, headers=H)
+    paused = env.chat(key)
+    assert paused.status_code == 423 and "taking a break" in paused.json()["error"]
+    env.owner.put(f"/api/assistants/{aid}/publication", json={"status": "live"}, headers=H)
+    assert env.chat(key).status_code == 200
+    new_key = env.owner.post(f"/api/assistants/{aid}/publication/new-key", headers=H).json()["site_key"]
+    assert new_key != key and env.chat(key).status_code == 404 and env.chat(new_key).status_code == 200
+    assert env.owner.delete(f"/api/assistants/{aid}/publication", headers=H).status_code == 200
+    assert env.chat(new_key).status_code == 404
+    assert env.owner.get(f"/api/assistants/{aid}/publication").json() == {"published": False}
+
+
+def test_monthly_allowance_and_failed_replies_dont_count(tmp_path, monkeypatch):
+    monkeypatch.setattr(publishing, "FREE_MONTHLY_MESSAGES", 2)
+    env = Env(tmp_path, [LLMError("AI error 529"), say(), say()])
+    aid = env.assistant()
+    key = env.live(aid)
+    assert env.chat(key).status_code == 503                      # failed reply: refunded
+    assert env.owner.get(f"/api/assistants/{aid}/publication").json()["usage"]["used"] == 0
+    assert env.chat(key).status_code == 200 and env.chat(key).status_code == 200
+    full = env.chat(key)
+    assert full.status_code == 429 and "message limit" in full.json()["error"]
+
+
+def test_per_visitor_limit(tmp_path):
+    env = Env(tmp_path, [say()] * 20)
+    key = env.live(env.assistant())
+    codes = [env.chat(key).status_code for _ in range(16)]
+    assert codes[:15] == [200] * 15 and codes[15] == 429
+
+
+def test_no_ai_means_friendly_unavailable_and_nothing_counted(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")   # blank, not deleted: deleting would let .env refill it
+    env = Env(tmp_path, llm_factory=None)
+    aid = env.assistant()
+    key = env.live(aid)
+    r = env.chat(key)
+    assert r.status_code == 503 and "contact the business directly" in r.json()["error"]
+    assert env.owner.get(f"/api/assistants/{aid}/publication").json()["usage"]["used"] == 0
+
+
+def test_preflight(tmp_path):
+    env = Env(tmp_path)
+    r = TestClient(env.app).options("/api/public/chat", headers={"origin": SITE, "access-control-request-method": "POST"})
+    assert r.status_code == 204 and r.headers["access-control-allow-origin"] == SITE
+    assert "POST" in r.headers["access-control-allow-methods"]
+
+
+def test_deleting_the_assistant_takes_it_offline(tmp_path):
+    env = Env(tmp_path, [say()])
+    aid = env.assistant()
+    key = env.live(aid)
+    assert env.owner.delete(f"/api/assistants/{aid}", headers=H).status_code == 200
+    assert env.chat(key).status_code == 404
+
+
+def test_customer_messages_are_size_limited(tmp_path):
+    env = Env(tmp_path)
+    key = env.live(env.assistant())
+    assert env.chat(key, text="x" * 1001).status_code == 422
+
+
+def test_tests_never_load_the_real_env_file(monkeypatch):
+    import os
+
+    from web.main import load_dotenv
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    load_dotenv()
+    assert not os.environ.get("ANTHROPIC_API_KEY")
