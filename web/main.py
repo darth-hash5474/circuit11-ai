@@ -1019,8 +1019,41 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             pubs.refund_message(pub["assistant_id"])
             return live_error("The assistant isn't available right now. Please contact the business directly.", 503, origin)
         pubs.log_question(pub["assistant_id"], messages[-1]["content"], result["reply"], result["answered"])
+        tell_owner_about_usage(pub, request)
         offer = "handoff" in pub["build"].get("skills", []) and not result["answered"]
         return cors(JSONResponse({"reply": result["reply"], "offer_message": offer}), origin)
+
+    def tell_owner_about_usage(pub: dict, request: Request) -> None:
+        """Email the owner once a month at 80% and at 100% of their customer messages."""
+        aid = pub["assistant_id"]
+        level = pubs.usage_notice_due(aid)
+        owner = db.get_user(pub["user_id"]) if level else None
+        if not owner or not mail_ready():
+            return
+        u = pubs.usage(aid)
+        name = public_profile(pub)["name"]
+        free = u["limit"] < 2000
+        if level == 100:
+            subject = f"{name} is out of customer messages this month"
+            lead = (f"{name} has answered all {u['limit']} customer messages for this month. Until next month, "
+                    "customers who open the chat are asked to contact you directly.")
+        else:
+            subject = f"{name} has used {u['used']} of {u['limit']} customer messages"
+            lead = f"{name} has answered {u['used']} of its {u['limit']} customer messages this month."
+        text = (f"{lead}\n\n" + ("Upgrade from your shelf to get 2,000 messages a month: " if free
+                                    else "Your shelf: ") + f"{site_base(request)}/#/shelf\n\n"
+                "You're getting this because you have an assistant on your website. We'll only email about this "
+                "at most twice a month.")
+
+        def deliver():
+            try:
+                send_mail(owner["email"], subject, text)
+            except EmailDeliveryError:
+                pass   # the shelf shows the same warning
+        if alert_background:
+            threading.Thread(target=deliver, name="usage-email", daemon=True).start()
+        else:
+            deliver()
 
     customer_message_limits = RateLimiter(per_window=3, window_s=3600, per_day=10)   # per visitor, per site key
 

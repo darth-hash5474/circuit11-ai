@@ -76,6 +76,12 @@ CREATE TABLE IF NOT EXISTS publication_spend (
     usd REAL NOT NULL DEFAULT 0,
     PRIMARY KEY (assistant_id, day)
 );
+CREATE TABLE IF NOT EXISTS usage_notices (
+    assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+    month TEXT NOT NULL,
+    level INTEGER NOT NULL,
+    PRIMARY KEY (assistant_id, month, level)
+);
 CREATE TABLE IF NOT EXISTS publication_usage (
     assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
     month TEXT NOT NULL,
@@ -318,6 +324,22 @@ class Publisher:
     def clear_questions(self, aid: str) -> None:
         with self._conn() as c:
             c.execute("DELETE FROM chat_questions WHERE assistant_id = ?", (aid,))
+
+    # ----------------------------------------------------------------- running-low emails
+    def usage_notice_due(self, aid: str, now: float | None = None) -> int | None:
+        """80 or 100 if this assistant just reached that share of its monthly messages and the owner hasn't
+        been told yet this month. Claims the notice, so it's only ever returned once per month."""
+        u = self.usage(aid, now)
+        level = 100 if u["used"] >= u["limit"] else 80 if u["used"] >= 0.8 * u["limit"] else None
+        if level is None:
+            return None
+        with self._conn() as c:
+            claimed = c.execute("INSERT OR IGNORE INTO usage_notices (assistant_id, month, level) VALUES (?, ?, ?)",
+                                (aid, _month(now), level)).rowcount
+            if level == 100:   # reaching 100% also counts as the 80% notice
+                c.execute("INSERT OR IGNORE INTO usage_notices (assistant_id, month, level) VALUES (?, ?, 80)",
+                          (aid, _month(now)))
+        return level if claimed else None
 
     # ----------------------------------------------------------------- per-assistant daily spending
     def daily_cap_usd(self, aid: str) -> float:

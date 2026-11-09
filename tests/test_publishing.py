@@ -568,3 +568,41 @@ def test_paid_assistants_get_a_higher_daily_limit_and_it_resets(tmp_path):
         c.execute("INSERT INTO assistant_billing (assistant_id, user_id, status, updated_at) VALUES (?, ?, 'active', 0)",
                   (aid, env.uid))
     assert pubs.daily_cap_usd(aid) == publishing.PAID_DAILY_USD and not pubs.over_daily_cap(aid, now=now)
+
+
+# ------------------------------------------------------------------ running-low emails
+def test_owner_is_emailed_at_80_and_100_percent_once_a_month(tmp_path, monkeypatch):
+    monkeypatch.setattr(publishing, "FREE_MONTHLY_MESSAGES", 5)
+    mail = []
+    store = Store(tmp_path / "shelf.db")
+    app = create_app(llm_factory=lambda: FakeLLM([say() for _ in range(6)]),
+                     budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5), store=store,
+                     mailer=lambda to, subject, text: mail.append((to, subject, text)), alert_background=False)
+    env = Env.__new__(Env)
+    env.store, env.app = store, app
+    env.owner = env.signup("owner@example.com")
+    env.uid = env.owner.get("/api/me").json()["user"]["id"]
+    key = env.live(env.assistant())
+    for _ in range(3):
+        assert env.chat(key).status_code == 200
+    assert mail == []                                      # 3 of 5: nothing yet
+    assert env.chat(key).status_code == 200                # 4 of 5 = 80%
+    assert len(mail) == 1 and "4 of 5" in mail[0][1] and "Upgrade" in mail[0][2]
+    assert env.chat(key).status_code == 200                # 5 of 5 = 100%
+    assert len(mail) == 2 and "out of customer messages" in mail[1][1]
+    assert env.chat(key).status_code == 429                # over the limit: no more emails
+    assert len(mail) == 2 and all(m[0] == "owner@example.com" for m in mail)
+
+
+def test_usage_notices_reset_each_month(tmp_path, monkeypatch):
+    monkeypatch.setattr(publishing, "FREE_MONTHLY_MESSAGES", 5)
+    env = Env(tmp_path)
+    aid = env.assistant()
+    pubs = publishing.Publisher(env.store)
+    june, july = 1_780_000_000, 1_780_000_000 + 31 * 86400
+    for _ in range(4):
+        pubs.take_message(aid, now=june)
+    assert pubs.usage_notice_due(aid, now=june) == 80 and pubs.usage_notice_due(aid, now=june) is None
+    for _ in range(4):
+        pubs.take_message(aid, now=july)
+    assert pubs.usage_notice_due(aid, now=july) == 80
