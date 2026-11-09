@@ -475,3 +475,8 @@ body.no-scroll { overflow: hidden; }
 .launch .ok { color: var(--ok); font-weight: 650; font-size: 14px; }
 .launch .error { color: #B42318; font-size: 14px; }
 @media (prefers-color-scheme: dark) { .launch .error { color: #FF938A; } }
+
+.usage-nudge { margin: 8px 0 0; padding: 7px 10px; border-radius: 10px; font-size: 13px; font-weight: 600;
+  background: color-mix(in srgb, #F2A900 12%, transparent); border: 1px solid color-mix(in srgb, #F2A900 40%, transparent); color: #9A6B00; }
+.usage-nudge.out { background: color-mix(in srgb, var(--danger, #D64545) 10%, transparent); border-color: color-mix(in srgb, var(--danger, #D64545) 40%, transparent); color: var(--danger, #B83232); }
+@media (prefers-color-scheme: dark) { .usage-nudge { color: #F2C14E; } }

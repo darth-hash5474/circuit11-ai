@@ -115,3 +115,4 @@ a { color: inherit; }
   .assistant-section { width: calc(100% - 32px); }
   .business-footer { align-items: flex-start; flex-direction: column; gap: 6px; padding: 16px; }
 }
+.build-like { display: inline-block; margin: 12px 0 0 14px; color: var(--demo-ink, inherit); font-size: 14px; font-weight: 700; text-underline-offset: 3px; }

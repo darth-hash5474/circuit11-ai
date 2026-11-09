@@ -37,6 +37,23 @@ let saveRevision = 0;
 let openBoothAfterLoad = false;
 let boothFromShelf = false;
 let routeVersion = 0;
+let openStepAfterLoad = null;  // e.g. 3 = the Info step, after copying a demo
+
+// "Build one like this" from the Demo Lab survives a trip through login/signup.
+const PENDING_DEMO = "cortexmods_pending_demo";
+function rememberDemo(id) { try { sessionStorage.setItem(PENDING_DEMO, id); } catch (_) {} }
+function takeDemo() {
+  try { const id = sessionStorage.getItem(PENDING_DEMO); sessionStorage.removeItem(PENDING_DEMO); return id; }
+  catch (_) { return null; }
+}
+
+async function startFromDemo(scenario) {
+  const item = await apiJSON("/api/assistants/from-demo", { method: "POST", body: { scenario } });
+  openStepAfterLoad = STEPS.findIndex((s) => s.id === "knowledge");
+  window.location.replace(`#/build/${encodeURIComponent(item.id)}`);  // Back won't make a second copy
+  const hints = (item.info_hints || []).join(", ");
+  toast(`Copied the setup from ${item.from_demo}. Now add your own info` + (hints ? `, like: ${hints}.` : "."), 7000);
+}
 let verificationAssistantId = null;
 
 // ------------------------------------------------------------------ state
@@ -172,8 +189,18 @@ async function route() {
   const parts = path.split("/").filter(Boolean);
   try {
     if (!currentUser) {
+      if (parts[0] === "new" && parts[1]) {
+        rememberDemo(parts[1]);
+        setAuthMode("signup");
+        toast("Create a free account (or log in) and we'll set up your copy.", 5000);
+      }
       if (parts[0] !== "login") window.location.hash = "#/login";
       showView("auth");
+      return;
+    }
+    if (parts[0] === "new" && parts[1]) {
+      takeDemo();
+      await startFromDemo(parts[1]);
       return;
     }
     if (parts[0] === "build" && parts[1]) {
@@ -182,6 +209,8 @@ async function route() {
       assistantId = item.id;
       state = sanitize(item.build);
       state.step = 0;
+      if (openStepAfterLoad != null && openStepAfterLoad >= 0) state.step = openStepAfterLoad;
+      openStepAfterLoad = null;
       figureKeys = null;
       showView("workshop");
       render();
@@ -210,7 +239,7 @@ async function route() {
     if (version !== routeVersion) return;
     if (err.status === 401) return;
     toast(err.message);
-    if (parts[0] === "build") {
+    if (parts[0] === "build" || parts[0] === "new") {
       window.location.hash = "#/shelf";
     } else {
       showView("shelf");
@@ -372,6 +401,19 @@ function renderShelf() {
       actions.append(button);
     });
     details.append(title, summary, actions);
+    const use = item.website && item.website.usage;
+    if (use && use.used >= 0.8 * use.limit) {
+      const nudge = document.createElement("p");
+      const out = use.used >= use.limit;
+      nudge.className = `usage-nudge${out ? " out" : ""}`;
+      const free = use.limit <= 50;
+      nudge.textContent = out
+        ? `Out of customer messages this month (${use.used} of ${use.limit}). Customers are asked to contact you directly` +
+          (free ? ". Upgrade for 2,000 a month." : " until next month.")
+        : `Almost out of customer messages (${use.used} of ${use.limit} this month).` +
+          (free ? " Upgrade for 2,000 a month." : "");
+      details.append(nudge);
+    }
     if (verificationAssistantId === item.id) {
       const form = document.createElement("form");
       form.className = "go-live-form";
@@ -1040,12 +1082,12 @@ function downloadBuild() {
 
 // ------------------------------------------------------------------ toast
 let toastTimer = null;
-function toast(msg) {
+function toast(msg, ms = 2200) {
   const t = $("toast");
   t.textContent = msg;
   t.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+  toastTimer = setTimeout(() => t.classList.remove("show"), ms);
 }
 
 // ------------------------------------------------------------------ wiring
@@ -1074,7 +1116,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
       currentUser = result.user;
       $("auth-password").value = "";
-      window.location.hash = "#/shelf";
+      const demo = takeDemo();
+      window.location.hash = demo ? `#/new/${encodeURIComponent(demo)}` : "#/shelf";
       route();
     } catch (err) {
       showAuthError(err.message);

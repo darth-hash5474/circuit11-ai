@@ -140,3 +140,14 @@ def offline_reply(scenario_id: str, message: str) -> str:
         f"I'm the practice assistant for {scenario['business']}. I can help with "
         "the information shown on this demo site, or you can ask for a team member."
     )
+
+
+def starter_from_scenario(scenario_id: str) -> tuple[dict, list[str]] | None:
+    """A new owner's starting point copied from a demo: the job, personality, skills, and rules,
+    but NOT the fictional business's info (that would make a real assistant state made-up facts).
+    Returns (build, info_hints): the hints are the kinds of info the demo used, e.g. "Store hours"."""
+    demo = scenario_build(scenario_id)
+    if demo is None:
+        return None
+    hints = [label for _, label, _ in SCENARIOS[scenario_id]["knowledge"]]
+    return {**demo, "name": "", "knowledge": []}, hints

@@ -28,7 +28,7 @@ from shelf.demo import demo_reply
 from shelf.emailer import EmailDeliveryError, resend_configured, send_go_live_code
 from shelf.llm import LLM, BudgetExceeded, ClaudeLLM, LLMError, SpendLedger
 from shelf.publishing import PublishError, Publisher, launch_problems
-from shelf.scenarios import SCENARIOS, offline_reply, scenario_build
+from shelf.scenarios import SCENARIOS, offline_reply, scenario_build, starter_from_scenario
 from shelf.tech import ask_tech
 
 HERE = Path(__file__).resolve().parent
@@ -114,6 +114,10 @@ class PublishIn(BaseModel):
 class PublicationUpdateIn(BaseModel):
     allowed_websites: list[str] | None = Field(default=None, max_length=20)
     status: Literal["live", "paused"] | None = None
+
+
+class FromDemoIn(BaseModel):
+    scenario: str = Field(min_length=1, max_length=40)
 
 
 class LaunchIn(BaseModel):
@@ -371,6 +375,20 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             return db.create_assistant(user["id"], body.build_dict())
         except AccountError as exc:
             raise HTTPException(400, str(exc)) from None
+
+    @app.post("/api/assistants/from-demo", status_code=201)
+    def create_from_demo(request: Request, body: FromDemoIn):
+        """"Build one like this": copy a demo's setup (not its made-up info) onto the owner's shelf."""
+        user = require_user(request)
+        starter = starter_from_scenario(body.scenario)
+        if starter is None:
+            raise HTTPException(404, "That sample business doesn't exist.")
+        build, hints = starter
+        try:
+            item = db.create_assistant(user["id"], build)
+        except AccountError as exc:
+            raise HTTPException(400, str(exc)) from None
+        return {**item, "info_hints": hints, "from_demo": SCENARIOS[body.scenario]["business"]}
 
     @app.get("/api/assistants/{aid}")
     def get_assistant(request: Request, aid: str):

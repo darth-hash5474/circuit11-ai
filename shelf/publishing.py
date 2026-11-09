@@ -210,7 +210,8 @@ class Publisher:
         """{assistant_id: {"status", "version"}} for the shelf list."""
         with self._conn() as c:
             rows = c.execute("SELECT assistant_id, status, version FROM publications WHERE user_id = ?", (user_id,)).fetchall()
-        return {r["assistant_id"]: {"status": r["status"], "version": r["version"]} for r in rows}
+        return {r["assistant_id"]: {"status": r["status"], "version": r["version"], "usage": self.usage(r["assistant_id"])}
+                for r in rows}
 
     # ----------------------------------------------------------------- customer side
     def by_key(self, site_key: str) -> dict | None:

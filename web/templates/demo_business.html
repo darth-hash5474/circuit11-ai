@@ -24,7 +24,8 @@
         <h1>{{ scenario.headline }}</h1>
         <p class="hero-intro">{{ scenario.intro }}</p>
         <a class="hero-cta" href="#assistant">Chat with our helper <span aria-hidden="true">↗</span></a>
-        <p class="hero-note">A fictional business, built to try an Cortex Mods assistant.</p>
+        <a class="build-like" href="/#/new/{{ scenario.id }}">Build one like this for my business</a>
+        <p class="hero-note">A fictional business, built to try a Cortex Mods assistant.</p>
       </div>
       <div class="hero-art" aria-hidden="true">
         <div class="sun"></div><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
@@ -65,6 +66,6 @@
       </section>
     </section>
   </main>
-  <footer class="business-footer"><a href="/demos">← All sample businesses</a><span>Cortex Mods Demo Lab · fictional test site</span></footer>
+  <footer class="business-footer"><a href="/demos">← All sample businesses</a><a href="/#/new/{{ scenario.id }}">Build one like this, free</a><span>Cortex Mods Demo Lab · fictional test site</span></footer>
 </body>
 </html>

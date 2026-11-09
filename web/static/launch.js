@@ -142,6 +142,10 @@ function renderManage(pub) {
   fill.style.setProperty("--pct", `${Math.min(100, Math.round((100 * u.used) / Math.max(1, u.limit)))}%`);
   meter.append(fill);
   const usage = lSection("This month", lEl("p", "small", `${u.used} of ${u.limit} customer messages used`), meter,
+    u.used >= u.limit ? lEl("p", "usage-nudge out", "You're out of messages this month. Customers are asked to contact " +
+      "you directly" + (u.limit <= 50 ? ". Upgrade from your shelf for 2,000 a month." : " until next month.")) :
+    u.used >= 0.8 * u.limit ? lEl("p", "usage-nudge", `Only ${u.left} left this month.` +
+      (u.limit <= 50 ? " Upgrade from your shelf for 2,000 a month." : "")) : null,
     u.limit <= 50 ? lEl("p", "muted tiny", "Free plan. Upgrade from your shelf for 2,000 messages a month.") : null);
 
   const snippet = lSection("Add the chat bubble to your website",

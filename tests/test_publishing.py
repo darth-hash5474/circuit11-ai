@@ -374,7 +374,9 @@ def test_free_launch_end_to_end_without_stripe(tmp_path):
     again = env.owner.post(f"/api/assistants/{aid}/launch", json={"code": code}, headers=H)
     assert again.status_code == 400
     shelf = {a["id"]: a for a in env.owner.get("/api/assistants").json()["assistants"]}
-    assert shelf[aid]["website"] == {"status": "live", "version": 1}
+    assert shelf[aid]["website"] == {"status": "live", "version": 1,
+                                     "usage": {"used": 1, "limit": publishing.FREE_MONTHLY_MESSAGES,
+                                               "left": publishing.FREE_MONTHLY_MESSAGES - 1}}
 
 
 def test_launch_refuses_incomplete_setups_and_bad_sites(tmp_path):
@@ -405,3 +407,35 @@ def test_launch_is_owner_only(tmp_path):
     assert bob.post(f"/api/assistants/{aid}/launch/send-code", headers=H).status_code == 404
     assert bob.get(f"/api/assistants/{aid}/launch-check").status_code == 404
     assert env.sent == []
+
+
+# ------------------------------------------------------------------ build one like this (Demo Lab)
+def test_from_demo_copies_setup_but_not_the_fictional_info(tmp_path):
+    from shelf.scenarios import SCENARIOS, scenario_build
+    env = Env(tmp_path)
+    r = env.owner.post("/api/assistants/from-demo", json={"scenario": "scheduler"}, headers=H)
+    assert r.status_code == 201
+    item = r.json()
+    demo = scenario_build("scheduler")
+    assert item["build"]["base"] == demo["base"] and item["build"]["personality"] == demo["personality"]
+    assert item["build"]["skills"] == demo["skills"]
+    assert item["build"]["knowledge"] == [] and item["build"]["name"] == ""
+    assert item["info_hints"] == [label for _, label, _ in SCENARIOS["scheduler"]["knowledge"]]
+    assert item["from_demo"] == SCENARIOS["scheduler"]["business"]
+    shelf = env.owner.get("/api/assistants").json()
+    assert any(a["id"] == item["id"] for a in shelf["assistants"])
+    # Without its own info it can't go online yet.
+    check = env.owner.get(f"/api/assistants/{item['id']}/launch-check").json()
+    assert not check["ready"]
+
+
+def test_from_demo_rejects_unknown_scenarios_and_needs_login(tmp_path):
+    env = Env(tmp_path)
+    assert env.owner.post("/api/assistants/from-demo", json={"scenario": "nope"}, headers=H).status_code == 404
+    assert TestClient(env.app).post("/api/assistants/from-demo", json={"scenario": "support"}, headers=H).status_code == 401
+
+
+def test_demo_pages_link_to_build_one_like_this(tmp_path):
+    env = Env(tmp_path)
+    page = env.owner.get("/demos/support").text
+    assert 'href="/#/new/support"' in page
