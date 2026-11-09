@@ -1444,6 +1444,16 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         install_email_limits.allow(limit_key)
         return {"sent": True, "to": user["email"]}
 
+    @app.get("/api/assistants/{aid}/install/check")
+    def install_check(request: Request, aid: str):
+        """"Check if it's working": has the widget loaded on one of the owner's sites?"""
+        user = require_user(request)
+        found(db.get_assistant(user["id"], aid))
+        if pubs.get(user["id"], aid) is None:
+            raise HTTPException(404, "This assistant isn't on a website yet.")
+        seen = pubs.sightings(aid)
+        return {"working": any(s["allowed"] for s in seen), "seen": seen}
+
     @app.put("/api/assistants/{aid}/publication")
     def update_publication(request: Request, aid: str, body: PublicationUpdateIn):
         user = require_user(request)
@@ -1561,8 +1571,11 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         if pub is None:
             return live_error("This assistant isn't available.", 404, origin)
         if not allowed_origin(request, pub):
+            pubs.record_sighting(pub["assistant_id"], origin, allowed=False)
             return JSONResponse({"error": "This assistant isn't set up for this website."}, status_code=403)
         own = origin.rstrip("/").lower() in own_origins(request)
+        if not own:
+            pubs.record_sighting(pub["assistant_id"], origin, allowed=True)
         pages = None if own else pages_for_origin(pub["allowed_origins"], origin)
         return cors(JSONResponse({**public_profile(pub), "pages": pages}), origin)
 

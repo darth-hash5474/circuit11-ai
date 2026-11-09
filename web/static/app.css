@@ -470,6 +470,8 @@ body.no-scroll { overflow: hidden; }
 .install-detail p { margin: 0; }
 .install-steps { margin: 0; padding-left: 20px; }
 .install-steps li { margin: 3px 0; }
+.install-check { display: grid; gap: 6px; justify-items: start; margin-top: 12px; }
+.install-check p { margin: 0; }
 .launch-copy { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 8px; }
 .launch-copy input, .launch-copy textarea { flex: 1; min-width: 0; font-size: 13px; }
 .launch-copy textarea { resize: none; }

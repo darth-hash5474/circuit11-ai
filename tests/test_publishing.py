@@ -737,3 +737,42 @@ def test_install_email_is_rate_limited_and_needs_email_setup(tmp_path, monkeypat
     other = plain.assistant()
     plain.live(other)
     assert plain.owner.post(f"/api/assistants/{other}/install/email", json={"platform": "wix"}, headers=H).status_code == 503
+
+
+def test_install_check_sees_the_widget_load_on_the_owners_site(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant()
+    key = env.live(aid)
+    check = lambda: env.owner.get(f"/api/assistants/{aid}/install/check").json()
+    assert check() == {"working": False, "seen": []}
+    visitor = TestClient(env.app)
+    visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "https://shop.mysalon.example"})
+    stray = check()
+    assert stray["working"] is False and stray["seen"][0]["origin"] == "https://shop.mysalon.example"
+    assert stray["seen"][0]["allowed"] is False                           # pasted on a site that isn't listed
+    visitor.get(f"/api/public/assistant?key={key}", headers={"origin": SITE})
+    visitor.get(f"/api/public/assistant?key={key}")                         # no origin: nothing recorded
+    visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "javascript:alert(1)"})
+    ok = check()
+    assert ok["working"] is True and [s["origin"] for s in ok["seen"]] == [SITE, "https://shop.mysalon.example"]
+    bob = env.signup("bob@example.com")
+    assert bob.get(f"/api/assistants/{aid}/install/check").status_code == 404
+    env.owner.post(f"/api/assistants/{aid}/publication/new-key", headers=H)  # the old code no longer works
+    assert check() == {"working": False, "seen": []}
+
+
+def test_install_sightings_are_throttled_and_capped(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant()
+    env.live(aid)
+    pubs = publishing.Publisher(env.store)
+    pubs.record_sighting(aid, SITE, True, now=1000)
+    pubs.record_sighting(aid, SITE, True, now=1030)                         # within a minute: not rewritten
+    assert pubs.sightings(aid)[0]["last_seen"] == 1000
+    pubs.record_sighting(aid, SITE, True, now=1100)
+    assert pubs.sightings(aid)[0]["last_seen"] == 1100
+    for i in range(publishing.SIGHTINGS_KEPT + 5):
+        pubs.record_sighting(aid, f"https://spam{i}.example", False, now=2000 + i)
+    seen = pubs.sightings(aid)
+    assert len(seen) == publishing.SIGHTINGS_KEPT + 1 and seen[0]["origin"] == f"https://spam{publishing.SIGHTINGS_KEPT + 4}.example"
+    assert any(s["origin"] == SITE and s["allowed"] for s in seen)          # junk can't push out the real site

@@ -230,7 +230,57 @@ function installSection(pub, id) {
     .then(([p, a]) => renderInstall(area, pub, id, p.platforms, a.assistants.filter((x) => x.website)))
     .catch((err) => area.replaceChildren(lEl("p", "error small", err.message)));
   return lSection("Add the chat bubble to your website",
-    lEl("p", "muted small", "You only do this once. After that, you pick which pages show the chat right here."), area);
+    lEl("p", "muted small", "You only do this once. After that, you pick which pages show the chat right here."), area,
+    installCheck(id));
+}
+
+// "Check if it's working": the widget reports in each time it loads, so after the owner opens their site we
+// can tell them it's hooked up. Keeps checking for about a minute so they have time to open the site.
+function installCheck(id) {
+  const box = lEl("div", "install-check");
+  const result = lEl("p", "small");
+  result.setAttribute("aria-live", "polite");
+  let timer = null;
+  const ago = (t) => {
+    const s = Math.max(0, Math.round(Date.now() / 1000 - t));
+    return s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} minutes ago` :
+      new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(t * 1000));
+  };
+  const show = (out) => {
+    const good = out.seen.filter((x) => x.allowed);
+    const stray = out.seen.filter((x) => !x.allowed);
+    if (good.length) {
+      result.className = "ok small";
+      result.textContent = `It's working! We saw it on ${good[0].origin} ${ago(good[0].last_seen)}.`;
+    } else if (stray.length) {
+      result.className = "error small";
+      result.textContent = `We found the code on ${stray[0].origin}, but that site isn't in your list under ` +
+        "\"Where the chat shows up\". Add it there and the chat will appear.";
+    } else {
+      result.className = "muted small";
+      result.textContent = "Not yet. Open your website in another tab (refresh it if it's already open). " +
+        "We'll keep checking for a minute.";
+    }
+    return good.length > 0;
+  };
+  const check = lButton("Check if it's working", "btn small", async () => {
+    clearInterval(timer);
+    const url = `/api/assistants/${encodeURIComponent(id)}/install/check`;
+    if (show(await apiJSON(url))) return;
+    let tries = 0;
+    timer = setInterval(async () => {
+      if (++tries > 12 || launchId !== id) {
+        clearInterval(timer);
+        if (launchId === id && !result.classList.contains("ok") && !result.classList.contains("error")) {
+          result.textContent = "We still haven't seen it. Check the code was saved and your site was published, then try again.";
+        }
+        return;
+      }
+      try { if (show(await apiJSON(url))) clearInterval(timer); } catch (_) { clearInterval(timer); }
+    }, 5000);
+  });
+  box.append(check, result);
+  return box;
 }
 
 function renderInstall(area, pub, id, platforms, liveAssistants) {

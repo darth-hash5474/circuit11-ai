@@ -41,6 +41,9 @@ PAID_DAILY_USD = float(os.environ.get("CORTEXMODS_ASSISTANT_DAILY_USD_PAID") or 
 QUESTION_LOG_DAYS = 30           # customer questions are kept this long, then deleted
 QUESTION_LOG_SHOWN = 100
 STATUSES = ("live", "paused")
+SIGHTING_EVERY_S = 60            # a busy site records at most one "seen it" per minute
+SIGHTINGS_KEPT = 20              # unlisted sites per assistant, newest first
+SIGHTING_DAYS = 90
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS publications (
@@ -84,6 +87,13 @@ CREATE TABLE IF NOT EXISTS usage_notices (
     level INTEGER NOT NULL,
     PRIMARY KEY (assistant_id, month, level)
 );
+CREATE TABLE IF NOT EXISTS widget_sightings (
+    assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+    origin TEXT NOT NULL,
+    allowed INTEGER NOT NULL,
+    last_seen REAL NOT NULL,
+    PRIMARY KEY (assistant_id, origin)
+);
 CREATE TABLE IF NOT EXISTS publication_usage (
     assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
     month TEXT NOT NULL,
@@ -94,6 +104,7 @@ CREATE TABLE IF NOT EXISTS publication_usage (
 
 _HOST_RE = re.compile(r"^(localhost|127\.0\.0\.1|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})$")
 _PATH_RE = re.compile(r"^(/[a-z0-9._~!$&'()+,;=:@%-]*)*$")
+_ORIGIN_RE = re.compile(r"^https?://[a-z0-9.-]+(:\d{1,5})?$")
 _RULE_RE = re.compile(r"^(https?)://(\*\.)?([^/]+)(/.*)?$")
 
 
@@ -304,6 +315,7 @@ class Publisher:
         with self._conn() as c:
             cur = c.execute("UPDATE publications SET site_key = ?, updated_at = ? WHERE assistant_id = ?",
                             (new_site_key(), time.time(), aid))
+            c.execute("DELETE FROM widget_sightings WHERE assistant_id = ?", (aid,))   # the old code stops working
         workspace_id = self.store.workspace_id_for_assistant(user_id, aid) if cur.rowcount else None
         if workspace_id is not None:
             self.store.log_audit(user_id, workspace_id, "publication.key_rotated", "assistant", aid)
@@ -312,6 +324,7 @@ class Publisher:
     def unpublish(self, user_id: int, aid: str) -> bool:
         with self._conn() as c:
             cur = c.execute("DELETE FROM publications WHERE assistant_id = ?", (aid,))
+            c.execute("DELETE FROM widget_sightings WHERE assistant_id = ?", (aid,))
         workspace_id = self.store.workspace_id_for_assistant(user_id, aid) if cur.rowcount else None
         if workspace_id is not None:
             self.store.log_audit(user_id, workspace_id, "assistant.unpublished", "assistant", aid)
@@ -367,6 +380,33 @@ class Publisher:
                       "ON CONFLICT(assistant_id, month) DO UPDATE SET messages = messages + 1", (aid, month))
             c.execute("COMMIT")
         return True
+
+    # ----------------------------------------------------------------- is the code on their site?
+    def record_sighting(self, aid: str, origin: str | None, allowed: bool, now: float | None = None) -> None:
+        """The widget loaded on this site (it asks for the bubble's name and color on every page view).
+        That's how "Check if it's working" knows the code was pasted in. Sites that aren't in the owner's
+        list are recorded too, so we can say "it's on shop.mysalon.com, but that site isn't in your list"."""
+        origin = (origin or "").rstrip("/").lower()
+        if len(origin) > 200 or not _ORIGIN_RE.match(origin):
+            return
+        now = now or time.time()
+        with self._conn() as c:
+            c.execute("INSERT INTO widget_sightings (assistant_id, origin, allowed, last_seen) VALUES (?, ?, ?, ?) "
+                      "ON CONFLICT(assistant_id, origin) DO UPDATE SET allowed = excluded.allowed, "
+                      "last_seen = excluded.last_seen WHERE last_seen < ? OR allowed != excluded.allowed",
+                      (aid, origin, int(allowed), now, now - SIGHTING_EVERY_S))
+            # Anyone can claim any origin outside a browser, so cap the unlisted ones (the owner's real sites
+            # can't be pushed out by junk).
+            c.execute("DELETE FROM widget_sightings WHERE assistant_id = ? AND (last_seen < ? OR (allowed = 0 AND "
+                      "origin NOT IN (SELECT origin FROM widget_sightings WHERE assistant_id = ? AND allowed = 0 "
+                      "ORDER BY last_seen DESC LIMIT ?)))",
+                      (aid, now - SIGHTING_DAYS * 86400, aid, SIGHTINGS_KEPT))
+
+    def sightings(self, aid: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute("SELECT origin, allowed, last_seen FROM widget_sightings WHERE assistant_id = ? "
+                             "ORDER BY last_seen DESC", (aid,)).fetchall()
+        return [{"origin": r["origin"], "allowed": bool(r["allowed"]), "last_seen": r["last_seen"]} for r in rows]
 
     # ----------------------------------------------------------------- what customers asked
     def log_question(self, aid: str, question: str, reply: str, answered: bool, now: float | None = None) -> None:
