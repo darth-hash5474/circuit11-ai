@@ -81,8 +81,25 @@ Before deploying:
    existing site. DNS and certificate changes can affect whatever currently uses that domain.
 
 The template runs one machine because SQLite and in-memory rate limits are not configured for
-multi-instance operation. Review authentication recovery, privacy/terms, backups, monitoring,
-customer-owned assistant publishing, and real integration execution before production use.
+multi-instance operation. Review monitoring and real integration execution before production use.
+
+## Backups
+
+Everything (accounts, assistants, subscriptions) lives in one SQLite file on the Fly volume, so it's
+protected two ways:
+
+1. **Fly volume snapshots.** Fly snapshots the `/data` disk daily; `fly.toml` keeps 14 days
+   (`snapshot_retention`). This covers losing the whole disk. List them with
+   `fly volumes list`, then `fly volumes snapshots list <volume-id>`. To restore, create a new volume
+   from a snapshot (`fly volumes create cortexmods_data --snapshot-id <id> --region <region>`) and
+   attach it to the machine.
+2. **Daily copies inside the app.** On Fly, the app writes `/data/backups/shelf-YYYY-MM-DD.db`
+   a minute after starting and then once a day, keeping the newest 7. Use these after a bad update.
+   To download one: `fly ssh sftp get /data/backups/shelf-YYYY-MM-DD.db`.
+   To restore one: stop traffic, copy it over `/data/shelf.db` (`fly ssh console`), and restart.
+
+Both live with Fly. For protection against losing the Fly account itself, download a copy now and
+then and keep it somewhere else.
 
 ## Try the business demo websites
 

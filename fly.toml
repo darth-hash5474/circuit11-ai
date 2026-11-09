@@ -29,6 +29,8 @@ primary_region = "iad"
 [[mounts]]
   source = "cortexmods_data"
   destination = "/data"
+  # Fly takes a daily snapshot of this disk; keep two weeks of them (see README "Backups").
+  snapshot_retention = 14
 
 [[vm]]
   size = "shared-cpu-1x"

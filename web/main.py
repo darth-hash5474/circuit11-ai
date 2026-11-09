@@ -179,6 +179,9 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     ledger = budget or SpendLedger.from_env()
     limits = limiter or RateLimiter()
     db = store or Store.from_env()
+    if store is None and (os.environ.get("FLY_APP_NAME") or os.environ.get("CORTEXMODS_BACKUPS") == "1"):
+        from shelf.backup import start_daily_backups
+        start_daily_backups(db.path, db.path.parent / "backups")
     pubs = Publisher(db)
     login_limits = RateLimiter(per_window=10, window_s=900, per_day=100)   # failed logins per IP
     signup_limits = RateLimiter(per_window=5, window_s=3600, per_day=20)   # signups per IP
