@@ -22,7 +22,10 @@ def send_email(to: str, subject: str, text: str) -> None:
     request = Request(
         "https://api.resend.com/emails",
         data=json.dumps({"from": sender, "to": [to], "subject": subject, "text": text}).encode(),
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        # Resend sits behind Cloudflare, which rejects urllib's default
+        # "Python-urllib/x.y" User-Agent with 403 (error code 1010).
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
+                 "User-Agent": "cortexmods/1.0"},
         method="POST",
     )
     try:
