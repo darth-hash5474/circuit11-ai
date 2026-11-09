@@ -27,7 +27,7 @@ from shelf.catalog import Build, PRICING, catalog, quote, readiness, validate
 from shelf.demo import demo_reply
 from shelf.emailer import EmailDeliveryError, resend_configured, send_go_live_code
 from shelf.llm import LLM, BudgetExceeded, ClaudeLLM, LLMError, SpendLedger
-from shelf.publishing import PublishError, Publisher
+from shelf.publishing import PublishError, Publisher, launch_problems
 from shelf.scenarios import SCENARIOS, offline_reply, scenario_build
 from shelf.tech import ask_tech
 
@@ -114,6 +114,11 @@ class PublishIn(BaseModel):
 class PublicationUpdateIn(BaseModel):
     allowed_websites: list[str] | None = Field(default=None, max_length=20)
     status: Literal["live", "paused"] | None = None
+
+
+class LaunchIn(BaseModel):
+    code: str = Field(min_length=1, max_length=100)
+    allowed_websites: list[str] = Field(default_factory=list, max_length=20)
 
 
 class LiveChatIn(BaseModel):
@@ -355,7 +360,9 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
 
     @app.get("/api/assistants")
     def list_assistants(request: Request):
-        return {"assistants": db.list_assistants(require_user(request)["id"])}
+        user = require_user(request)
+        websites = pubs.summary_for_user(user["id"])
+        return {"assistants": [{**item, "website": websites.get(item["id"])} for item in db.list_assistants(user["id"])]}
 
     @app.post("/api/assistants", status_code=201)
     def create_assistant(request: Request, body: AssistantIn):
@@ -633,6 +640,53 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             "embed_snippet": f'<script src="{base}/static/widget.js" data-cortexmods-key="{pub["site_key"]}" async></script>',
             "hosted_url": f"{base}/chat/{pub['site_key']}",
         }
+
+    # ------------------------------------------------------------- launch (free: email confirmation, no Stripe)
+    def email_configured() -> bool:
+        return email_sender is not None or resend_configured()
+
+    @app.get("/api/assistants/{aid}/launch-check")
+    def launch_check(request: Request, aid: str):
+        user = require_user(request)
+        assistant = found(db.get_assistant(user["id"], aid))
+        problems = launch_problems(assistant["build"])
+        return {"ready": not problems, "problems": problems, "email_ready": email_configured()}
+
+    @app.post("/api/assistants/{aid}/launch/send-code")
+    def launch_send_code(request: Request, aid: str):
+        """Step 1 of putting it online: email the owner a one-time code."""
+        user = require_user(request)
+        if not email_configured():
+            raise HTTPException(503, "Email isn't set up on this server yet, so we can't send a confirmation code.")
+        if not go_live_limits.allow(f"user:{user['id']}"):
+            raise HTTPException(429, "Too many codes requested. Please wait a few minutes.")
+        assistant = found(db.get_assistant(user["id"], aid))
+        problems = launch_problems(assistant["build"])
+        if problems:
+            raise HTTPException(400, "Almost ready. " + " ".join(problems))
+        code = secrets.token_urlsafe(24)
+        if not db.issue_go_live_code(user["id"], aid, code):
+            raise HTTPException(404, "That assistant isn't on your shelf.")
+        try:
+            send_code(user["email"], assistant["build"]["name"], code)
+        except EmailDeliveryError as exc:
+            raise HTTPException(502, str(exc)) from None
+        return {"sent": True, "to": user["email"], "expires_in": 600}
+
+    @app.post("/api/assistants/{aid}/launch")
+    def launch(request: Request, aid: str, body: LaunchIn):
+        """Step 2: the code confirms the owner wants it online; then publish the frozen snapshot."""
+        user = require_user(request)
+        if not go_live_verify_limits.allow(f"user:{user['id']}"):
+            raise HTTPException(429, "Too many code attempts. Please wait a few minutes.")
+        assistant = found(db.get_assistant(user["id"], aid))
+        if not db.verify_go_live_code(user["id"], aid, body.code.strip()):
+            raise HTTPException(400, "That code is wrong or expired. Request a new one and try again.")
+        try:
+            pub = pubs.publish(user["id"], aid, assistant["build"], body.allowed_websites)
+        except PublishError as exc:
+            raise HTTPException(400, str(exc)) from None
+        return publication_json(request, aid, pub)
 
     @app.post("/api/assistants/{aid}/publish")
     def publish(request: Request, aid: str, body: PublishIn):

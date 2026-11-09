@@ -204,7 +204,7 @@ async function route() {
     if (window.location.hash.includes("checkout=success")) {
       verificationAssistantId = null;
       renderShelf();
-      toast("Test checkout complete. Assistant deployment isn't available yet.");
+      toast("Subscription active. Your assistant can now answer up to 2,000 customer messages a month.");
     }
   } catch (err) {
     if (version !== routeVersion) return;
@@ -340,6 +340,7 @@ function renderShelf() {
         window.location.hash = `#/build/${encodeURIComponent(item.id)}`;
         if (window.location.hash === `#/build/${encodeURIComponent(item.id)}`) route();
       }],
+      [item.website ? "Website settings" : "Put on my website", () => openLaunch(item.id, title.textContent)],
       ["Duplicate", async () => {
         await apiJSON(`/api/assistants/${encodeURIComponent(item.id)}/duplicate`, { method: "POST", body: {} });
         await loadShelf();
@@ -348,7 +349,7 @@ function renderShelf() {
     ];
     const portalAvailable = ["active", "past_due", "unpaid", "incomplete", "canceled"].includes(item.billing_status);
     if (item.billing_status !== "active" && !["past_due", "unpaid", "incomplete"].includes(item.billing_status)) {
-      actionsList.push([item.billing_status === "checkout_pending" ? "Continue checkout" : "Go live", goLive]);
+      actionsList.push([item.billing_status === "checkout_pending" ? "Continue checkout" : "Upgrade", goLive]);
     }
     if (portalAvailable) actionsList.push(["Manage billing", manageBilling]);
     if (!["active", "past_due", "unpaid", "incomplete", "checkout_pending"].includes(item.billing_status)) {
@@ -434,7 +435,11 @@ function renderShelf() {
     edited.className = "assistant-edited";
     edited.textContent = `Edited ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" })
       .format(new Date(item.updated_at * 1000))}`;
-    meta.append(status, progress, monthly, edited);
+    const site = document.createElement("span");
+    site.className = `website-status ${item.website ? item.website.status : "off"}`;
+    site.textContent = !item.website ? "Not on a website" :
+      (item.website.status === "live" ? "On your website" : "Paused on website");
+    meta.append(site, status, progress, monthly, edited);
     row.append(thumb, details, meta);
     return row;
   }));
@@ -1135,7 +1140,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   $("take-home-btn").addEventListener("click", async () => {
     await saveNow();
-    window.location.hash = "#/shelf";
+    closeBox();
+    openLaunch(assistantId, state.name);
   });
   $("download-btn").addEventListener("click", downloadBuild);
   $("close-box-btn").addEventListener("click", closeBox);

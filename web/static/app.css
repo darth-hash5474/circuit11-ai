@@ -432,3 +432,46 @@ body.no-scroll { overflow: hidden; }
   .parts-in-use { padding: 10px 16px 14px; }
   .part-tile { width: 150px; }
 }
+
+/* =====================================================================
+   Put it on your website (launch panel)
+   ===================================================================== */
+.launch-overlay { position: fixed; inset: 0; z-index: 22; display: grid; place-items: center; padding: 16px;
+  background: rgba(15, 16, 20, .55); backdrop-filter: blur(4px); animation: fade .2s ease; }
+.launch-overlay[hidden] { display: none; }
+.launch { width: min(620px, 100%); max-height: 92vh; overflow-y: auto; padding: 0; }
+.launch-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 16px 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.launch-head h2 { margin: 0; font-size: 19px; letter-spacing: -0.02em; }
+.launch-body { padding: 6px 20px 20px; }
+.launch-sec { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.launch-sec:last-child { border-bottom: 0; }
+.launch-sec h3 { margin: 0 0 6px; font-size: 15px; }
+.launch-sec p { margin: 0 0 8px; }
+.launch-problems { margin: 6px 0 12px; padding-left: 20px; }
+.launch-problems li { margin: 4px 0; }
+.launch-sites { width: 100%; font-family: var(--mono); font-size: 13.5px; margin-bottom: 8px; }
+.launch-code { display: grid; gap: 8px; margin-top: 10px; }
+.launch-code .ok, .launch-code .error { margin: 0; }
+.launch-copy { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 8px; }
+.launch-copy input, .launch-copy textarea { flex: 1; min-width: 0; font-size: 13px; }
+.launch-copy textarea { resize: none; }
+.launch-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 0 4px; }
+.launch-meter { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 2px 0 8px; }
+.launch-meter span { display: block; height: 100%; width: var(--pct, 0%); background: var(--ok); border-radius: 99px; transition: width .4s ease; }
+.launch-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.btn.ghost.danger { color: #C0392B; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #C0392B 55%, transparent); }
+.btn.ghost.danger:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px #C0392B; }
+.mono { font-family: var(--mono); }
+
+.website-status { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); color: var(--muted); }
+.website-status.live { background: color-mix(in srgb, var(--ok) 14%, transparent); border-color: color-mix(in srgb, var(--ok) 40%, transparent); color: var(--ok); }
+.website-status.paused { background: color-mix(in srgb, #F2A900 14%, transparent); border-color: color-mix(in srgb, #F2A900 45%, transparent); color: #9A6B00; }
+@media (max-width: 560px) {
+  .launch-body { padding: 4px 16px 16px; }
+  .launch-head { padding: 14px 16px; }
+  .launch-copy { flex-direction: column; align-items: stretch; }
+}
+.launch .ok { color: var(--ok); font-weight: 650; font-size: 14px; }
+.launch .error { color: #B42318; font-size: 14px; }
+@media (prefers-color-scheme: dark) { .launch .error { color: #FF938A; } }

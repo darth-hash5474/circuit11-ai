@@ -10,6 +10,7 @@
   <script src="/static/icons.js" defer></script>
   <script src="/static/figure.js" defer></script>
   <script src="/static/app.js" defer></script>
+  <script src="/static/launch.js" defer></script>
 </head>
 <body>
   <header class="top">
@@ -153,6 +154,17 @@
   </div>
 
   <!-- The box: final step -->
+  <!-- Put an assistant on your website -->
+  <div class="launch-overlay" id="launch-overlay" hidden>
+    <div class="panel launch" role="dialog" aria-modal="true" aria-labelledby="launch-title">
+      <div class="launch-head">
+        <h2 id="launch-title">Put it on your website</h2>
+        <button class="icon-btn" id="launch-close" type="button" aria-label="Close"></button>
+      </div>
+      <div class="launch-body" id="launch-body" aria-live="polite"></div>
+    </div>
+  </div>
+
   <div class="box-overlay" id="box-overlay" hidden>
     <div class="box" role="dialog" aria-modal="true" aria-labelledby="box-name">
       <div class="box-top"><span class="box-brand">Cortex Mods</span><span class="box-age">For businesses of all sizes</span></div>
@@ -162,13 +174,13 @@
       <ul class="box-includes" id="box-includes"></ul>
       <div class="box-sticker"><span id="box-price"></span><small>/mo</small></div>
       <div class="box-actions">
-        <button class="btn" id="take-home-btn" type="button">Back to my shelf</button>
+        <button class="btn" id="take-home-btn" type="button">Put it on my website</button>
         <button class="btn ghost" id="box-try-btn" type="button">Try it first</button>
         <button class="btn ghost" id="download-btn" type="button">Save a copy</button>
         <button class="btn ghost" id="close-box-btn" type="button">Keep editing</button>
         <a class="btn ghost" href="#/shelf">Back to my shelf</a>
       </div>
-      <p class="muted tiny" id="box-note">Your assistant is saved on your shelf. Going live is coming soon.</p>
+      <p class="muted tiny" id="box-note">Your assistant is saved on your shelf. Putting it on your website is free for up to 50 customer messages a month.</p>
     </div>
   </div>
 

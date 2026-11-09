@@ -206,6 +206,12 @@ class Publisher:
         used, limit = (r["messages"] if r else 0), self.monthly_limit(aid)
         return {"used": used, "limit": limit, "left": max(0, limit - used)}
 
+    def summary_for_user(self, user_id: int) -> dict:
+        """{assistant_id: {"status", "version"}} for the shelf list."""
+        with self._conn() as c:
+            rows = c.execute("SELECT assistant_id, status, version FROM publications WHERE user_id = ?", (user_id,)).fetchall()
+        return {r["assistant_id"]: {"status": r["status"], "version": r["version"]} for r in rows}
+
     # ----------------------------------------------------------------- customer side
     def by_key(self, site_key: str) -> dict | None:
         """The live snapshot for a public key (no owner data beyond what customers need)."""

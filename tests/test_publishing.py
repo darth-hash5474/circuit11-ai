@@ -334,3 +334,74 @@ def test_embed_snippet_points_at_the_widget(tmp_path):
     pub = env.publish(aid).json()
     assert '/static/widget.js"' in pub["embed_snippet"] and f'data-cortexmods-key="{pub["site_key"]}"' in pub["embed_snippet"]
     assert TestClient(env.app).get(pub["hosted_url"].replace("http://testserver", "")).status_code == 200
+
+
+# --------------------------------------------------------------------------- step 3: free launch (email code, no Stripe)
+class LaunchEnv(Env):
+    """Env with a fake email sender that records codes instead of sending them."""
+
+    def __init__(self, tmp_path, replies=()):
+        self.sent = []
+        self.store = Store(tmp_path / "shelf.db")
+        self.llm = FakeLLM(list(replies))
+        self.app = create_app(llm_factory=lambda: self.llm, budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5),
+                              store=self.store, email_sender=lambda email, name, code: self.sent.append((email, code)))
+        self.owner = self.signup("owner@example.com")
+        self.uid = self.owner.get("/api/me").json()["user"]["id"]
+
+
+def test_launch_check(tmp_path):
+    env = LaunchEnv(tmp_path)
+    ready = env.owner.get(f"/api/assistants/{env.assistant()}/launch-check").json()
+    assert ready == {"ready": True, "problems": [], "email_ready": True}
+    not_ready = env.owner.get(f"/api/assistants/{env.assistant({**READY, 'knowledge': []})}/launch-check").json()
+    assert not_ready["ready"] is False and "piece of info" in " ".join(not_ready["problems"])
+
+
+def test_free_launch_end_to_end_without_stripe(tmp_path):
+    env = LaunchEnv(tmp_path, [say()])
+    aid = env.assistant()
+    sent = env.owner.post(f"/api/assistants/{aid}/launch/send-code", headers=H)
+    assert sent.status_code == 200 and sent.json()["to"] == "owner@example.com"
+    (to, code), = env.sent
+    assert to == "owner@example.com"
+    wrong = env.owner.post(f"/api/assistants/{aid}/launch", json={"code": "nope", "allowed_websites": [SITE]}, headers=H)
+    assert wrong.status_code == 400
+    r = env.owner.post(f"/api/assistants/{aid}/launch", json={"code": code, "allowed_websites": [SITE]}, headers=H)
+    assert r.status_code == 200 and r.json()["status"] == "live" and r.json()["allowed_origins"] == [SITE]
+    assert env.chat(r.json()["site_key"]).status_code == 200
+    # the code is single-use
+    again = env.owner.post(f"/api/assistants/{aid}/launch", json={"code": code}, headers=H)
+    assert again.status_code == 400
+    shelf = {a["id"]: a for a in env.owner.get("/api/assistants").json()["assistants"]}
+    assert shelf[aid]["website"] == {"status": "live", "version": 1}
+
+
+def test_launch_refuses_incomplete_setups_and_bad_sites(tmp_path):
+    env = LaunchEnv(tmp_path)
+    incomplete = env.assistant({**READY, "personality": None})
+    r = env.owner.post(f"/api/assistants/{incomplete}/launch/send-code", headers=H)
+    assert r.status_code == 400 and "personality" in r.json()["detail"] and env.sent == []
+    aid = env.assistant()
+    env.owner.post(f"/api/assistants/{aid}/launch/send-code", headers=H)
+    code = env.sent[-1][1]
+    bad = env.owner.post(f"/api/assistants/{aid}/launch", json={"code": code, "allowed_websites": ["http://x.com"]}, headers=H)
+    assert bad.status_code == 400 and "https://" in bad.json()["detail"]
+    # the confirmation still counts for 30 minutes, so fixing the address works without a new code
+    ok = env.owner.post(f"/api/assistants/{aid}/publish", json={"allowed_websites": ["x.com"]}, headers=H)
+    assert ok.status_code == 200
+
+
+def test_send_code_needs_email_setup(tmp_path):
+    env = Env(tmp_path)  # no email sender, and RESEND keys are blank in tests
+    r = env.owner.post(f"/api/assistants/{env.assistant()}/launch/send-code", headers=H)
+    assert r.status_code == 503 and "Email isn't set up" in r.json()["detail"]
+
+
+def test_launch_is_owner_only(tmp_path):
+    env = LaunchEnv(tmp_path)
+    aid = env.assistant()
+    bob = env.signup("bob@example.com")
+    assert bob.post(f"/api/assistants/{aid}/launch/send-code", headers=H).status_code == 404
+    assert bob.get(f"/api/assistants/{aid}/launch-check").status_code == 404
+    assert env.sent == []

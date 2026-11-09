@@ -1,0 +1,206 @@
+// "Put it on your website": the launch panel. Uses helpers from app.js ($, apiJSON, toast,
+// loadShelf, saveNow, sanitize, find, currentUser). All text goes in via textContent.
+"use strict";
+
+let launchId = null;
+
+function lEl(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function lButton(text, cls, onClick) {
+  const b = lEl("button", cls || "btn", text);
+  b.type = "button";
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await onClick(b); } catch (err) { toast(err.message); } finally { b.disabled = false; }
+  });
+  return b;
+}
+
+function lSection(title, ...children) {
+  const sec = lEl("section", "launch-sec");
+  if (title) sec.append(lEl("h3", null, title));
+  sec.append(...children.filter(Boolean));
+  return sec;
+}
+
+function websitesBox(values) {
+  const box = lEl("textarea", "launch-sites");
+  box.rows = 3;
+  box.placeholder = "https://mysalon.com\nhttps://www.mysalon.com";
+  box.setAttribute("aria-label", "Your website addresses, one per line");
+  box.value = (values || []).join("\n");
+  return box;
+}
+
+const siteLines = (box) => box.value.split("\n").map((s) => s.trim()).filter(Boolean);
+
+async function copyText(text, what) {
+  try { await navigator.clipboard.writeText(text); toast(`${what} copied`); }
+  catch (_) { toast("Couldn't copy automatically. Select the text and copy it."); }
+}
+
+function copyRow(value, what, multiline) {
+  const row = lEl("div", "launch-copy");
+  const field = lEl(multiline ? "textarea" : "input", "mono");
+  field.readOnly = true;
+  field.value = value;
+  if (multiline) field.rows = 3;
+  field.setAttribute("aria-label", what);
+  field.addEventListener("focus", () => field.select());
+  row.append(field, lButton("Copy", "btn small", () => copyText(value, what)));
+  return row;
+}
+
+async function openLaunch(id, name) {
+  launchId = id;
+  $("launch-title").textContent = `Put ${name || "your assistant"} on your website`;
+  $("launch-close").innerHTML = window.icon("x", 16);
+  $("launch-overlay").hidden = false;
+  document.body.classList.add("no-scroll");
+  $("launch-body").replaceChildren(lEl("p", "muted", "Loading…"));
+  try {
+    const pub = await apiJSON(`/api/assistants/${encodeURIComponent(id)}/publication`);
+    if (pub.published) renderManage(pub);
+    else renderSetup(await apiJSON(`/api/assistants/${encodeURIComponent(id)}/launch-check`));
+  } catch (err) {
+    $("launch-body").replaceChildren(lEl("p", "error", err.message));
+  }
+}
+
+function closeLaunch() {
+  $("launch-overlay").hidden = true;
+  document.body.classList.remove("no-scroll");
+  launchId = null;
+  if (typeof loadShelf === "function" && !$("shelf-view").hidden) loadShelf().catch(() => {});
+}
+
+// ------------------------------------------------------------------ not live yet
+function renderSetup(check) {
+  const body = $("launch-body");
+  const id = launchId;
+  if (!check.ready) {
+    const list = lEl("ul", "launch-problems");
+    check.problems.forEach((p) => list.append(lEl("li", null, p)));
+    body.replaceChildren(lSection("Almost ready", lEl("p", "muted", "Finish these first, then come back here:"), list,
+      lButton("Customize it", "btn", () => { closeLaunch(); window.location.hash = `#/build/${encodeURIComponent(id)}`; })));
+    return;
+  }
+  const sites = websitesBox([]);
+  const step1 = lSection("1. Where will the chat appear?",
+    lEl("p", "muted small", "Add your website addresses, one per line. The chat only works on these sites. " +
+      "You can leave this empty and use the ready-made chat page instead (you'll get its link next)."),
+    sites);
+
+  const codeArea = lEl("div", "launch-code");
+  const sendBtn = lButton("Email me a code", "btn", async () => {
+    const out = await apiJSON(`/api/assistants/${encodeURIComponent(id)}/launch/send-code`, { method: "POST", body: {} });
+    const code = lEl("input", "mono");
+    code.autocomplete = "one-time-code";
+    code.placeholder = "Paste the code from your email";
+    code.setAttribute("aria-label", "Confirmation code");
+    codeArea.replaceChildren(
+      lEl("p", "ok", `We sent a code to ${out.to}. It works for 10 minutes.`),
+      code,
+      lButton("Confirm and put it online", "btn", async () => {
+        if (!code.value.trim()) { toast("Paste the code from your email first."); return; }
+        const pub = await apiJSON(`/api/assistants/${encodeURIComponent(id)}/launch`,
+          { method: "POST", body: { code: code.value.trim(), allowed_websites: siteLines(sites) } });
+        toast("It's online! Copy the code below into your website.");
+        renderManage({ published: true, ...pub });
+      }));
+    code.focus();
+  });
+  const step2 = lSection("2. Confirm it's you",
+    lEl("p", "muted small", "We'll email a one-time code to make sure you want this assistant talking to real customers."),
+    check.email_ready ? sendBtn : lEl("p", "error", "Email isn't set up on this server yet, so we can't send a code."),
+    codeArea);
+  const plan = lEl("p", "muted tiny", "Free: up to 50 customer messages a month. Your setup is frozen when it goes " +
+    "online, so changes in the workshop reach customers only when you choose \"Update live version\".");
+  body.replaceChildren(step1, step2, plan);
+}
+
+// ------------------------------------------------------------------ live
+function renderManage(pub) {
+  const body = $("launch-body");
+  const id = launchId;
+  const url = (path) => `/api/assistants/${encodeURIComponent(id)}/${path}`;
+  const live = pub.status === "live";
+
+  const status = lEl("div", "launch-status");
+  status.append(lEl("span", `pill ${live ? "live" : ""}`, live ? "Live" : "Paused"),
+    lEl("span", "muted small", `Version ${pub.version} · updated ${new Intl.DateTimeFormat(undefined,
+      { dateStyle: "medium", timeStyle: "short" }).format(new Date(pub.updated_at * 1000))}`));
+
+  const u = pub.usage;
+  const meter = lEl("div", "launch-meter");
+  const fill = lEl("span");
+  fill.style.setProperty("--pct", `${Math.min(100, Math.round((100 * u.used) / Math.max(1, u.limit)))}%`);
+  meter.append(fill);
+  const usage = lSection("This month", lEl("p", "small", `${u.used} of ${u.limit} customer messages used`), meter,
+    u.limit <= 50 ? lEl("p", "muted tiny", "Free plan. Upgrade from your shelf for 2,000 messages a month.") : null);
+
+  const snippet = lSection("Add the chat bubble to your website",
+    lEl("p", "muted small", "Paste this line just before </body> on each page where you want the chat."),
+    copyRow(pub.embed_snippet, "Website code", true),
+    lEl("p", "muted tiny", "Using WordPress, Wix, or Squarespace? Paste it in your site's custom code or footer " +
+      "settings. If the bubble doesn't show up, your site's security settings may block it: ask your web designer " +
+      `to allow ${new URL(pub.hosted_url).origin}.`));
+
+  const page = lSection("Or share the ready-made chat page",
+    lEl("p", "muted small", "Link to it from Instagram, Google, a QR code, or an email."),
+    copyRow(pub.hosted_url, "Chat page link", false));
+  const open = lEl("a", "text-action", "Open the chat page");
+  open.href = pub.hosted_url;
+  open.target = "_blank";
+  open.rel = "noopener";
+  page.append(open);
+
+  const sites = websitesBox(pub.allowed_origins);
+  const sitesSec = lSection("Websites allowed to show the chat", sites,
+    lButton("Save websites", "btn small", async () => {
+      const out = await apiJSON(url("publication"), { method: "PUT", body: { allowed_websites: siteLines(sites) } });
+      toast("Websites saved");
+      renderManage({ published: true, ...out });
+    }));
+
+  const actions = lEl("div", "launch-actions");
+  actions.append(
+    lButton("Update live version", "btn", async () => {
+      if (typeof saveNow === "function") await saveNow();
+      const out = await apiJSON(url("publish"), { method: "POST", body: {} });
+      toast(`Customers now see version ${out.version}`);
+      renderManage({ published: true, ...out });
+    }),
+    lButton(live ? "Pause" : "Resume", "btn ghost", async () => {
+      const out = await apiJSON(url("publication"), { method: "PUT", body: { status: live ? "paused" : "live" } });
+      toast(live ? "Paused. Customers will be asked to contact you directly." : "It's live again");
+      renderManage({ published: true, ...out });
+    }),
+    lButton("New key", "btn ghost", async () => {
+      if (!window.confirm("Make a new key? The current website code and chat link stop working until you replace them.")) return;
+      const out = await apiJSON(url("publication/new-key"), { method: "POST", body: {} });
+      toast("New key made. Paste the new website code into your site.");
+      renderManage({ published: true, ...out });
+    }),
+    lButton("Take it off my website", "btn ghost danger", async () => {
+      if (!window.confirm("Take this assistant offline? The chat bubble and chat page stop working right away.")) return;
+      await apiJSON(url("publication"), { method: "DELETE", body: {} });
+      toast("Taken offline. It's back on your shelf.");
+      renderSetup(await apiJSON(url("launch-check")));
+    }),
+  );
+  body.replaceChildren(status, usage, snippet, page, sitesSec,
+    lSection("Changes", lEl("p", "muted small", "Customers see the version you put online. Edits in the workshop " +
+      "reach them when you press \"Update live version\"."), actions));
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  $("launch-close").addEventListener("click", closeLaunch);
+  $("launch-overlay").addEventListener("click", (e) => { if (e.target.id === "launch-overlay") closeLaunch(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("launch-overlay").hidden) closeLaunch(); });
+});
