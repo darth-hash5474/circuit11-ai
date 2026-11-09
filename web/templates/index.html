@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>AgentShelf</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/icons.js" defer></script>
+  <script src="/static/figure.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" aria-label="AgentShelf home">
+      <span class="brick" aria-hidden="true"><i></i><i></i></span>
+      <span class="word">Agent<b>Shelf</b></span>
+    </a>
+    <p class="tag">Build-an-agent workshop</p>
+    <button class="btn ghost small" id="reset-btn" type="button">Start over</button>
+  </header>
+
+  <nav class="steps" aria-label="Build steps">
+    <ol id="steps"></ol>
+  </nav>
+
+  <main class="workshop">
+    <!-- Parts bin: the current step's parts -->
+    <section class="panel bin" aria-labelledby="bin-title">
+      <div class="bin-head">
+        <p class="eyebrow" id="bin-step"></p>
+        <h1 id="bin-title"></h1>
+        <p class="muted" id="bin-help"></p>
+      </div>
+      <div id="bin-parts" class="parts"></div>
+
+      <!-- Knowledge form lives outside the re-rendered area so typing never loses focus -->
+      <form id="knowledge-form" class="knowledge-form" hidden autocomplete="off">
+        <div class="chips" id="knowledge-types" role="radiogroup" aria-label="Knowledge type"></div>
+        <label for="k-label" class="label">Name it</label>
+        <input id="k-label" maxlength="60" placeholder="e.g. Store hours">
+        <label for="k-text" class="label">What should it know?</label>
+        <textarea id="k-text" rows="4" maxlength="4000"></textarea>
+        <button class="btn" type="submit">Pack it in the backpack</button>
+      </form>
+      <ul id="knowledge-list" class="knowledge-list" hidden></ul>
+
+      <div class="bin-nav">
+        <button class="btn ghost" id="back-btn" type="button">Back</button>
+        <button class="btn" id="next-btn" type="button">Next</button>
+      </div>
+    </section>
+
+    <!-- Workbench: the figure -->
+    <section class="bench" aria-label="Your agent">
+      <div class="mat">
+        <svg id="figure" viewBox="0 0 260 340" role="img" aria-labelledby="figure-title">
+          <title id="figure-title">Your agent figure</title>
+        </svg>
+      </div>
+      <p class="bench-hint" id="bench-hint"></p>
+    </section>
+
+    <!-- Spec sheet: name, readiness, price, test drive -->
+    <aside class="panel spec" aria-label="Spec sheet">
+      <div class="name-row">
+        <label for="agent-name" class="label">Agent name</label>
+        <div class="name-input">
+          <input id="agent-name" maxlength="40" placeholder="Name your agent">
+          <button class="icon-btn" id="dice-btn" type="button" title="Random name" aria-label="Random name"></button>
+        </div>
+      </div>
+
+      <div class="readiness">
+        <svg viewBox="0 0 44 44" class="ring" aria-hidden="true">
+          <circle cx="22" cy="22" r="18" class="ring-bg"></circle>
+          <circle cx="22" cy="22" r="18" class="ring-fg" id="ring-fg"></circle>
+        </svg>
+        <div>
+          <b id="ready-pct">0%</b>
+          <span class="muted small" id="ready-text">Pick a base to begin</span>
+        </div>
+      </div>
+
+      <div class="price">
+        <div class="price-total"><span id="price-total">$0</span><small>/month</small></div>
+        <ul id="price-lines" class="price-lines"></ul>
+        <p class="muted tiny">Example pricing while AgentShelf is in preview.</p>
+      </div>
+
+      <div class="drive">
+        <div class="drive-head">
+          <b>Test drive</b>
+          <span class="pill">Simulated</span>
+        </div>
+        <div id="drive-log" class="drive-log" aria-live="polite"></div>
+        <form id="drive-form" class="drive-form" autocomplete="off">
+          <input id="drive-input" maxlength="200" placeholder="Ask your agent something…" aria-label="Message your agent">
+          <button class="btn small" type="submit">Send</button>
+        </form>
+      </div>
+    </aside>
+  </main>
+
+  <!-- The box: final step -->
+  <div class="box-overlay" id="box-overlay" hidden>
+    <div class="box" role="dialog" aria-modal="true" aria-labelledby="box-name">
+      <div class="box-top"><span class="box-brand">AgentShelf</span><span class="box-age">For businesses of all sizes</span></div>
+      <div class="box-window"><svg id="box-figure" viewBox="0 0 260 340" aria-hidden="true"></svg></div>
+      <h2 id="box-name"></h2>
+      <p class="box-sub" id="box-sub"></p>
+      <ul class="box-includes" id="box-includes"></ul>
+      <div class="box-sticker"><span id="box-price"></span><small>/mo</small></div>
+      <div class="box-actions">
+        <button class="btn" id="take-home-btn" type="button">Take it home</button>
+        <button class="btn ghost" id="download-btn" type="button">Download build</button>
+        <button class="btn ghost" id="close-box-btn" type="button">Keep building</button>
+      </div>
+      <p class="muted tiny" id="box-note">Checkout is coming soon. Your build is saved in this browser.</p>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

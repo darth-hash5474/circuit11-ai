@@ -1,0 +1,489 @@
+// AgentShelf workshop: one state object, re-rendered on every change.
+// All user text goes in via textContent (or escaped in figure.js), never as raw HTML.
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const STORE_KEY = "agentshelf.build.v1";
+const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const STEPS = [
+  { id: "base", title: "Pick a base", help: "Every agent starts with a job. You can swap it any time.", kind: "single", source: "bases" },
+  { id: "personality", title: "Give it a personality", help: "How should it sound when it talks to your customers?", kind: "single", source: "personalities" },
+  { id: "skills", title: "Snap on skills", help: "Pick up to 6. Two are included in the base price.", kind: "multi", source: "skills" },
+  { id: "knowledge", title: "Pack its backpack", help: "Teach it about your business: FAQs, policies, prices.", kind: "knowledge" },
+  { id: "guardrails", title: "Give it a heart", help: "Rules it must never break. The first two are always on.", kind: "multi", source: "guardrails" },
+  { id: "integrations", title: "Put it on the stand", help: "Where it lives and what it connects to. Preview only: nothing is connected yet.", kind: "multi", source: "integrations" },
+  { id: "box", title: "Box it up", help: "Review your agent and take it home.", kind: "box" },
+];
+
+const NAME_PARTS = {
+  adj: ["Sunny", "Swift", "Clever", "Bright", "Steady", "Nimble", "Cosmic", "Cozy", "Trusty", "Zippy"],
+  noun: { support: "Helper", sales: "Closer", scheduler: "Planner", tutor: "Coach", ops: "Fixer", researcher: "Scout" },
+};
+
+let CAT = null;
+let state = null;
+let figureKeys = null;
+let shownTotal = 0;
+let drive = [];
+let selectedKnowledgeType = "faq";
+
+// ------------------------------------------------------------------ state
+function freshState() {
+  return {
+    step: 0, name: "", base: null, personality: null, skills: [], knowledge: [],
+    guardrails: CAT.guardrails.filter((g) => g.default_on || g.locked).map((g) => g.id),
+    integrations: [],
+  };
+}
+
+function sanitize(s) {
+  const ids = (key) => new Set(CAT[key].map((x) => x.id));
+  const okList = (list, key) => (Array.isArray(list) ? [...new Set(list)].filter((id) => ids(key).has(id)) : []);
+  const out = freshState();
+  if (!s || typeof s !== "object") return out;
+  out.step = Number.isInteger(s.step) ? Math.min(Math.max(s.step, 0), STEPS.length - 1) : 0;
+  out.name = typeof s.name === "string" ? s.name.slice(0, 40) : "";
+  out.base = ids("bases").has(s.base) ? s.base : null;
+  out.personality = ids("personalities").has(s.personality) ? s.personality : null;
+  out.skills = okList(s.skills, "skills").slice(0, CAT.pricing.max_skills);
+  out.integrations = okList(s.integrations, "integrations");
+  out.guardrails = [...new Set([...CAT.guardrails.filter((g) => g.locked).map((g) => g.id), ...okList(s.guardrails, "guardrails")])];
+  out.knowledge = Array.isArray(s.knowledge)
+    ? s.knowledge.filter((k) => k && ids("knowledge_types").has(k.type)).slice(0, CAT.pricing.max_knowledge)
+      .map((k) => ({ type: k.type, label: String(k.label || "").slice(0, 60), text: String(k.text || "").slice(0, 4000) }))
+    : [];
+  return out;
+}
+
+function load() {
+  try { return sanitize(JSON.parse(localStorage.getItem(STORE_KEY) || "null")); } catch (_) { return freshState(); }
+}
+
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) { /* private mode etc. */ }
+}
+
+function set(patch, message) {
+  state = { ...state, ...patch };
+  save();
+  render();
+  if (message) toast(message);
+}
+
+// ------------------------------------------------------------------ derived
+const find = (key, id) => CAT[key].find((x) => x.id === id);
+
+function quote() {
+  const p = CAT.pricing;
+  const lines = [];
+  const base = find("bases", state.base);
+  if (base) lines.push([`${base.name} base`, base.price_usd]);
+  const xs = Math.max(0, state.skills.length - p.included_skills);
+  if (xs) lines.push([`${xs} extra skill${xs > 1 ? "s" : ""}`, xs * p.extra_skill_usd]);
+  const xk = Math.max(0, state.knowledge.length - p.included_knowledge);
+  if (xk) lines.push([`${xk} extra knowledge source${xk > 1 ? "s" : ""}`, xk * p.extra_knowledge_usd]);
+  const n = state.integrations.length;
+  if (n) lines.push([`${n} integration${n > 1 ? "s" : ""}`, n * p.integration_usd]);
+  return { lines, total: lines.reduce((sum, [, usd]) => sum + usd, 0) };
+}
+
+function readiness() {
+  const locked = CAT.guardrails.filter((g) => g.locked).map((g) => g.id);
+  const steps = {
+    base: !!state.base, personality: !!state.personality, skills: state.skills.length > 0,
+    knowledge: state.knowledge.length > 0, guardrails: locked.every((g) => state.guardrails.includes(g)),
+    integrations: state.integrations.length > 0,
+  };
+  const done = Object.values(steps).filter(Boolean).length;
+  return { steps, percent: Math.round((100 * done) / Object.keys(steps).length) };
+}
+
+// ------------------------------------------------------------------ rendering
+function render() {
+  renderSteps();
+  renderBin();
+  figureKeys = window.renderFigure($("figure"), state, CAT, figureKeys, !REDUCED);
+  renderSpec();
+}
+
+function renderSteps() {
+  const ready = readiness().steps;
+  const ol = $("steps");
+  ol.replaceChildren(...STEPS.map((step, i) => {
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "step" + (i === state.step ? " current" : "") + (ready[step.id] ? " done" : "");
+    if (i === state.step) b.setAttribute("aria-current", "step");
+    const num = document.createElement("span");
+    num.className = "step-num";
+    num.innerHTML = ready[step.id] ? window.icon("check", 14) : String(i + 1);
+    const label = document.createElement("span");
+    label.className = "step-label";
+    label.textContent = step.id === "box" ? "Box it" : step.id[0].toUpperCase() + step.id.slice(1);
+    b.append(num, label);
+    b.addEventListener("click", () => goTo(i));
+    li.append(b);
+    return li;
+  }));
+}
+
+function partCard({ id, name, description, iconName, color, meta, pressed, disabled, metaClass }) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "part-card" + (pressed ? " on" : "") + (disabled ? " locked" : "");
+  b.setAttribute("aria-pressed", pressed ? "true" : "false");
+  if (disabled) b.setAttribute("aria-disabled", "true");
+  b.dataset.id = id;
+  if (color) b.style.setProperty("--part", color);
+  b.innerHTML = `<span class="studs" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span class="part-icon">${window.icon(iconName || "plus", 22)}</span>
+    <span class="part-text"><b></b><span class="part-desc"></span></span>
+    <span class="part-meta"></span>
+    <span class="part-check" aria-hidden="true">${window.icon("check", 14)}</span>`;
+  b.querySelector("b").textContent = name;
+  b.querySelector(".part-desc").textContent = description;
+  const m = b.querySelector(".part-meta");
+  m.textContent = meta || "";
+  if (metaClass) m.classList.add(metaClass);
+  return b;
+}
+
+function renderBin() {
+  const step = STEPS[state.step];
+  $("bin-step").textContent = `Step ${state.step + 1} of ${STEPS.length}`;
+  $("bin-title").textContent = step.title;
+  $("bin-help").textContent = step.help;
+  const box = $("bin-parts");
+  box.replaceChildren();
+  $("knowledge-form").hidden = step.kind !== "knowledge";
+  $("knowledge-list").hidden = step.kind !== "knowledge";
+  $("back-btn").disabled = state.step === 0;
+  $("next-btn").textContent = state.step === STEPS.length - 2 ? "Box it up" : (step.kind === "box" ? "Open the box" : "Next");
+
+  const base = find("bases", state.base);
+  if (step.kind === "single" || step.kind === "multi") {
+    CAT[step.source].forEach((item) => {
+      let card;
+      if (step.source === "bases") {
+        card = partCard({ id: item.id, name: item.name, description: item.tagline, iconName: item.emblem,
+          color: item.color, meta: `$${item.price_usd}/mo`, pressed: state.base === item.id });
+      } else if (step.source === "personalities") {
+        card = partCard({ id: item.id, name: item.name, description: `${item.description}. "${item.sample}"`,
+          iconName: "smile", color: base && base.color, pressed: state.personality === item.id });
+      } else if (step.source === "skills") {
+        const on = state.skills.includes(item.id);
+        const suggested = base && base.suggested_skills.includes(item.id);
+        card = partCard({ id: item.id, name: item.name, description: item.description, iconName: item.icon,
+          color: base && base.color, pressed: on, meta: suggested ? "Suggested" : "", metaClass: "tag-suggested" });
+      } else if (step.source === "guardrails") {
+        card = partCard({ id: item.id, name: item.name, description: item.description, iconName: "shield",
+          color: "#1AAE7A", pressed: state.guardrails.includes(item.id), disabled: item.locked,
+          meta: item.locked ? "Always on" : "" });
+      } else {
+        card = partCard({ id: item.id, name: item.name, description: item.description, iconName: item.icon,
+          color: base && base.color, pressed: state.integrations.includes(item.id),
+          meta: `+$${CAT.pricing.integration_usd}/mo · Preview`, metaClass: "tag-preview" });
+      }
+      card.addEventListener("click", () => choose(step.source, item));
+      box.append(card);
+    });
+  } else if (step.kind === "knowledge") {
+    renderKnowledge();
+  } else if (step.kind === "box") {
+    const r = readiness();
+    const note = document.createElement("div");
+    note.className = "box-ready";
+    const missing = Object.entries(r.steps).filter(([, ok]) => !ok).map(([k]) => k);
+    note.textContent = missing.length
+      ? `Almost there. Still missing: ${missing.join(", ")}. You can box it anyway and finish later.`
+      : "Everything's snapped on. Your agent is ready to box!";
+    box.append(note);
+  }
+}
+
+function renderKnowledge() {
+  const types = $("knowledge-types");
+  types.replaceChildren(...CAT.knowledge_types.map((t) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip" + (t.id === selectedKnowledgeType ? " on" : "");
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", t.id === selectedKnowledgeType ? "true" : "false");
+    b.textContent = t.name;
+    b.title = t.description;
+    b.addEventListener("click", () => {
+      selectedKnowledgeType = t.id;
+      $("k-text").placeholder = t.placeholder;
+      renderKnowledge();
+    });
+    return b;
+  }));
+  $("k-text").placeholder = find("knowledge_types", selectedKnowledgeType).placeholder;
+  const list = $("knowledge-list");
+  list.replaceChildren(...state.knowledge.map((k, i) => {
+    const li = document.createElement("li");
+    const kind = document.createElement("span");
+    kind.className = "chip small on";
+    kind.textContent = find("knowledge_types", k.type).name;
+    const label = document.createElement("span");
+    label.className = "k-label";
+    label.textContent = k.label || k.text.slice(0, 40);
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "icon-btn";
+    rm.setAttribute("aria-label", `Remove ${label.textContent}`);
+    rm.innerHTML = window.icon("x", 16);
+    rm.addEventListener("click", () => {
+      const knowledge = state.knowledge.filter((_, j) => j !== i);
+      set({ knowledge }, "Took it out of the backpack");
+    });
+    li.append(kind, label, rm);
+    return li;
+  }));
+  if (!state.knowledge.length) {
+    const li = document.createElement("li");
+    li.className = "muted small empty";
+    li.textContent = "The backpack is empty. Add a few things your customers ask about.";
+    list.append(li);
+  }
+}
+
+function renderSpec() {
+  const nameInput = $("agent-name");
+  if (document.activeElement !== nameInput) nameInput.value = state.name;
+  const r = readiness();
+  const circ = 2 * Math.PI * 18;
+  $("ring-fg").style.strokeDasharray = `${(circ * r.percent) / 100} ${circ}`;
+  $("ready-pct").textContent = `${r.percent}%`;
+  const next = STEPS.find((s) => r.steps[s.id] === false);
+  $("ready-text").textContent = next ? `Next: ${next.title.toLowerCase()}` : "Ready to box!";
+  const base = find("bases", state.base);
+  $("bench-hint").textContent = base ? `${base.name} · ${base.tagline}` : "Pick a base to start building";
+
+  const q = quote();
+  const ul = $("price-lines");
+  ul.replaceChildren(...q.lines.map(([label, usd]) => {
+    const li = document.createElement("li");
+    const a = document.createElement("span");
+    a.textContent = label;
+    const b = document.createElement("span");
+    b.textContent = `$${usd}`;
+    li.append(a, b);
+    return li;
+  }));
+  countTo(q.total);
+}
+
+function countTo(target) {
+  const el = $("price-total");
+  if (REDUCED || shownTotal === target) {
+    shownTotal = target;
+    el.textContent = `$${target}`;
+    return;
+  }
+  const from = shownTotal;
+  const start = performance.now();
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / 350);
+    el.textContent = `$${Math.round(from + (target - from) * (1 - Math.pow(1 - t, 3)))}`;
+    if (t < 1) requestAnimationFrame(step);
+  };
+  shownTotal = target;
+  el.classList.remove("bump");
+  void el.offsetWidth;
+  el.classList.add("bump");
+  requestAnimationFrame(step);
+}
+
+// ------------------------------------------------------------------ actions
+function choose(source, item) {
+  if (source === "bases") {
+    if (state.base === item.id) return;
+    const starter = state.skills.length ? [] : item.suggested_skills;
+    set({ base: item.id, skills: state.skills.length ? state.skills : [...starter] },
+      starter.length ? `Snapped on: ${item.name} + ${starter.length} starter skills` : `Swapped base: ${item.name}`);
+  } else if (source === "personalities") {
+    set({ personality: item.id }, `New face: ${item.name}`);
+  } else if (source === "skills") {
+    const on = state.skills.includes(item.id);
+    if (!on && state.skills.length >= CAT.pricing.max_skills) {
+      toast(`That's a full set: ${CAT.pricing.max_skills} skills max.`);
+      return;
+    }
+    set({ skills: on ? state.skills.filter((s) => s !== item.id) : [...state.skills, item.id] },
+      on ? `Removed: ${item.name}` : `Snapped on: ${item.name}`);
+  } else if (source === "guardrails") {
+    if (item.locked) { toast("That one's always on. It keeps your customers safe."); return; }
+    const on = state.guardrails.includes(item.id);
+    set({ guardrails: on ? state.guardrails.filter((g) => g !== item.id) : [...state.guardrails, item.id] },
+      on ? `Guardrail off: ${item.name}` : `Guardrail on: ${item.name}`);
+  } else {
+    const on = state.integrations.includes(item.id);
+    set({ integrations: on ? state.integrations.filter((i) => i !== item.id) : [...state.integrations, item.id] },
+      on ? `Unplugged: ${item.name}` : `Plugged in: ${item.name}`);
+  }
+}
+
+function goTo(i) {
+  if (STEPS[i].kind === "box") { set({ step: i }); openBox(); return; }
+  set({ step: Math.min(Math.max(i, 0), STEPS.length - 1) });
+}
+
+function randomName() {
+  const adj = NAME_PARTS.adj[Math.floor(Math.random() * NAME_PARTS.adj.length)];
+  const noun = NAME_PARTS.noun[state.base] || "Bot";
+  set({ name: `${adj} ${noun}` }, `Say hi to ${adj} ${noun}!`);
+}
+
+// ------------------------------------------------------------------ test drive (simulated)
+function personaWrap(text) {
+  const p = find("personalities", state.personality);
+  if (!p) return text;
+  if (p.id === "concise") {
+    // Keep it short, but never drop a follow-up question (e.g. the human handoff offer).
+    const parts = text.split(/(?<=[.!?])\s/);
+    const question = parts.find((s, i) => i > 0 && s.endsWith("?"));
+    return question ? `${parts[0]} ${question}` : parts[0];
+  }
+  return `${p.sample} ${text}`;
+}
+
+function simulateReply(msg) {
+  const base = find("bases", state.base);
+  if (!base) return "Pick a base first so I know what my job is!";
+  const text = msg.toLowerCase();
+  const words = text.match(/[a-z]{4,}/g) || [];
+  const hit = state.knowledge.find((k) => words.some((w) => (k.label + " " + k.text).toLowerCase().includes(w)));
+  if (hit) return personaWrap(hit.text.replace(/\s+/g, " ").slice(0, 180));
+  if (/\b(book|appointment|schedule|reschedul|meeting)\w*/.test(text) && state.skills.includes("book_meetings")) {
+    return personaWrap(`I can book that for you. What day works best?${state.integrations.includes("calendar") ? " I'll check the calendar." : ""}`);
+  }
+  if (/\b(price|cost|how much)\b/.test(text) && !state.knowledge.some((k) => k.type === "prices")) {
+    return "I don't have your price list yet. Add one to my backpack and I'll answer this.";
+  }
+  if (/\b(doctor|lawyer|invest|diagnos|medical|legal)\w*/.test(text) && state.guardrails.includes("no_advice")) {
+    return "I can't give medical, legal, or financial advice, but I can point you to someone who can.";
+  }
+  const handoff = state.skills.includes("handoff") || state.guardrails.includes("handoff_when_unsure");
+  if (state.guardrails.includes("on_topic")) {
+    return personaWrap(`I'm not sure about that one.${handoff ? " Want me to connect you with someone on the team?" : " Could you ask me something about our business?"}`);
+  }
+  return personaWrap(base.greeting);
+}
+
+function renderDrive() {
+  const log = $("drive-log");
+  log.replaceChildren(...drive.map((m) => {
+    const div = document.createElement("div");
+    div.className = `bubble ${m.who}`;
+    div.textContent = m.text;
+    return div;
+  }));
+  log.scrollTop = log.scrollHeight;
+}
+
+// ------------------------------------------------------------------ the box
+function openBox() {
+  const base = find("bases", state.base);
+  const p = find("personalities", state.personality);
+  window.renderFigure($("box-figure"), state, CAT, null, false);
+  $("box-name").textContent = state.name || (base ? `My ${base.name}` : "My Agent");
+  $("box-sub").textContent = [base && base.tagline, p && `${p.name} personality`].filter(Boolean).join(" · ") || "Build in progress";
+  const inc = [
+    ...state.skills.map((id) => find("skills", id).name),
+    state.knowledge.length && `${state.knowledge.length} knowledge source${state.knowledge.length > 1 ? "s" : ""}`,
+    `${state.guardrails.length} guardrails`,
+    ...state.integrations.map((id) => find("integrations", id).name),
+  ].filter(Boolean);
+  $("box-includes").replaceChildren(...inc.map((t) => {
+    const li = document.createElement("li");
+    li.textContent = t;
+    return li;
+  }));
+  $("box-price").textContent = `$${quote().total}`;
+  $("box-overlay").hidden = false;
+  $("take-home-btn").focus();
+}
+
+function closeBox() {
+  $("box-overlay").hidden = true;
+  if (STEPS[state.step].kind === "box") set({ step: state.step - 1 });
+}
+
+function downloadBuild() {
+  const data = { ...state };
+  delete data.step;
+  const blob = new Blob([JSON.stringify({ agentshelf: 1, build: data, monthly_usd: quote().total }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${(state.name || "agent").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.agentshelf.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ------------------------------------------------------------------ toast
+let toastTimer = null;
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+// ------------------------------------------------------------------ wiring
+document.addEventListener("DOMContentLoaded", async () => {
+  $("dice-btn").innerHTML = window.icon("dice", 18);
+  try {
+    CAT = await (await fetch("/api/catalog")).json();
+  } catch (_) {
+    $("bin-title").textContent = "Couldn't load the parts bin. Refresh to try again.";
+    return;
+  }
+  state = load();
+  if (STEPS[state.step].kind === "box") state.step -= 1;
+  render();
+
+  $("back-btn").addEventListener("click", () => goTo(state.step - 1));
+  $("next-btn").addEventListener("click", () => goTo(state.step + 1));
+  $("agent-name").addEventListener("input", (e) => { state.name = e.target.value.slice(0, 40); save(); figureKeys = window.renderFigure($("figure"), state, CAT, figureKeys, false); });
+  $("dice-btn").addEventListener("click", randomName);
+  $("reset-btn").addEventListener("click", () => {
+    if (!window.confirm("Start over with a blank agent?")) return;
+    drive = [];
+    renderDrive();
+    figureKeys = null;
+    state = freshState();
+    save();
+    render();
+    toast("Fresh workbench!");
+  });
+
+  $("knowledge-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("k-text").value.trim();
+    if (!text) { toast("Add something for it to know first."); return; }
+    if (state.knowledge.length >= CAT.pricing.max_knowledge) { toast("The backpack is full."); return; }
+    const label = $("k-label").value.trim();
+    set({ knowledge: [...state.knowledge, { type: selectedKnowledgeType, label, text }] }, "Packed into the backpack");
+    $("k-label").value = "";
+    $("k-text").value = "";
+  });
+
+  $("drive-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const msg = $("drive-input").value.trim();
+    if (!msg) return;
+    drive = [...drive, { who: "you", text: msg }, { who: "agent", text: simulateReply(msg) }].slice(-12);
+    $("drive-input").value = "";
+    renderDrive();
+  });
+
+  $("take-home-btn").addEventListener("click", () => toast("Checkout is coming soon! Your build is saved in this browser."));
+  $("download-btn").addEventListener("click", downloadBuild);
+  $("close-box-btn").addEventListener("click", closeBox);
+  $("box-overlay").addEventListener("click", (e) => { if (e.target.id === "box-overlay") closeBox(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("box-overlay").hidden) closeBox(); });
+});
