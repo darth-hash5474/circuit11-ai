@@ -108,14 +108,28 @@ function showAuthError(message = "") {
   $("auth-error").textContent = message;
 }
 
+// Modes: login, signup, forgot (email me a link), reset (choose a new password from the link).
+let resetToken = null;
 function setAuthMode(mode) {
   authMode = mode;
   const signup = mode === "signup";
-  $("tab-login").setAttribute("aria-selected", signup ? "false" : "true");
+  const tabbed = mode === "login" || mode === "signup";
+  $("tab-login").setAttribute("aria-selected", mode === "login" ? "true" : "false");
   $("tab-signup").setAttribute("aria-selected", signup ? "true" : "false");
-  $("auth-submit").textContent = signup ? "Create account" : "Log in";
-  $("auth-password").autocomplete = signup ? "new-password" : "current-password";
-  $("auth-hint").hidden = !signup;
+  document.querySelector(".auth-tabs").hidden = !tabbed;
+  $("auth-email-row").hidden = mode === "reset";
+  $("auth-password-row").hidden = mode === "forgot";
+  $("auth-password-label").textContent = mode === "reset" ? "New password" : "Password";
+  $("auth-submit").textContent = { login: "Log in", signup: "Create account",
+    forgot: "Email me a reset link", reset: "Save new password" }[mode];
+  $("auth-password").autocomplete = signup || mode === "reset" ? "new-password" : "current-password";
+  $("auth-hint").hidden = !(signup || mode === "reset");
+  $("auth-lead").hidden = tabbed;
+  $("auth-lead").textContent = mode === "forgot" ? "Enter your email and we'll send you a link to choose a new password."
+    : mode === "reset" ? "Choose a new password. You'll be logged in, and logged out everywhere else." : "";
+  $("auth-forgot").hidden = mode !== "login";
+  $("auth-back").hidden = tabbed;
+  $("auth-ok").textContent = "";
   showAuthError();
 }
 
@@ -190,6 +204,14 @@ async function route() {
   const path = window.location.hash.replace(/^#\/?/, "");
   const parts = path.split("/").filter(Boolean);
   try {
+    if (parts[0] === "reset" && parts[1]) {
+      resetToken = parts[1];
+      history.replaceState(null, "", "#/reset");   // keep the one-time link out of history
+      setAuthMode("reset");
+      showView("auth");
+      return;
+    }
+    if (parts[0] === "reset" && resetToken) { showView("auth"); return; }
     if (!currentUser) {
       if (parts[0] === "new" && parts[1]) {
         rememberDemo(parts[1]);
@@ -1116,16 +1138,29 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   $("tab-login").addEventListener("click", () => setAuthMode("login"));
   $("tab-signup").addEventListener("click", () => setAuthMode("signup"));
+  $("auth-forgot").addEventListener("click", () => setAuthMode("forgot"));
+  $("auth-back").addEventListener("click", () => {
+    resetToken = null;
+    setAuthMode("login");
+    if (window.location.hash.startsWith("#/reset")) window.location.hash = "#/login";
+  });
   $("auth-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     showAuthError();
     $("auth-submit").disabled = true;
     try {
-      const path = authMode === "signup" ? "/api/auth/signup" : "/api/auth/login";
-      const result = await apiJSON(path, {
-        method: "POST",
-        body: { email: $("auth-email").value, password: $("auth-password").value },
-      });
+      if (authMode === "forgot") {
+        const out = await apiJSON("/api/auth/forgot", { method: "POST", body: { email: $("auth-email").value } });
+        $("auth-ok").textContent = out.message;
+        return;
+      }
+      const result = authMode === "reset"
+        ? await apiJSON("/api/auth/reset", { method: "POST", body: { token: resetToken || "", password: $("auth-password").value } })
+        : await apiJSON(authMode === "signup" ? "/api/auth/signup" : "/api/auth/login", {
+          method: "POST",
+          body: { email: $("auth-email").value, password: $("auth-password").value },
+        });
+      if (authMode === "reset") { resetToken = null; setAuthMode("login"); toast("Password changed. You're logged in."); }
       currentUser = result.user;
       $("auth-password").value = "";
       const demo = takeDemo();

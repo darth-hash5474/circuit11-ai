@@ -220,3 +220,63 @@ def test_old_database_gets_new_columns(tmp_path):
     item = store.create_assistant(uid, {})
     assert store.list_assistants(uid)[0]["id"] == item["id"]
     Store(path)  # running the upgrade twice is harmless
+
+
+# ------------------------------------------------------------------ password reset
+def reset_app(tmp_path):
+    sent = []
+    store = Store(tmp_path / "shelf.db")
+    app = create_app(llm_factory=lambda: None, budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5), store=store,
+                     mailer=lambda to, subject, text: sent.append((to, subject, text)))
+    c = TestClient(app)
+    assert c.post("/api/auth/signup", json={"email": "owner@example.com", "password": PW}, headers=H).status_code == 201
+    return app, c, sent
+
+
+def link_token(text):
+    import re
+    return re.search(r"#/reset/([A-Za-z0-9_-]+)", text).group(1)
+
+
+def test_password_reset_flow(tmp_path):
+    app, old_session, sent = reset_app(tmp_path)
+    anon = TestClient(app)
+    r = anon.post("/api/auth/forgot", json={"email": "Owner@Example.com"}, headers=H)
+    assert r.status_code == 200 and len(sent) == 1 and sent[0][0] == "owner@example.com"
+    token = link_token(sent[0][2])
+    assert anon.post("/api/auth/reset", json={"token": token, "password": "short"}, headers=H).status_code == 400
+    r = anon.post("/api/auth/reset", json={"token": token, "password": "a brand new phrase 7"}, headers=H)
+    assert r.status_code == 200 and anon.get("/api/me").status_code == 200
+    assert old_session.get("/api/me").status_code == 401                       # old logins are ended
+    assert anon.post("/api/auth/reset", json={"token": token, "password": "another new phrase 8"},
+                     headers=H).status_code == 400                               # the link works once
+    assert TestClient(app).post("/api/auth/login", json={"email": "owner@example.com", "password": PW},
+                                headers=H).status_code == 401
+    assert TestClient(app).post("/api/auth/login", json={"email": "owner@example.com", "password": "a brand new phrase 7"},
+                                headers=H).status_code == 200
+
+
+def test_forgot_password_does_not_reveal_accounts(tmp_path):
+    app, _, sent = reset_app(tmp_path)
+    anon = TestClient(app)
+    real = anon.post("/api/auth/forgot", json={"email": "owner@example.com"}, headers=H).json()
+    fake = anon.post("/api/auth/forgot", json={"email": "nobody@example.com"}, headers=H).json()
+    assert real == fake and len(sent) == 1
+
+
+def test_reset_links_expire(tmp_path, monkeypatch):
+    app, _, sent = reset_app(tmp_path)
+    anon = TestClient(app)
+    anon.post("/api/auth/forgot", json={"email": "owner@example.com"}, headers=H)
+    token = link_token(sent[0][2])
+    real_time = time.time
+    monkeypatch.setattr(accounts.time, "time", lambda: real_time() + accounts.RESET_TTL_S + 5)
+    assert anon.post("/api/auth/reset", json={"token": token, "password": "a brand new phrase 7"}, headers=H).status_code == 400
+
+
+def test_only_the_token_hash_is_stored(tmp_path):
+    app, _, sent = reset_app(tmp_path)
+    TestClient(app).post("/api/auth/forgot", json={"email": "owner@example.com"}, headers=H)
+    token = link_token(sent[0][2])
+    raw = (tmp_path / "shelf.db").read_bytes()
+    assert token.encode() not in raw

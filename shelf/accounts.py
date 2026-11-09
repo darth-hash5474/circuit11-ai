@@ -26,6 +26,7 @@ SESSION_TTL_S = 30 * 24 * 3600
 MAX_ASSISTANTS = 25
 MIN_PASSWORD = 10
 MAX_PASSWORD = 200
+RESET_TTL_S = 30 * 60      # a password reset link works for 30 minutes
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
 
 SCHEMA = """
@@ -61,6 +62,11 @@ CREATE TABLE IF NOT EXISTS assistant_billing (
     status TEXT NOT NULL DEFAULT 'inactive',
     event_created INTEGER NOT NULL DEFAULT 0,
     updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS password_resets (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS go_live_codes (
     assistant_id TEXT PRIMARY KEY REFERENCES assistants(id) ON DELETE CASCADE,
@@ -163,14 +169,18 @@ class Store:
         return c
 
     # ----------------------------------------------------------------- users
-    def create_user(self, email: str, password: str) -> int:
-        email = normalize_email(email)
-        if len(email) > 254 or not EMAIL_RE.match(email):
-            raise AccountError("Please enter a valid email address.")
+    @staticmethod
+    def _check_new_password(email: str, password: str) -> None:
         if not (MIN_PASSWORD <= len(password or "") <= MAX_PASSWORD):
             raise AccountError(f"Passwords need at least {MIN_PASSWORD} characters.")
         if password.lower() == email or password.strip() == "" or len(set(password)) < 4:
             raise AccountError("Please choose a harder-to-guess password.")
+
+    def create_user(self, email: str, password: str) -> int:
+        email = normalize_email(email)
+        if len(email) > 254 or not EMAIL_RE.match(email):
+            raise AccountError("Please enter a valid email address.")
+        self._check_new_password(email, password)
         try:
             with self._conn() as c:
                 cur = c.execute("INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)",
@@ -193,6 +203,34 @@ class Store:
         with self._conn() as c:
             row = c.execute("SELECT id, email FROM users WHERE id = ?", (user_id,)).fetchone()
         return dict(row) if row else None
+
+    # ----------------------------------------------------------------- password reset
+    def create_password_reset(self, email: str) -> tuple[str, str] | None:
+        """(email, one-time token) if the account exists. Only the token's hash is stored."""
+        with self._conn() as c:
+            row = c.execute("SELECT id, email FROM users WHERE email = ?", (normalize_email(email),)).fetchone()
+            if not row:
+                return None
+            token = secrets.token_urlsafe(32)
+            c.execute("DELETE FROM password_resets WHERE user_id = ? OR expires_at < ?", (row["id"], time.time()))
+            c.execute("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+                      (hashlib.sha256(token.encode()).hexdigest(), row["id"], time.time() + RESET_TTL_S))
+        return row["email"], token
+
+    def reset_password(self, token: str, password: str) -> int:
+        """Use a reset link: set the new password, end every old login, and use up the link."""
+        with self._conn() as c:
+            row = c.execute("SELECT r.user_id, u.email FROM password_resets r JOIN users u ON u.id = r.user_id "
+                            "WHERE r.token_hash = ? AND r.expires_at > ?",
+                            (hashlib.sha256((token or "").encode()).hexdigest(), time.time())).fetchone()
+        if not row:
+            raise AccountError("This reset link has expired or was already used. Please request a new one.")
+        self._check_new_password(row["email"], password)
+        with self._conn() as c:
+            c.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(password), row["user_id"]))
+            c.execute("DELETE FROM sessions WHERE user_id = ?", (row["user_id"],))
+            c.execute("DELETE FROM password_resets WHERE user_id = ?", (row["user_id"],))
+        return row["user_id"]
 
     # ----------------------------------------------------------------- sessions
     def create_session(self, user_id: int) -> str:

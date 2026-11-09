@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from shelf.accounts import AccountError, Store
 from shelf.catalog import Build, PRICING, catalog, quote, readiness, validate
 from shelf.demo import demo_reply
-from shelf.emailer import EmailDeliveryError, resend_configured, send_go_live_code
+from shelf.emailer import EmailDeliveryError, resend_configured, send_email, send_go_live_code
 from shelf.llm import LLM, BudgetExceeded, ClaudeLLM, LLMError, SpendLedger
 from shelf.publishing import PublishError, Publisher, launch_problems
 from shelf.scenarios import SCENARIOS, offline_reply, scenario_build, starter_from_scenario
@@ -79,6 +79,15 @@ class Msg(BaseModel):
 
 class AuthIn(BaseModel):
     email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class ForgotIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class ResetIn(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
     password: str = Field(min_length=1, max_length=200)
 
 
@@ -163,6 +172,7 @@ class RateLimiter:
 def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger | None = None,
                limiter: RateLimiter | None = None, store: Store | None = None,
                email_sender: Callable[[str, str, str], None] | None = None,
+               mailer: Callable[[str, str, str], None] | None = None,
                stripe_client_factory: Callable[[str], object] | None = None) -> FastAPI:
     load_dotenv()
     ledger = budget or SpendLedger.from_env()
@@ -234,6 +244,16 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             email_sender(email, name, code)
         else:
             send_go_live_code(email, name, code)
+
+    def mail_ready() -> bool:
+        return mailer is not None or resend_configured()
+
+    def send_mail(to: str, subject: str, text: str) -> None:
+        """Any plain-text email (reset links, customer messages, alerts). Tests inject `mailer`."""
+        if mailer:
+            mailer(to, subject, text)
+        else:
+            send_email(to, subject, text)
 
     def client_ip(request: Request) -> str:
         return request.client.host if request.client else "unknown"
@@ -343,6 +363,40 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         if user_id is None:
             login_limits.allow(ip)  # count the failure
             raise HTTPException(401, "That email and password don't match. Please try again.")
+        return with_session({"user": db.get_user(user_id)}, db.create_session(user_id))
+
+    forgot_limits = RateLimiter(per_window=5, window_s=3600, per_day=20)   # reset requests per IP and per email
+
+    @app.post("/api/auth/forgot")
+    def forgot_password(request: Request, body: ForgotIn):
+        """Always the same answer, so this can't be used to find out who has an account."""
+        if not mail_ready():
+            raise HTTPException(503, "Password reset isn't available right now. Please contact support.")
+        if not (forgot_limits.allow(client_ip(request)) and forgot_limits.allow("email:" + body.email.strip().lower())):
+            raise HTTPException(429, "Too many reset requests. Please wait an hour and try again.")
+        found_reset = db.create_password_reset(body.email)
+        if found_reset:
+            email, token = found_reset
+            link = f"{site_base(request)}/#/reset/{token}"
+            try:
+                send_mail(email, "Reset your Cortex Mods password",
+                          f"Someone (hopefully you) asked to reset the password for {email}.\n\n"
+                          f"Choose a new password here (the link works for 30 minutes, once):\n{link}\n\n"
+                          "If you didn't ask for this, you can ignore this email. Your password won't change.")
+            except EmailDeliveryError:
+                raise HTTPException(502, "We couldn't send the email. Please try again in a few minutes.") from None
+        return {"ok": True, "message": "If that email has an account, we've sent a reset link. Check your inbox."}
+
+    @app.post("/api/auth/reset")
+    def reset_password(request: Request, body: ResetIn):
+        ip = client_ip(request)
+        if login_limits.blocked(ip):
+            raise HTTPException(429, "Too many tries. Please wait 15 minutes and try again.")
+        try:
+            user_id = db.reset_password(body.token, body.password)
+        except AccountError as exc:
+            login_limits.allow(ip)
+            raise HTTPException(400, str(exc)) from None
         return with_session({"user": db.get_user(user_id)}, db.create_session(user_id))
 
     @app.post("/api/auth/logout")

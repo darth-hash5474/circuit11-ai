@@ -480,3 +480,9 @@ body.no-scroll { overflow: hidden; }
   background: color-mix(in srgb, #F2A900 12%, transparent); border: 1px solid color-mix(in srgb, #F2A900 40%, transparent); color: #9A6B00; }
 .usage-nudge.out { background: color-mix(in srgb, var(--danger, #D64545) 10%, transparent); border-color: color-mix(in srgb, var(--danger, #D64545) 40%, transparent); color: var(--danger, #B83232); }
 @media (prefers-color-scheme: dark) { .usage-nudge { color: #F2C14E; } }
+
+.auth-lead { margin: 0 0 12px; font-size: 14px; }
+.auth-ok { margin: 0; color: var(--ok); font-size: 13px; font-weight: 600; }
+.auth-ok:empty { display: none; }
+.auth-links { display: flex; justify-content: center; margin-top: 12px; }
+.auth-tabs[hidden], .auth-links [hidden] { display: none; }
