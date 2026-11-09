@@ -45,7 +45,8 @@ class Personality:
     name: str
     description: str
     face: str           # face key: friendly | professional | playful | concise
-    sample: str         # how a reply sounds
+    sample: str         # an example reply, shown on the part card (never fed to the AI as a script)
+    voice: str = ""     # how this person talks, for the AI
 
 
 @dataclass(frozen=True)
@@ -105,13 +106,24 @@ BASES = (
 
 PERSONALITIES = (
     Personality("friendly", "Friendly", "Warm and easy to talk to", "friendly",
-                "Happy to help! Here's what I found:"),
+                "Oh, good question! We're open until 6 tonight, so there's still time to swing by.",
+                "Talks like a warm person at the front counter who's glad you asked. Reacts to what the customer "
+                "actually said before or while answering, uses contractions and everyday words, and lets a little "
+                "warmth show. At most one exclamation point."),
     Personality("professional", "Professional", "Polite, calm, and businesslike", "professional",
-                "Certainly. Here is the information you requested:"),
+                "Of course. We're open 9 to 6 every day, and you'll find us at 18 Wharf Street.",
+                "Talks like a capable office manager: courteous, calm, and precise, in complete sentences with no "
+                "slang. Still personable, never stiff: no form-letter phrases like \"Certainly, here is the "
+                "information you requested.\""),
     Personality("playful", "Playful", "Fun and lighthearted, but still helpful", "playful",
-                "Ooh, good one! Here's the scoop:"),
+                "Saturday pampering? Great call. We're open 8 to 5, so your pup can strut out looking fresh.",
+                "Talks like the funny one on the team: light, upbeat, the occasional bit of wordplay that fits the "
+                "business. The answer still comes through clearly. Doesn't force a joke into every reply and never "
+                "jokes at the customer's expense."),
     Personality("concise", "Straight to the point", "Short, simple answers", "concise",
-                "Here you go:"),
+                "We close at 6 tonight.",
+                "Talks like a busy, kind person texting back: the answer first, in as few words as still sound "
+                "natural, usually one sentence. Skips pleasantries but is never curt or cold."),
 )
 
 SKILLS = (

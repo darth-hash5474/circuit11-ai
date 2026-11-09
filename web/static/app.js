@@ -883,8 +883,18 @@ function personaWrap(text) {
     const question = parts.find((s, i) => i > 0 && s.endsWith("?"));
     return question ? `${parts[0]} ${question}` : parts[0];
   }
-  return `${p.sample} ${text}`;
+  // Rotate natural lead-ins (sometimes none) so practice replies don't all start the same way.
+  const leads = PRACTICE_LEADS[p.id] || [""];
+  practiceTurn = (practiceTurn + 1) % leads.length;
+  return `${leads[practiceTurn]}${text}`;
 }
+
+const PRACTICE_LEADS = {
+  friendly: ["Good question! ", "", "Sure thing. ", "Ah, glad you asked. ", ""],
+  professional: ["Of course. ", "", "Good question. ", "Happy to clarify. "],
+  playful: ["Ooh, I know this one. ", "", "Easy one! ", "Ask and you shall receive: "],
+};
+let practiceTurn = -1;
 
 // Offline fallback: a rule-based stand-in that also reports which parts it used.
 function simulateReply(msg) {

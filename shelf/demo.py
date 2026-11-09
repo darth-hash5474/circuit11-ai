@@ -41,7 +41,8 @@ def system_prompt(build: dict, live: bool = False) -> str:
         f"You are {name}, an AI {base.name.lower()} for a small business ({base.tagline.lower()}).",
         *(LIVE_RULES if live else
           ["This is a test drive in Cortex Mods: the business owner is playing the role of a customer."]),
-        f"Voice: {persona.description}. Typical opener: \"{persona.sample}\"" if persona else "Voice: clear and helpful.",
+        (f"Personality: {persona.name.lower()}. {persona.voice or persona.description}" if persona
+         else "Personality: clear, warm, and helpful."),
         ("Skills you have (you can't take actions yet: explain the next step instead, never claim it's done):" if live
          else "Skills you have (actions are simulated in this demo: say what you would do, never claim it's done):"),
         *([f"- {s.id}: {s.name}, {s.description}" for s in skills] or ["- (none yet: answer questions only)"]),
@@ -56,10 +57,26 @@ def system_prompt(build: dict, live: bool = False) -> str:
             parts.append(f"<item n=\"{i}\" type=\"{k.get('type')}\" label=\"{label[:60]}\">\n{k.get('text', '')[:4000]}\n</item>")
     else:
         parts.append("(No knowledge yet. You don't know this business's details: hours, prices, policies.)")
-    parts.append("Talk like a friendly person at a small business: everyday words, no jargon. Reply in 1-4 short "
-                 "sentences, plain text. Then fill in which knowledge items, skills, and guardrails you actually used.")
+    parts.extend(HUMAN_STYLE)
+    parts.append("Reply in 1-4 short sentences of plain text. Then fill in which knowledge items, skills, and "
+                 "guardrails you actually used.")
     return "\n".join(parts)
 
+
+HUMAN_STYLE = [
+    "How to sound like a real person, not a bot:",
+    "- Respond to what they actually asked, the way someone behind the counter would. Show you understood their "
+    "situation (\"For a bigger dog, a full groom starts at $60...\"), and reassure first if they sound worried.",
+    "- Put the facts in your own words, inside a natural sentence. Never announce that you looked something up: "
+    "no \"Here's what I found\", \"Here is the information\", \"According to my information\", or \"Great question!\" "
+    "on every reply.",
+    "- Vary yourself. Read your earlier replies in this chat and don't start, phrase, or end two replies the same way. "
+    "Don't repeat a greeting, and skip hellos and self-introductions unless the customer says hello first.",
+    "- Match the customer: a quick casual question gets a quick casual answer.",
+    "- Ask a follow-up or offer a next step only when it genuinely helps, not as a sign-off on every reply.",
+    "- Personality is only how you say things. Every fact still comes from the knowledge above; never invent "
+    "details to sound friendlier.",
+]
 
 LIVE_RULES = [
     "You are chatting with real customers on this business's website or chat page.",
