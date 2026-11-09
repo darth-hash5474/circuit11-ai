@@ -8,7 +8,7 @@ from web.main import create_app
 
 
 def make(tmp_path, monkeypatch, budget=5.0):
-    monkeypatch.setenv("DESKFLYAI_ALERT_EMAIL", "ops@example.com")
+    monkeypatch.setenv("DESKFLYAI_CONTACT_EMAIL", "ops@example.com")
     mail = []
     ledger = SpendLedger(tmp_path / "s.db", daily_limit_usd=budget)
     app = create_app(llm_factory=lambda: None, budget=ledger, store=Store(tmp_path / "a.db"),
@@ -39,18 +39,6 @@ def test_budget_running_out_emails_once_per_day(tmp_path, monkeypatch):
     assert c.get("/api/ai").json()["available"] is False
     assert c.get("/api/ai").json()["available"] is False
     assert len(mail) == 1 and "budget" in mail[0][1].lower()
-
-
-def test_no_alert_address_means_no_email(tmp_path, monkeypatch):
-    app, _, mail = make(tmp_path, monkeypatch)
-    monkeypatch.delenv("DESKFLYAI_ALERT_EMAIL")
-
-    @app.get("/boom")
-    def boom():
-        raise ValueError("x")
-
-    TestClient(app, raise_server_exceptions=False).get("/boom")
-    assert mail == []
 
 
 def test_alerts_have_a_daily_ceiling():

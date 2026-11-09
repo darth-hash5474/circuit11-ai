@@ -30,6 +30,10 @@ primary_region = "dfw"
   DESKFLYAI_ASSISTANT_DAILY_USD_PAID = "2.00"
   # Evals, managed plan and billing defaults.
   DESKFLYAI_EVAL_PASS_THRESHOLD = "0.9"
+  # Managed plan: flip DESKFLYAI_MANAGED_ENABLED to "1" to open managed checkout, "0" to close it.
+  DESKFLYAI_MANAGED_ENABLED = "0"
+  DESKFLYAI_MANAGED_SETUP_FEE_USD = "299"
+  DESKFLYAI_MANAGED_MONTHLY_USD = "149"
   DESKFLYAI_MANAGED_MONTHLY_CREDITS = "2000"
   DESKFLYAI_BILLING_GRACE_DAYS = "7"
 

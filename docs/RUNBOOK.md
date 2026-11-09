@@ -17,9 +17,8 @@ Set secrets with `fly secrets set NAME=value -a deskflyai` (this restarts the ma
 | `DESKFLYAI_PUBLIC_URL` | Stripe return URLs, email links, canonical URL, sitemap | e.g. `https://deskflyai.fly.dev`. |
 | `RESEND_API_KEY`, `DESKFLYAI_FROM_EMAIL` | All email (handoffs, codes, resets, receipts to customers) | Verify the sender domain in Resend. |
 | `DESKFLYAI_DATA_KEY` | Encryption of conversations at rest | Strongly recommended. See "Rotating keys". |
-| `DESKFLYAI_ALERT_EMAIL` | Error, budget and refund alerts to you | |
 | `DESKFLYAI_OPERATOR_EMAIL` | Platform operator role | That account gets operator access to every workspace. |
-| `DESKFLYAI_BOOKING_URL`, `DESKFLYAI_MANAGED_*` | Optional managed service | Empty monthly price disables managed checkout. |
+| `DESKFLYAI_MANAGED_*` | Optional managed service | `DESKFLYAI_MANAGED_ENABLED=0` (or an empty monthly price) disables managed checkout. |
 
 Full list with defaults: `.env.example`.
 

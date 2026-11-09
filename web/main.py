@@ -43,7 +43,7 @@ from shelf.hours import describe as describe_hours
 from shelf.inbox import Inbox, InboxError
 from shelf.install_guides import PLATFORMS, install_email, platform
 from shelf.notify import Maintenance, Notifier
-from shelf.plans import booking_url, managed_plan
+from shelf.plans import managed_plan
 from shelf.publishing import (FREE_MONTHLY_MESSAGES, PAID_MONTHLY_MESSAGES, PublishError, Publisher, launch_problems,
                              pages_for_origin, site_allows)
 from shelf.runtime import ChatRuntime
@@ -383,11 +383,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         else:
             send_email(to, subject, text)
 
-    def alert_address() -> str | None:
-        return os.environ.get("DESKFLYAI_ALERT_EMAIL", "").strip() or None
-
     def send_alert(subject: str, text: str) -> None:
-        to = alert_address()
+        to = contact_email()
         if to and mail_ready():
             send_mail(to, subject, text)
 
@@ -644,7 +641,6 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         return {"site": public_url() or "", "contact": contact_email(), "from_price": prices[0],
                 "to_price": prices[-1], "free_messages": FREE_MONTHLY_MESSAGES, "paid_messages": PAID_MONTHLY_MESSAGES,
                 "bases": catalog()["bases"], "scenarios": [{"id": k, **v} for k, v in SCENARIOS.items()],
-                "booking": booking_url(contact_email()) if os.environ.get("DESKFLYAI_BOOKING_URL") else None,
                 "pricing": PRICING}
 
     @app.get("/", response_class=HTMLResponse)

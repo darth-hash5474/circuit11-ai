@@ -1,14 +1,14 @@
 """Managed-service plan config. Prices live in environment variables, never in code or templates.
 
+  DESKFLYAI_MANAGED_ENABLED          1/0 master switch for managed checkout (default 1; 0 turns it off
+                                     without touching the prices)
   DESKFLYAI_MANAGED_SETUP_FEE_USD    one-time setup fee (0 or empty = no setup fee)
   DESKFLYAI_MANAGED_MONTHLY_USD      monthly management plan (empty = quoted on a call; checkout disabled)
   DESKFLYAI_MANAGED_MONTHLY_CREDITS  customer messages included per month (default 2000)
   DESKFLYAI_BILLING_GRACE_DAYS       days after a failed payment before the plan is downgraded (default 7)
-  DESKFLYAI_BOOKING_URL              where "Book a setup call" goes (https only; else a mailto link)
 """
 import math
 import os
-from urllib.parse import urlsplit
 
 
 def _money(name: str) -> float | None:
@@ -30,6 +30,13 @@ def _int(name: str, default: int) -> int:
     return value if value > 0 else default
 
 
+def _flag(name: str, default: bool) -> bool:
+    raw = os.environ.get(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw in {"1", "true", "yes", "on"}
+
+
 def managed_plan() -> dict:
     setup = _money("DESKFLYAI_MANAGED_SETUP_FEE_USD")
     monthly = _money("DESKFLYAI_MANAGED_MONTHLY_USD")
@@ -37,14 +44,6 @@ def managed_plan() -> dict:
         "setup_fee_usd": setup or 0.0,
         "monthly_usd": monthly,
         "monthly_credits": _int("DESKFLYAI_MANAGED_MONTHLY_CREDITS", 2000),
-        "available": bool(monthly and monthly >= 0.5),
+        "available": _flag("DESKFLYAI_MANAGED_ENABLED", True) and bool(monthly and monthly >= 0.5),
         "grace_days": _int("DESKFLYAI_BILLING_GRACE_DAYS", 7),
     }
-
-
-def booking_url(contact_email: str) -> str:
-    url = os.environ.get("DESKFLYAI_BOOKING_URL", "").strip()
-    parts = urlsplit(url)
-    if parts.scheme == "https" and parts.netloc:
-        return url
-    return f"mailto:{contact_email}?subject=Managed%20AI%20assistant%20setup%20call"

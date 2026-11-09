@@ -418,3 +418,15 @@ def test_failed_code_emails_do_not_use_up_the_limit(tmp_path):
         assert owner.post(f"/api/assistants/{aid}/launch/send-code", headers=H).status_code == 200
     r = owner.post(f"/api/assistants/{aid}/launch/send-code", headers=H)
     assert r.status_code == 429 and "minute" in r.json()["detail"] and "newest code" in r.json()["detail"]
+
+
+def test_managed_plan_switch(monkeypatch):
+    from shelf.plans import managed_plan
+    monkeypatch.setenv("DESKFLYAI_MANAGED_MONTHLY_USD", "149")
+    monkeypatch.delenv("DESKFLYAI_MANAGED_ENABLED", raising=False)
+    assert managed_plan()["available"] is True
+    monkeypatch.setenv("DESKFLYAI_MANAGED_ENABLED", "0")
+    assert managed_plan()["available"] is False
+    monkeypatch.setenv("DESKFLYAI_MANAGED_ENABLED", "1")
+    monkeypatch.setenv("DESKFLYAI_MANAGED_MONTHLY_USD", "")
+    assert managed_plan()["available"] is False
