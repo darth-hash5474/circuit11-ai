@@ -11,6 +11,8 @@ primary_region = "dfw"
   DESKFLYAI_SECURE_COOKIES = "1"
   DESKFLYAI_ENABLE_LIVE_BILLING = "0"
   DESKFLYAI_PUBLIC_URL = "https://deskflyai.com"
+  # Resend sender; the deskflyai.com domain must be verified in Resend (SPF/DKIM records).
+  DESKFLYAI_FROM_EMAIL = "cookycooky@deskflyai.com"
   # Operator powers need an authenticator code on top of the password.
   DESKFLYAI_REQUIRE_OPERATOR_MFA = "1"
   DESKFLYAI_MFA_WINDOW_S = "14400"
