@@ -1,8 +1,8 @@
-# CortexMods: Monetization, Metering, and Growth Upgrade (single prompt, staged)
+# DeskFlyAI: Monetization, Metering, and Growth Upgrade (single prompt, staged)
 
 ## 0. Role and ground rules
 
-You are working inside the existing CortexMods repository (cortexmods.com): a self-serve
+You are working inside the existing DeskFlyAI repository (deskflyai.com): a self-serve
 platform where non-technical small-business owners, agencies, and startups configure an AI
 agent through a 7-step wizard (Job, Personality, Skills, Info, Rules, Connections, Review)
 and deploy it as a website chat widget or text-message agent.
@@ -132,8 +132,8 @@ the step limit halts and returns the structured response.
 - Wire Website Chat and Text Messages to server-side Checkout per 2.5.
 
 ### 2.7 Embedded widget footer
-Add a small "Powered by CortexMods" link at the bottom of the client-facing chat widget,
-opening https://cortexmods.com in a new tab with `rel="noopener noreferrer"`. Use the repo's
+Add a small "Powered by DeskFlyAI" link at the bottom of the client-facing chat widget,
+opening https://deskflyai.com in a new tab with `rel="noopener noreferrer"`. Use the repo's
 existing styling system. Make it removable by a plan flag (`hide_branding`) for higher tiers.
 Do not change the widget's behavior or interfere with the host page. Test that the link
 renders and the flag removes it.
@@ -168,13 +168,13 @@ renders and the flag removes it.
 - `/sitemap.xml`: dynamically lists `/solutions/*`, `/integrations/*`, and `/agents/*` where
   `is_public` is true AND `public_noindex` is false. Cache sensibly. Split if over 50,000 URLs.
 - `/robots.txt`: allow public routes, disallow dashboard, billing, API, and auth routes, and
-  include `Sitemap: https://cortexmods.com/sitemap.xml`.
+  include `Sitemap: https://deskflyai.com/sitemap.xml`.
 - Indexing notifications: submit new or changed URLs to **IndexNow** (supported by Bing and
   Yandex) from a background job with retries and rate limits. Do **not** use Google's Indexing
   API for these pages: it is officially limited to job-posting and livestream content. Google
   discovers pages through the sitemap. Submit the sitemap in Search Console (note this as a
   manual step for me).
-- `/api/og`: generate OpenGraph images (1200x630) from a template with the CortexMods mark, the
+- `/api/og`: generate OpenGraph images (1200x630) from a template with the DeskFlyAI mark, the
   agent or page name, and a generic illustration. Escape and length-limit all text, cache
   results, and reject unknown slugs. Use "Ready to clone" only on opt-in public agent pages.
 

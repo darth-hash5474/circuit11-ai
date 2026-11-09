@@ -16,7 +16,7 @@ from shelf.llm import FakeLLM, SpendLedger
 from shelf.vault import VaultAgents, VaultLocked
 from web.main import SESSION_COOKIE, create_app
 
-H = {"x-cortexmods": "1"}
+H = {"x-deskflyai": "1"}
 PW = "correct horse 42"
 OP = "operator@example.com"
 OWNER = "owner@example.com"
@@ -118,9 +118,9 @@ class World:
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
-    monkeypatch.setenv("CORTEXMODS_OPERATOR_EMAIL", OP)
-    monkeypatch.delenv("CORTEXMODS_REQUIRE_OPERATOR_MFA", raising=False)
-    monkeypatch.delenv("CORTEXMODS_MFA_WINDOW_S", raising=False)
+    monkeypatch.setenv("DESKFLYAI_OPERATOR_EMAIL", OP)
+    monkeypatch.delenv("DESKFLYAI_REQUIRE_OPERATOR_MFA", raising=False)
+    monkeypatch.delenv("DESKFLYAI_MFA_WINDOW_S", raising=False)
     return World(tmp_path)
 
 
@@ -265,7 +265,7 @@ def test_a_new_login_takes_the_exemption_back_from_the_earlier_one(world):
 def test_nothing_the_client_sends_can_switch_the_exemption_on(world):
     world.managed(world.wid, 3)
     aid = world.agent(world.owner)
-    forged = {"x-cortexmods-exempt": "1", "x-billing-exempt": "true", "x-forwarded-user": OP, **H}
+    forged = {"x-deskflyai-exempt": "1", "x-billing-exempt": "true", "x-forwarded-user": OP, **H}
     owner = world.login(OWNER)
     owner.cookies.set("billing_exempt", "1")
     owner.cookies.set("operator", "1")
@@ -308,7 +308,7 @@ def test_billing_exempt_fails_closed_on_anything_unexpected(world):
 
 def test_with_the_authenticator_requirement_switched_off_nobody_is_exempt(world, monkeypatch):
     world.unlocked_operator()
-    monkeypatch.setenv("CORTEXMODS_REQUIRE_OPERATOR_MFA", "0")
+    monkeypatch.setenv("DESKFLYAI_REQUIRE_OPERATOR_MFA", "0")
     token = world.login().cookies.get(SESSION_COOKIE)
     with world.store._conn() as c:        # a session that does carry a fresh code time, so only the switch is under test
         c.execute("UPDATE sessions SET mfa_at = ? WHERE token_hash = ?",

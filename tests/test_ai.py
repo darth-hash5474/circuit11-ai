@@ -14,7 +14,7 @@ from shelf.llm import BudgetExceeded, ClaudeLLM, FakeLLM, LLMError, SpendLedger,
 from shelf.accounts import Store
 from web.main import RateLimiter, create_app
 
-H = {"x-cortexmods": "1"}
+H = {"x-deskflyai": "1"}
 LOCKED = list(LOCKED_GUARDRAILS)
 SALON = {
     "name": "Snip", "base": "scheduler", "personality": "friendly",
@@ -99,13 +99,13 @@ def test_ledger_fails_closed(tmp_path):
 
 
 def test_model_settings_separate_live_and_test_calls_with_legacy_fallback(monkeypatch):
-    monkeypatch.setenv("CORTEXMODS_MODEL_LIVE", "live-model")
-    monkeypatch.setenv("CORTEXMODS_MODEL_TEST", "test-model")
-    monkeypatch.setenv("CORTEXMODS_MODEL", "legacy-model")
+    monkeypatch.setenv("DESKFLYAI_MODEL_LIVE", "live-model")
+    monkeypatch.setenv("DESKFLYAI_MODEL_TEST", "test-model")
+    monkeypatch.setenv("DESKFLYAI_MODEL", "legacy-model")
     assert model_for_task("live_chat") == "live-model"
     assert model_for_task("test_drive") == "test-model"
-    monkeypatch.delenv("CORTEXMODS_MODEL_LIVE")
-    monkeypatch.delenv("CORTEXMODS_MODEL_TEST")
+    monkeypatch.delenv("DESKFLYAI_MODEL_LIVE")
+    monkeypatch.delenv("DESKFLYAI_MODEL_TEST")
     assert model_for_task("live_chat") == "legacy-model"
     assert model_for_task("test_drive") == "legacy-model"
 
@@ -247,11 +247,11 @@ def fake_client(parsed, stop="end_turn"):
 
 
 def configure_test_model(monkeypatch):
-    monkeypatch.setenv("CORTEXMODS_MODEL_TEST", "claude-sonnet-5-5")
+    monkeypatch.setenv("DESKFLYAI_MODEL_TEST", "claude-sonnet-5-5")
 
 
 def test_claude_wrapper_records_cost_and_sends_settings(tmp_path, monkeypatch):
-    monkeypatch.delenv("CORTEXMODS_MODEL", raising=False)
+    monkeypatch.delenv("DESKFLYAI_MODEL", raising=False)
     configure_test_model(monkeypatch)
     led = SpendLedger(tmp_path / "s.db", daily_limit_usd=5)
     client, sent = fake_client(tech.TechReply(reply="hi", suggestion=None))

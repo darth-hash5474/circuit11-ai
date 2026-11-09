@@ -1,4 +1,4 @@
-# CortexMods: Pricing, Metering, and Growth Plan (revised)
+# DeskFlyAI: Pricing, Metering, and Growth Plan (revised)
 
 > Revised from the original "Monetization, Metering, and Growth Upgrade" prompt so it matches the real
 > codebase and stays on the right side of the law. Hand this whole file to the coding assistant.
@@ -8,7 +8,7 @@
 
 ## 0. Role and ground rules
 
-You are working in the CortexMods repository (`~/agentShelf`, GitHub `darth-hash5474/AgentShelf`,
+You are working in the DeskFlyAI repository (`~/agentShelf`, GitHub `darth-hash5474/AgentShelf`,
 deployed on Fly.io as app `deskflyai`). Small-business owners build an AI assistant in a 7-step
 workshop (Job, Personality, Skills, Info, Rules, Connections, Review), test-drive it, and put it on
 their website as a chat bubble or a hosted chat page.
@@ -26,14 +26,14 @@ their website as a chat bubble or a hosted chat page.
 - **Billing:** Stripe in test mode. The server creates checkout, a signed webhook updates
   `assistant_billing`, and a billing portal is available. Today each assistant is priced separately
   from its parts (`shelf/catalog.py`, `PRICING` and `quote()`).
-- **AI:** Anthropic Python SDK in `shelf/llm.py`. The model comes from the `CORTEXMODS_MODEL`
+- **AI:** Anthropic Python SDK in `shelf/llm.py`. The model comes from the `DESKFLYAI_MODEL`
   environment variable. Each reply is **one** structured call; there are no tools and no multi-step
   agent loop. There is a fail-closed global daily budget (`SpendLedger`) and a per-assistant daily
   spending limit.
 - **Already built:** per-assistant monthly allowance (50 free, 2,000 paid) with atomic counting and
   refunds; a 30-day question log; "Leave a message" emails to the owner; alerts to the operator;
   running-low emails; daily backups; privacy and terms pages; rate limits; security headers; and the
-  widget footer "AI assistant by CortexMods".
+  widget footer "AI assistant by DeskFlyAI".
 - **Email:** Resend. **Hosting:** one Fly machine with a volume (`deskflyai_data`).
 - **Tests:** pytest with a fake AI (`FakeLLM`). Email and Stripe can be injected into `create_app`.
   Run them with `.venv/bin/python -m pytest -q`. The `tests/` folder never loads `.env`.
@@ -73,7 +73,7 @@ their website as a chat bubble or a hosted chat page.
 5. **AI must always say it's AI.** The chat bubble always shows "AI assistant", and the assistant
    says so when asked (California and Utah have bot-disclosure laws). The removable "Powered by"
    branding is separate from this label, and the label can **never** be removed.
-6. **No scraping or cold outreach.** CortexMods doesn't find or contact people. "Lead
+6. **No scraping or cold outreach.** DeskFlyAI doesn't find or contact people. "Lead
    qualification" means asking questions of people who came to the business on their own.
 7. **Text messages only with consent.** SMS is not built. If it's built later, it needs carrier
    registration (A2P 10DLC), the customer's written consent to receive texts, STOP and HELP
@@ -112,7 +112,7 @@ starting point, not a decision.
 
 | Plan | Price | Includes |
 |---|---|---|
-| Free | $0, no card | 1 live assistant, 50 customer messages a month, CortexMods branding |
+| Free | $0, no card | 1 live assistant, 50 customer messages a month, DeskFlyAI branding |
 | Starter | ~$39/mo | 1 live assistant, 1,000 messages, question log, leave-a-message emails |
 | Pro | ~$99/mo | 3 live assistants, 4,000 messages, remove branding |
 | Agency | ~$249/mo | 10 live assistants, 15,000 messages, remove branding, priority email support |
@@ -160,8 +160,8 @@ numbers.
      (CAN-SPAM), then mark those requests as notified.
    - Add this to `/privacy`.
 3. **Model settings, no "router":**
-   - Replace the single `CORTEXMODS_MODEL` with `CORTEXMODS_MODEL_LIVE` (real customers),
-     `CORTEXMODS_MODEL_TEST` (owner test drive and setup helper), and keep the old variable as the
+   - Replace the single `DESKFLYAI_MODEL` with `DESKFLYAI_MODEL_LIVE` (real customers),
+     `DESKFLYAI_MODEL_TEST` (owner test drive and setup helper), and keep the old variable as the
      fallback for both.
    - There's no embedding model, because nothing uses vector search. Don't add one until something
      does.
@@ -186,7 +186,7 @@ numbers.
    - **Don't** say "choose a plan to put it live": the free plan can already go live. Tests: the
      count survives a cleared browser, and the limit is enforced by the server.
 8. **Demo sites:** cap anonymous demo chats per IP (this already exists) and send them to
-   `CORTEXMODS_MODEL_TEST`.
+   `DESKFLYAI_MODEL_TEST`.
 
 ### Stage 2: Billing on account plans (only after the pricing decision)
 
@@ -224,7 +224,7 @@ numbers.
    - a failed payment leads to the grace period and then the free plan
    - a downgrade pauses extra assistants
    - top-ups are idempotent
-9. **Live mode** stays off (`CORTEXMODS_ENABLE_LIVE_BILLING=0`) until the owner switches it.
+9. **Live mode** stays off (`DESKFLYAI_ENABLE_LIVE_BILLING=0`) until the owner switches it.
 
 ### Stage 3: Branding and plan perks
 
@@ -293,10 +293,10 @@ When it's built:
       acceptable-use section (customers' assistants must follow the law and Anthropic's usage
       policies).
 - [ ] Offer business customers a simple data processing agreement when one asks. They control
-      their customers' data, and CortexMods processes it for them.
+      their customers' data, and DeskFlyAI processes it for them.
 - [ ] Confirm in Anthropic's current commercial terms how API inputs and outputs are used and
       retained, and match the privacy page to it.
-- [ ] Search USPTO for "CortexMods" before spending money on branding.
+- [ ] Search USPTO for "DeskFlyAI" before spending money on branding.
 - [ ] Keep the widget usable by keyboard and screen readers (ADA). Accessibility issues are a common
       complaint about chat widgets.
 - [ ] Marketing emails (not account emails) need an unsubscribe link and a mailing address.

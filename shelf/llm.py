@@ -8,12 +8,12 @@ message costs API money. So:
 
 Config (environment):
   ANTHROPIC_API_KEY             required for real AI
-  CORTEXMODS_MODEL_LIVE         model for customer conversations
-  CORTEXMODS_MODEL_TEST         model for owner test-drive and setup helper
-  CORTEXMODS_MODEL              legacy fallback for both model settings
-  CORTEXMODS_USER_DAILY_BUDGET_USD  per-account spending ceiling
-  CORTEXMODS_DAILY_BUDGET_USD   default 3.00
-  CORTEXMODS_DATA_DIR           where spend.db lives (default ./data)
+  DESKFLYAI_MODEL_LIVE         model for customer conversations
+  DESKFLYAI_MODEL_TEST         model for owner test-drive and setup helper
+  DESKFLYAI_MODEL              legacy fallback for both model settings
+  DESKFLYAI_USER_DAILY_BUDGET_USD  per-account spending ceiling
+  DESKFLYAI_DAILY_BUDGET_USD   default 3.00
+  DESKFLYAI_DATA_DIR           where spend.db lives (default ./data)
 """
 import os
 import math
@@ -41,7 +41,7 @@ DEFAULT_REQUEST_RESERVE_USD = 1.00
 
 def request_reserve_usd() -> float:
     try:
-        amount = float(os.environ.get("CORTEXMODS_REQUEST_RESERVE_USD") or DEFAULT_REQUEST_RESERVE_USD)
+        amount = float(os.environ.get("DESKFLYAI_REQUEST_RESERVE_USD") or DEFAULT_REQUEST_RESERVE_USD)
     except ValueError:
         raise LLMError("the AI request budget reserve isn't configured correctly") from None
     if not math.isfinite(amount) or amount <= 0:
@@ -57,7 +57,7 @@ EMBEDDING_TASK = "embedding"
 def model_for_task(task: str) -> str:
     """Route by configured model tier; unrecognized task kinds fail toward premium."""
     task = (task or "").strip().lower()
-    legacy_default = os.environ.get("CORTEXMODS_MODEL", "").strip()
+    legacy_default = os.environ.get("DESKFLYAI_MODEL", "").strip()
     premium = os.environ.get("MODEL_PREMIUM", "").strip()
     if task == EMBEDDING_TASK:
         embedding = os.environ.get("MODEL_EMBEDDING", "").strip()
@@ -68,7 +68,7 @@ def model_for_task(task: str) -> str:
         return os.environ.get("MODEL_CHEAP", "").strip() or premium or legacy_default
     if premium:
         return premium
-    legacy_setting = "CORTEXMODS_MODEL_LIVE" if task in LIVE_TASKS else "CORTEXMODS_MODEL_TEST"
+    legacy_setting = "DESKFLYAI_MODEL_LIVE" if task in LIVE_TASKS else "DESKFLYAI_MODEL_TEST"
     return os.environ.get(legacy_setting, "").strip() or legacy_default
 
 
@@ -129,8 +129,8 @@ class SpendLedger:
 
     @classmethod
     def from_env(cls) -> "SpendLedger":
-        data = Path(os.environ.get("CORTEXMODS_DATA_DIR") or ROOT / "data")
-        return cls(data / "spend.db", float(os.environ.get("CORTEXMODS_DAILY_BUDGET_USD") or 3.0))
+        data = Path(os.environ.get("DESKFLYAI_DATA_DIR") or ROOT / "data")
+        return cls(data / "spend.db", float(os.environ.get("DESKFLYAI_DAILY_BUDGET_USD") or 3.0))
 
     def _conn(self):
         return sqlite3.connect(self.path, timeout=10, isolation_level=None)
@@ -215,7 +215,7 @@ class ClaudeLLM:
         self.model_override = model
         self.effort = effort  # low keeps chat snappy and cheap
         self.budget = budget
-        timeout = _positive_setting("CORTEXMODS_EXECUTION_TIMEOUT_SECONDS", 60.0)
+        timeout = _positive_setting("DESKFLYAI_EXECUTION_TIMEOUT_SECONDS", 60.0)
         self.client = client or anthropic.Anthropic(timeout=timeout, max_retries=0)
         self.last_model: str | None = None
         self.last_input_tokens = 0
@@ -236,7 +236,7 @@ class ClaudeLLM:
         model = self.model_override or model_for_task(task)
         if not model:
             raise LLMError("the AI model isn't configured")
-        token_budget = _positive_integer_setting("CORTEXMODS_TOKEN_BUDGET", 20_000)
+        token_budget = _positive_integer_setting("DESKFLYAI_TOKEN_BUDGET", 20_000)
         estimated_input = (len(system) + sum(len(str(item.get("content", ""))) for item in messages) + 3) // 4
         max_tokens = min(4000, token_budget - estimated_input)
         if max_tokens <= 0:

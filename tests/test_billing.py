@@ -15,7 +15,7 @@ from shelf.emailer import EmailDeliveryError, send_go_live_code
 from shelf.llm import SpendLedger
 from web.main import create_app
 
-H = {"x-cortexmods": "1"}
+H = {"x-deskflyai": "1"}
 PW = "correct horse 42"
 WEBHOOK_SECRET = "whsec_test_only"
 BUILD = {
@@ -29,7 +29,7 @@ BUILD = {
 def billing_app(tmp_path, monkeypatch):
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_dummy")
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", WEBHOOK_SECRET)
-    monkeypatch.setenv("CORTEXMODS_PUBLIC_URL", "https://cortexmods.example")
+    monkeypatch.setenv("DESKFLYAI_PUBLIC_URL", "https://deskflyai.example")
     emails = []
     checkout_calls = []
     checkout_options = []
@@ -133,7 +133,7 @@ def test_stripe_webhooks_control_activation_and_billing_portal(billing_app):
     portal = c.post(f"/api/assistants/{aid}/billing-portal", headers=H)
     assert portal.status_code == 200 and portal.json()["url"] == "https://billing.stripe.test/portal"
     assert billing_app.portal_calls == [{
-        "customer": "cus_test_123", "return_url": "https://cortexmods.example/#/shelf",
+        "customer": "cus_test_123", "return_url": "https://deskflyai.example/#/shelf",
     }]
 
     canceled = signed_event(c, "customer.subscription.deleted", {
@@ -226,7 +226,7 @@ def test_go_live_is_owner_scoped_and_codes_are_attempt_limited(billing_app):
 def test_go_live_needs_provider_configuration(tmp_path, monkeypatch):
     monkeypatch.setenv("STRIPE_SECRET_KEY", "")
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "")
-    monkeypatch.setenv("CORTEXMODS_PUBLIC_URL", "")
+    monkeypatch.setenv("DESKFLYAI_PUBLIC_URL", "")
     c = TestClient(create_app(
         store=Store(tmp_path / "shelf.db"),
         budget=SpendLedger(tmp_path / "spend.db", daily_limit_usd=5),
@@ -240,7 +240,7 @@ def test_go_live_needs_provider_configuration(tmp_path, monkeypatch):
 
 def test_live_billing_stays_disabled_without_explicit_opt_in(billing_app, monkeypatch):
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_never_use_in_tests")
-    monkeypatch.delenv("CORTEXMODS_ENABLE_LIVE_BILLING", raising=False)
+    monkeypatch.delenv("DESKFLYAI_ENABLE_LIVE_BILLING", raising=False)
     response = billing_app.client.post(
         f"/api/assistants/{billing_app.assistant_id}/go-live", headers=H,
     )
@@ -252,7 +252,7 @@ def test_resend_email_payload_and_errors_are_safe(monkeypatch):
     from shelf import emailer
 
     monkeypatch.setenv("RESEND_API_KEY", "re_test_secret")
-    monkeypatch.setenv("CORTEXMODS_FROM_EMAIL", "Cortex Mods <verified@example.com>")
+    monkeypatch.setenv("DESKFLYAI_FROM_EMAIL", "DeskFlyAI <verified@example.com>")
     requests = []
 
     class Response:

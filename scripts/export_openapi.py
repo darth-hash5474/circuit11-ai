@@ -15,11 +15,11 @@ OUT = Path(__file__).resolve().parent.parent / "docs" / "openapi-v1.json"
 
 
 def generate() -> str:
-    os.environ["CORTEXMODS_SKIP_DOTENV"] = "1"
-    os.environ["CORTEXMODS_DATA_DIR"] = tempfile.mkdtemp(prefix="openapi-export-")
+    os.environ["DESKFLYAI_SKIP_DOTENV"] = "1"
+    os.environ["DESKFLYAI_DATA_DIR"] = tempfile.mkdtemp(prefix="openapi-export-")
     from shelf.llm import FakeLLM, SpendLedger
     from web.main import create_app
-    data = Path(os.environ["CORTEXMODS_DATA_DIR"])
+    data = Path(os.environ["DESKFLYAI_DATA_DIR"])
     app = create_app(llm_factory=lambda: FakeLLM([]), budget=SpendLedger(data / "spend.db", daily_limit_usd=1),
                      background_jobs=False, alert_background=False)
     return json.dumps(app.state.v1_app.openapi(), indent=2, sort_keys=True) + "\n"

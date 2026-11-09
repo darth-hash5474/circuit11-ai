@@ -4,9 +4,9 @@ Values are encrypted with Fernet (AES-128-CBC + HMAC-SHA256) before they reach S
 database file or backup doesn't expose customer conversations on its own.
 
 Key source, in order:
-  1. CORTEXMODS_DATA_KEY: a Fernet key (urlsafe base64, 32 bytes). Recommended in production:
+  1. DESKFLYAI_DATA_KEY: a Fernet key (urlsafe base64, 32 bytes). Recommended in production:
          python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-     CORTEXMODS_DATA_KEY_PREVIOUS may hold old keys (comma separated) during a key rotation;
+     DESKFLYAI_DATA_KEY_PREVIOUS may hold old keys (comma separated) during a key rotation;
      they are only used for decrypting.
   2. Otherwise a key file `.data_key` beside the database (created once, mode 0600). This protects
      downloaded copies of the database but not someone with the whole volume, so set the env key.
@@ -27,8 +27,8 @@ class Cipher:
 
     @classmethod
     def from_env(cls, data_dir: Path) -> "Cipher":
-        primary = os.environ.get("CORTEXMODS_DATA_KEY", "").strip()
-        previous = [k.strip() for k in os.environ.get("CORTEXMODS_DATA_KEY_PREVIOUS", "").split(",") if k.strip()]
+        primary = os.environ.get("DESKFLYAI_DATA_KEY", "").strip()
+        previous = [k.strip() for k in os.environ.get("DESKFLYAI_DATA_KEY_PREVIOUS", "").split(",") if k.strip()]
         if primary:
             return cls([primary.encode(), *(k.encode() for k in previous)])
         key_file = Path(data_dir) / ".data_key"

@@ -15,7 +15,7 @@ from shelf.hours import clean_hours, describe, next_steps_text
 from shelf.llm import FakeLLM, LLMError, SpendLedger
 from web.main import create_app
 
-H = {"x-cortexmods": "1"}
+H = {"x-deskflyai": "1"}
 PW = "correct horse 42"
 SITE = "https://mysalon.example"
 WEBHOOK_SECRET = "whsec_test_only"
@@ -349,7 +349,7 @@ def signed(client, event_id, event_type, obj, created=None):
 def test_managed_plan_webhooks_grant_credits_once_and_downgrade_after_grace(tmp_path, monkeypatch):
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_dummy")
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", WEBHOOK_SECRET)
-    monkeypatch.setenv("CORTEXMODS_MANAGED_MONTHLY_CREDITS", "500")
+    monkeypatch.setenv("DESKFLYAI_MANAGED_MONTHLY_CREDITS", "500")
     env = Env(tmp_path)
     meta = {"kind": "managed", "workspace_id": str(env.wid)}
     hook = TestClient(env.app)

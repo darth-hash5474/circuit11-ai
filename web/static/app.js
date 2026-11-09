@@ -1,4 +1,4 @@
-// Cortex Mods workshop: one state object, re-rendered on every change.
+// DeskFlyAI workshop: one state object, re-rendered on every change.
 // All user text goes in via textContent (or escaped in figure.js), never as raw HTML.
 "use strict";
 
@@ -42,7 +42,7 @@ let routeVersion = 0;
 let openStepAfterLoad = null;  // e.g. 3 = the Info step, after copying a demo
 
 // "Build one like this" from the Demo Lab survives a trip through login/signup.
-const PENDING_DEMO = "cortexmods_pending_demo";
+const PENDING_DEMO = "deskflyai_pending_demo";
 function rememberDemo(id) { try { sessionStorage.setItem(PENDING_DEMO, id); } catch (_) {} }
 function takeDemo() {
   try { const id = sessionStorage.getItem(PENDING_DEMO); sessionStorage.removeItem(PENDING_DEMO); return id; }
@@ -138,7 +138,7 @@ async function apiJSON(path, options = {}) {
   const headers = {};
   if (options.body !== undefined) {
     headers["content-type"] = "application/json";
-    headers["x-cortexmods"] = "1";
+    headers["x-deskflyai"] = "1";
   }
   const response = await fetch(path, {
     method, headers, body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -1168,10 +1168,10 @@ function closeBox() {
 function downloadBuild() {
   const data = { ...state };
   delete data.step;
-  const blob = new Blob([JSON.stringify({ cortexmods: 1, build: data, monthly_usd: quote().total }, null, 2)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ deskflyai: 1, build: data, monthly_usd: quote().total }, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `${(state.name || "agent").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.cortexmods.json`;
+  a.download = `${(state.name || "agent").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.deskflyai.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -1194,7 +1194,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     CAT = await (await fetch("/api/catalog")).json();
   } catch (_) {
     $("auth-view").hidden = false;
-    showAuthError("Couldn't load Cortex Mods. Refresh to try again.");
+    showAuthError("Couldn't load DeskFlyAI. Refresh to try again.");
     return;
   }
 

@@ -1,4 +1,4 @@
-"""Cortex Mods web app: the workshop page plus a small JSON API.
+"""DeskFlyAI web app: the workshop page plus a small JSON API.
 
     uvicorn web.main:app --reload        then open http://127.0.0.1:8000
 
@@ -54,7 +54,7 @@ from shelf.tech import ask_tech
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SESSION_COOKIE = "shelf_session"
-access_log = logging.getLogger("cortexmods.access")
+access_log = logging.getLogger("deskflyai.access")
 if not access_log.handlers:
     _handler = logging.StreamHandler()
     _handler.setFormatter(logging.Formatter("%(message)s"))
@@ -66,8 +66,8 @@ ON_BREAK = "The setup helper isn't available right now. You can keep building, a
 
 def load_dotenv(path: Path = ROOT / ".env") -> None:
     """Git-ignored .env in the project root (KEY=VALUE lines). Real env vars win.
-    CORTEXMODS_SKIP_DOTENV=1 turns this off (the test suite sets it so tests never see real keys)."""
-    if os.environ.get("CORTEXMODS_SKIP_DOTENV") == "1" or not path.is_file():
+    DESKFLYAI_SKIP_DOTENV=1 turns this off (the test suite sets it so tests never see real keys)."""
+    if os.environ.get("DESKFLYAI_SKIP_DOTENV") == "1" or not path.is_file():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -271,7 +271,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     ledger = budget or SpendLedger.from_env()
     limits = limiter or RateLimiter(per_day=250)
     db = store or Store.from_env()
-    if store is None and (os.environ.get("FLY_APP_NAME") or os.environ.get("CORTEXMODS_BACKUPS") == "1"):
+    if store is None and (os.environ.get("FLY_APP_NAME") or os.environ.get("DESKFLYAI_BACKUPS") == "1"):
         from shelf.backup import start_daily_backups
         start_daily_backups(db.path, db.path.parent / "backups")
     pubs = Publisher(db)
@@ -284,10 +284,10 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     go_live_verify_limits = RateLimiter(per_window=10, window_s=600, per_day=30)
     demo_site_limits = RateLimiter(per_window=12, window_s=600, per_day=60)
     live_chat_limits = RateLimiter(per_window=15, window_s=600, per_day=60)   # per visitor, per site key
-    secure_cookie = (os.environ.get("CORTEXMODS_SECURE_COOKIES") == "1"
-                     or urlsplit(os.environ.get("CORTEXMODS_PUBLIC_URL", "")).scheme == "https")
+    secure_cookie = (os.environ.get("DESKFLYAI_SECURE_COOKIES") == "1"
+                     or urlsplit(os.environ.get("DESKFLYAI_PUBLIC_URL", "")).scheme == "https")
     shared: dict = {}
-    app = FastAPI(title="Cortex Mods", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="DeskFlyAI", docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.exception_handler(Exception)
     async def unexpected_error(request: Request, exc: Exception):
@@ -302,18 +302,18 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             return False
         if llm_factory is None:
             if not model_for_task(task):
-                env_name = "CORTEXMODS_MODEL_LIVE" if task == "live_chat" else "CORTEXMODS_MODEL_TEST"
+                env_name = "DESKFLYAI_MODEL_LIVE" if task == "live_chat" else "DESKFLYAI_MODEL_TEST"
                 alerts.notify(f"AI model configuration:{env_name}", "An AI model isn't configured",
-                              f"Set {env_name} or the legacy CORTEXMODS_MODEL.")
+                              f"Set {env_name} or the legacy DESKFLYAI_MODEL.")
                 return False
         try:
             ledger.check(request_reserve_usd())
         except BudgetExceeded:
             alerts.notify(f"budget:{ledger.today()}", "Today's AI budget is used up",
                           f"The whole service has spent its daily AI budget (${ledger.limit:.2f}, "
-                          "CORTEXMODS_DAILY_BUDGET_USD). Until midnight UTC, the workshop uses practice replies and "
+                          "DESKFLYAI_DAILY_BUDGET_USD). Until midnight UTC, the workshop uses practice replies and "
                           "live assistants ask customers to contact the business directly.\n\nIf this is normal "
-                          "growth, raise the budget with: fly secrets set CORTEXMODS_DAILY_BUDGET_USD=<amount>")
+                          "growth, raise the budget with: fly secrets set DESKFLYAI_DAILY_BUDGET_USD=<amount>")
             return False
         except LLMError as exc:
             alerts.notify("AI budget configuration", "AI request budgeting is misconfigured", str(exc))
@@ -322,7 +322,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
 
     def user_daily_budget_usd() -> float:
         try:
-            limit = float(os.environ.get("CORTEXMODS_USER_DAILY_BUDGET_USD") or 3.0)
+            limit = float(os.environ.get("DESKFLYAI_USER_DAILY_BUDGET_USD") or 3.0)
         except ValueError:
             raise LLMError("the account AI budget isn't configured correctly") from None
         if not math.isfinite(limit) or limit < 0:
@@ -338,7 +338,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         return ClaudeLLM(budget=ledger, client=shared["client"])
 
     def public_url() -> str | None:
-        value = os.environ.get("CORTEXMODS_PUBLIC_URL", "").strip().rstrip("/")
+        value = os.environ.get("DESKFLYAI_PUBLIC_URL", "").strip().rstrip("/")
         if not value:
             return None
         parsed = urlsplit(value)
@@ -352,7 +352,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     def stripe_configured() -> bool:
         key = os.environ.get("STRIPE_SECRET_KEY", "")
         test_mode = key.startswith("sk_test_")
-        live_mode = key.startswith("sk_live_") and os.environ.get("CORTEXMODS_ENABLE_LIVE_BILLING") == "1"
+        live_mode = key.startswith("sk_live_") and os.environ.get("DESKFLYAI_ENABLE_LIVE_BILLING") == "1"
         return bool((test_mode or live_mode) and os.environ.get("STRIPE_WEBHOOK_SECRET") and public_url())
 
     def billing_configured() -> bool:
@@ -384,7 +384,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             send_email(to, subject, text)
 
     def alert_address() -> str | None:
-        return os.environ.get("CORTEXMODS_ALERT_EMAIL", "").strip() or None
+        return os.environ.get("DESKFLYAI_ALERT_EMAIL", "").strip() or None
 
     def send_alert(subject: str, text: str) -> None:
         to = alert_address()
@@ -550,8 +550,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             return False
         _, token = found_reset
         try:
-            send_mail(email, f"You're invited to manage {workspace_name} on Cortex Mods",
-                      f"Your AI assistant for {workspace_name} is being set up by the Cortex Mods team.\n\n"
+            send_mail(email, f"You're invited to manage {workspace_name} on DeskFlyAI",
+                      f"Your AI assistant for {workspace_name} is being set up by the DeskFlyAI team.\n\n"
                       f"Choose a password to sign in (this link works for 30 minutes, once; you can request a new "
                       f"one from the login page):\n{site_base(request)}/app#/reset/{token}\n\n"
                       "Once you're in, open the Team console to review conversations and approve go-live.")
@@ -574,13 +574,13 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         items = [{"quantity": 1, "price_data": {
             "currency": PRICING["currency"].lower(), "unit_amount": int(round(plan["monthly_usd"] * 100)),
             "recurring": {"interval": "month"},
-            "product_data": {"name": "Cortex Mods managed assistant plan",
+            "product_data": {"name": "DeskFlyAI managed assistant plan",
                              "description": f"Set up, tested and maintained. Includes {plan['monthly_credits']} "
                                             "customer messages a month."}}}]
         if plan["setup_fee_usd"] >= 0.5:
             items.append({"quantity": 1, "price_data": {
                 "currency": PRICING["currency"].lower(), "unit_amount": int(round(plan["setup_fee_usd"] * 100)),
-                "product_data": {"name": "Cortex Mods one-time setup"}}})
+                "product_data": {"name": "DeskFlyAI one-time setup"}}})
         import stripe
         try:
             session = make_stripe_client().v1.checkout.sessions.create({
@@ -620,8 +620,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                 and request.url.path != "/api/stripe/webhook"
                 and not request.url.path.startswith("/api/public/")
                 and not request.url.path.startswith("/api/v1/")      # bearer-token API: never reads cookies
-                and request.headers.get("x-cortexmods") != "1"):
-            return JSONResponse({"error": "missing x-cortexmods header"}, status_code=403)
+                and request.headers.get("x-deskflyai") != "1"):
+            return JSONResponse({"error": "missing x-deskflyai header"}, status_code=403)
         started = time.monotonic()
         resp = await call_next(request)
         # Structured access log: no query strings (they can carry tokens), no bodies, no message content.
@@ -644,7 +644,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         return {"site": public_url() or "", "contact": contact_email(), "from_price": prices[0],
                 "to_price": prices[-1], "free_messages": FREE_MONTHLY_MESSAGES, "paid_messages": PAID_MONTHLY_MESSAGES,
                 "bases": catalog()["bases"], "scenarios": [{"id": k, **v} for k, v in SCENARIOS.items()],
-                "booking": booking_url(contact_email()) if os.environ.get("CORTEXMODS_BOOKING_URL") else None,
+                "booking": booking_url(contact_email()) if os.environ.get("DESKFLYAI_BOOKING_URL") else None,
                 "pricing": PRICING}
 
     @app.get("/", response_class=HTMLResponse)
@@ -679,12 +679,12 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                         media_type="application/xml")
 
     def contact_email() -> str:
-        """Where people can reach us: CORTEXMODS_CONTACT_EMAIL, else the address we send email from."""
-        explicit = os.environ.get("CORTEXMODS_CONTACT_EMAIL", "").strip()
+        """Where people can reach us: DESKFLYAI_CONTACT_EMAIL, else the address we send email from."""
+        explicit = os.environ.get("DESKFLYAI_CONTACT_EMAIL", "").strip()
         if explicit:
             return explicit
-        found_addr = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", os.environ.get("CORTEXMODS_FROM_EMAIL", ""))
-        return found_addr.group(0) if found_addr else "hello@cortexmods.com"
+        found_addr = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", os.environ.get("DESKFLYAI_FROM_EMAIL", ""))
+        return found_addr.group(0) if found_addr else "hello@deskflyai.com"
 
     @app.get("/privacy", response_class=HTMLResponse)
     def privacy(request: Request):
@@ -768,7 +768,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             email, token = found_reset
             link = f"{site_base(request)}/app#/reset/{token}"
             try:
-                send_mail(email, "Reset your Cortex Mods password",
+                send_mail(email, "Reset your DeskFlyAI password",
                           f"Someone (hopefully you) asked to reset the password for {email}.\n\n"
                           f"Choose a new password here (the link works for 30 minutes, once):\n{link}\n\n"
                           "If you didn't ask for this, you can ignore this email. Your password won't change.")
@@ -1034,7 +1034,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                         "unit_amount": amount_cents,
                         "recurring": {"interval": "month"},
                         "product_data": {
-                            "name": f"Cortex Mods: {name}",
+                            "name": f"DeskFlyAI: {name}",
                             "description": base["tagline"] if base else "Custom AI assistant",
                         },
                     },
@@ -1136,7 +1136,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                         "unit_amount": amount_cents,
                         "recurring": {"interval": "month"},
                         "product_data": {
-                            "name": f"Cortex Mods: {name}",
+                            "name": f"DeskFlyAI: {name}",
                             "description": base["tagline"] if base else "Custom AI assistant",
                         },
                     },
@@ -1278,7 +1278,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                     if grace:
                         when = time.strftime("%B %d", time.gmtime(grace))
                         notifier.owner_notice(
-                            wid, "Payment failed for your Cortex Mods plan",
+                            wid, "Payment failed for your DeskFlyAI plan",
                             f"We couldn't collect your latest payment. Your assistant keeps working until {when}. "
                             f"Please update your payment method:\n{public_url() or ''}/console#/w/{wid}/billing\n\n"
                             "If it isn't updated by then, the plan is downgraded and the assistant stops answering.",
@@ -1427,7 +1427,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         base = site_base(request)
         return {
             **pub, "usage": {**pubs.usage(aid), "daily_limit_reached": pubs.over_daily_cap(aid)},
-            "embed_snippet": f'<script src="{base}/static/widget.js" data-cortexmods-key="{pub["site_key"]}" async></script>',
+            "embed_snippet": f'<script src="{base}/static/widget.js" data-deskflyai-key="{pub["site_key"]}" async></script>',
             "hosted_url": f"{base}/chat/{pub['site_key']}",
         }
 

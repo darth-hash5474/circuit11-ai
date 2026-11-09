@@ -7,9 +7,9 @@ primary_region = "dfw"
 
 [env]
   PORT = "8080"
-  CORTEXMODS_DATA_DIR = "/data"
-  CORTEXMODS_SECURE_COOKIES = "1"
-  CORTEXMODS_ENABLE_LIVE_BILLING = "0"
+  DESKFLYAI_DATA_DIR = "/data"
+  DESKFLYAI_SECURE_COOKIES = "1"
+  DESKFLYAI_ENABLE_LIVE_BILLING = "0"
 
 [http_service]
   internal_port = 8080

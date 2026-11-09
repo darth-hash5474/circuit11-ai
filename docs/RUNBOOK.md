@@ -1,6 +1,6 @@
-# Cortex Mods runbook
+# DeskFlyAI runbook
 
-Short, practical steps for running Cortex Mods on Fly.io (app `deskflyai`, one machine, volume
+Short, practical steps for running DeskFlyAI on Fly.io (app `deskflyai`, one machine, volume
 `deskflyai_data` mounted at `/data`).
 
 ## Environment variables
@@ -10,16 +10,16 @@ Set secrets with `fly secrets set NAME=value -a deskflyai` (this restarts the ma
 | Variable | Needed for | Notes |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | Real AI replies | Without it, practice replies are used and live chats are handed to a person. |
-| `MODEL_PREMIUM`, `MODEL_CHEAP` | Model routing | Cheap: greetings, classification, formatting (handoff summaries, eval judging). Premium: everything else. Legacy `CORTEXMODS_MODEL*` are fallbacks. |
-| `CORTEXMODS_DAILY_BUDGET_USD` | Whole-service AI ceiling | Fails closed. Default $3. |
-| `CORTEXMODS_USER_DAILY_BUDGET_USD` | Per-account / workspace ceiling | Fails closed. |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Billing | Test keys (`sk_test_`) work right away. Live keys also need `CORTEXMODS_ENABLE_LIVE_BILLING=1`. |
-| `CORTEXMODS_PUBLIC_URL` | Stripe return URLs, email links, canonical URL, sitemap | e.g. `https://deskflyai.fly.dev`. |
-| `RESEND_API_KEY`, `CORTEXMODS_FROM_EMAIL` | All email (handoffs, codes, resets, receipts to customers) | Verify the sender domain in Resend. |
-| `CORTEXMODS_DATA_KEY` | Encryption of conversations at rest | Strongly recommended. See "Rotating keys". |
-| `CORTEXMODS_ALERT_EMAIL` | Error, budget and refund alerts to you | |
-| `CORTEXMODS_OPERATOR_EMAIL` | Platform operator role | That account gets operator access to every workspace. |
-| `CORTEXMODS_BOOKING_URL`, `CORTEXMODS_MANAGED_*` | Optional managed service | Empty monthly price disables managed checkout. |
+| `MODEL_PREMIUM`, `MODEL_CHEAP` | Model routing | Cheap: greetings, classification, formatting (handoff summaries, eval judging). Premium: everything else. Legacy `DESKFLYAI_MODEL*` are fallbacks. |
+| `DESKFLYAI_DAILY_BUDGET_USD` | Whole-service AI ceiling | Fails closed. Default $3. |
+| `DESKFLYAI_USER_DAILY_BUDGET_USD` | Per-account / workspace ceiling | Fails closed. |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Billing | Test keys (`sk_test_`) work right away. Live keys also need `DESKFLYAI_ENABLE_LIVE_BILLING=1`. |
+| `DESKFLYAI_PUBLIC_URL` | Stripe return URLs, email links, canonical URL, sitemap | e.g. `https://deskflyai.fly.dev`. |
+| `RESEND_API_KEY`, `DESKFLYAI_FROM_EMAIL` | All email (handoffs, codes, resets, receipts to customers) | Verify the sender domain in Resend. |
+| `DESKFLYAI_DATA_KEY` | Encryption of conversations at rest | Strongly recommended. See "Rotating keys". |
+| `DESKFLYAI_ALERT_EMAIL` | Error, budget and refund alerts to you | |
+| `DESKFLYAI_OPERATOR_EMAIL` | Platform operator role | That account gets operator access to every workspace. |
+| `DESKFLYAI_BOOKING_URL`, `DESKFLYAI_MANAGED_*` | Optional managed service | Empty monthly price disables managed checkout. |
 
 Full list with defaults: `.env.example`.
 
@@ -60,19 +60,19 @@ refuses once real data exists in the tables it would drop.
 
 - **Stripe / Resend / Anthropic:** create the new key in the provider, `fly secrets set`, confirm the
   site works, then revoke the old key.
-- **`CORTEXMODS_DATA_KEY`:** set the new key as `CORTEXMODS_DATA_KEY` and move the old one to
-  `CORTEXMODS_DATA_KEY_PREVIOUS` (both are tried for reading). Old rows stay readable. Drop the old key
+- **`DESKFLYAI_DATA_KEY`:** set the new key as `DESKFLYAI_DATA_KEY` and move the old one to
+  `DESKFLYAI_DATA_KEY_PREVIOUS` (both are tried for reading). Old rows stay readable. Drop the old key
   only after every conversation encrypted with it has passed its retention period.
 - **First switch from the key file to an env key:** copy the file's contents
-  (`fly ssh console -C "cat /data/.data_key"`) into `CORTEXMODS_DATA_KEY_PREVIOUS`, set a new
-  `CORTEXMODS_DATA_KEY`, then delete `/data/.data_key`.
+  (`fly ssh console -C "cat /data/.data_key"`) into `DESKFLYAI_DATA_KEY_PREVIOUS`, set a new
+  `DESKFLYAI_DATA_KEY`, then delete `/data/.data_key`.
 - **Leaked site key (pk_...):** the owner presses "New key" in Website settings; the old snippet stops.
 
 ## Operator authenticator (lost phone)
 
 Operator powers need a code from an authenticator app on top of the password
-(`CORTEXMODS_REQUIRE_OPERATOR_MFA=1`, the default). Each login must unlock again, and an unlock lasts
-`CORTEXMODS_MFA_WINDOW_S` seconds (4 hours by default). Five wrong codes in a row lock the account for
+(`DESKFLYAI_REQUIRE_OPERATOR_MFA=1`, the default). Each login must unlock again, and an unlock lasts
+`DESKFLYAI_MFA_WINDOW_S` seconds (4 hours by default). Five wrong codes in a row lock the account for
 15 minutes.
 
 - **Lost phone, still have recovery codes:** log in, open Operator, and enter a recovery code instead of
@@ -82,9 +82,9 @@ Operator powers need a code from an authenticator app on top of the password
   `fly ssh console -C "sqlite3 /data/shelf.db \"DELETE FROM mfa_secrets WHERE user_id = (SELECT id FROM users WHERE email = 'you@example.com')\""`
   (recovery codes go with it), then log in and set the authenticator up again. If `sqlite3` isn't in the
   image, use `python3 -c` with the `sqlite3` module instead.
-- **Locked out because of a lost `CORTEXMODS_DATA_KEY`:** the stored secret can't be read. Recovery codes
+- **Locked out because of a lost `DESKFLYAI_DATA_KEY`:** the stored secret can't be read. Recovery codes
   still work; otherwise use the step above.
-- **Local development:** set `CORTEXMODS_REQUIRE_OPERATOR_MFA=0`. Never do this in production.
+- **Local development:** set `DESKFLYAI_REQUIRE_OPERATOR_MFA=0`. Never do this in production.
 
 ## Vault agents and exempt runs
 
@@ -108,12 +108,12 @@ allowance. It still uses the model, so the daily AI budget and the per-request l
 - Locks taken back by a new login: `mfa.relocked_by_new_login`.
 
 **When it stops being free** (each of these takes effect on the very next check): the unlock window ends
-(`CORTEXMODS_MFA_WINDOW_S`), you log out, the session expires, you log in again anywhere (the earlier
+(`DESKFLYAI_MFA_WINDOW_S`), you log out, the session expires, you log in again anywhere (the earlier
 unlock is cleared too, so unlock again with a fresh code), or the operator role is removed. If runs start
 being charged unexpectedly, you are locked: open **Operator** and enter a code.
 
 **Troubleshooting.** `curl`ing the API with only a cookie never makes a run free by itself; a session must
-have entered a code within the window. Setting `CORTEXMODS_REQUIRE_OPERATOR_MFA=0` (development only) turns
+have entered a code within the window. Setting `DESKFLYAI_REQUIRE_OPERATOR_MFA=0` (development only) turns
 the exemption off, because nobody is unlocked by a code in that mode.
 
 ## Handling a data deletion request

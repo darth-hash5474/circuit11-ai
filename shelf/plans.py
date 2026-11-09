@@ -1,10 +1,10 @@
 """Managed-service plan config. Prices live in environment variables, never in code or templates.
 
-  CORTEXMODS_MANAGED_SETUP_FEE_USD    one-time setup fee (0 or empty = no setup fee)
-  CORTEXMODS_MANAGED_MONTHLY_USD      monthly management plan (empty = quoted on a call; checkout disabled)
-  CORTEXMODS_MANAGED_MONTHLY_CREDITS  customer messages included per month (default 2000)
-  CORTEXMODS_BILLING_GRACE_DAYS       days after a failed payment before the plan is downgraded (default 7)
-  CORTEXMODS_BOOKING_URL              where "Book a setup call" goes (https only; else a mailto link)
+  DESKFLYAI_MANAGED_SETUP_FEE_USD    one-time setup fee (0 or empty = no setup fee)
+  DESKFLYAI_MANAGED_MONTHLY_USD      monthly management plan (empty = quoted on a call; checkout disabled)
+  DESKFLYAI_MANAGED_MONTHLY_CREDITS  customer messages included per month (default 2000)
+  DESKFLYAI_BILLING_GRACE_DAYS       days after a failed payment before the plan is downgraded (default 7)
+  DESKFLYAI_BOOKING_URL              where "Book a setup call" goes (https only; else a mailto link)
 """
 import math
 import os
@@ -31,19 +31,19 @@ def _int(name: str, default: int) -> int:
 
 
 def managed_plan() -> dict:
-    setup = _money("CORTEXMODS_MANAGED_SETUP_FEE_USD")
-    monthly = _money("CORTEXMODS_MANAGED_MONTHLY_USD")
+    setup = _money("DESKFLYAI_MANAGED_SETUP_FEE_USD")
+    monthly = _money("DESKFLYAI_MANAGED_MONTHLY_USD")
     return {
         "setup_fee_usd": setup or 0.0,
         "monthly_usd": monthly,
-        "monthly_credits": _int("CORTEXMODS_MANAGED_MONTHLY_CREDITS", 2000),
+        "monthly_credits": _int("DESKFLYAI_MANAGED_MONTHLY_CREDITS", 2000),
         "available": bool(monthly and monthly >= 0.5),
-        "grace_days": _int("CORTEXMODS_BILLING_GRACE_DAYS", 7),
+        "grace_days": _int("DESKFLYAI_BILLING_GRACE_DAYS", 7),
     }
 
 
 def booking_url(contact_email: str) -> str:
-    url = os.environ.get("CORTEXMODS_BOOKING_URL", "").strip()
+    url = os.environ.get("DESKFLYAI_BOOKING_URL", "").strip()
     parts = urlsplit(url)
     if parts.scheme == "https" and parts.netloc:
         return url

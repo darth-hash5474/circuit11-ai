@@ -13,7 +13,7 @@ from shelf.publishing import (PublishError, launch_problems, normalize_site_rule
                               site_allows)
 from web.main import create_app
 
-H = {"x-cortexmods": "1"}
+H = {"x-deskflyai": "1"}
 SITE = "https://mysalon.example"
 READY = {"name": "Snip", "base": "scheduler", "personality": "friendly", "skills": ["book_meetings"],
          "knowledge": [{"type": "faq", "label": "Hours", "text": "Open 9-6 Tue-Sat."}],
@@ -58,7 +58,7 @@ class Env:
         return r.json()["site_key"]
 
     def chat(self, key, text="What are your hours?", origin=SITE):
-        visitor = TestClient(self.app)  # a stranger: no cookies, no x-cortexmods header
+        visitor = TestClient(self.app)  # a stranger: no cookies, no x-deskflyai header
         headers = {"origin": origin} if origin else {}
         return visitor.post("/api/public/chat", json={"key": key, "messages": [{"role": "user", "content": text}]},
                             headers=headers)
@@ -283,7 +283,7 @@ def test_managed_credit_exhaustion_returns_structured_402_and_refunds_legacy_cou
 
 
 def test_live_chat_returns_structured_result_when_token_budget_is_reached(tmp_path, monkeypatch):
-    monkeypatch.setenv("CORTEXMODS_TOKEN_BUDGET", "1")
+    monkeypatch.setenv("DESKFLYAI_TOKEN_BUDGET", "1")
 
     class OverBudgetFake(FakeLLM):
         def ask(self, system, messages, output_format, task="test_drive"):
@@ -355,7 +355,7 @@ def test_hosted_chat_page(tmp_path):
     key = env.live(env.assistant())
     r = TestClient(env.app).get(f"/chat/{key}")
     assert r.status_code == 200 and "Chat with Snip" in r.text
-    assert f'data-cortexmods-key="{key}"' in r.text and 'data-mode="page"' in r.text
+    assert f'data-deskflyai-key="{key}"' in r.text and 'data-mode="page"' in r.text
     assert "script-src 'self'" in r.headers["content-security-policy"]
     assert "Open 9-6" not in r.text  # the assistant's private info never appears on the page
 
@@ -421,7 +421,7 @@ def test_embed_snippet_points_at_the_widget(tmp_path):
     aid = env.assistant()
     env.confirm(aid)
     pub = env.publish(aid).json()
-    assert '/static/widget.js"' in pub["embed_snippet"] and f'data-cortexmods-key="{pub["site_key"]}"' in pub["embed_snippet"]
+    assert '/static/widget.js"' in pub["embed_snippet"] and f'data-deskflyai-key="{pub["site_key"]}"' in pub["embed_snippet"]
     assert TestClient(env.app).get(pub["hosted_url"].replace("http://testserver", "")).status_code == 200
 
 
@@ -714,7 +714,7 @@ def test_install_instructions_are_emailed_to_the_owner_only(tmp_path):
     assert r.status_code == 200 and r.json() == {"sent": True, "to": "owner@example.com"}
     (to, subject, text), = sent
     assert to == "owner@example.com" and "Squarespace" in subject and "Snip" in subject
-    assert f'data-cortexmods-key="{key}"' in text and "Code Injection" in text and "/app#/shelf" in text
+    assert f'data-deskflyai-key="{key}"' in text and "Code Injection" in text and "/app#/shelf" in text
     # no unknown builders, nothing for assistants that aren't online, nothing for other people's assistants
     assert env.owner.post(f"/api/assistants/{aid}/install/email", json={"platform": "geocities"}, headers=H).status_code == 400
     offline = env.assistant()

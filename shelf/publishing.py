@@ -36,8 +36,8 @@ MAX_SITE_RULES = 25         # whole sites, *.wildcards, and single pages togethe
 CONSENT_WINDOW_S = 30 * 60       # an email confirmation is good for 30 minutes
 # Each live assistant's own daily AI spending limit, so one busy (or abused) website can't use up the
 # whole service's daily budget. Roughly 20 replies a day on free, 150 on paid, at current prices.
-FREE_DAILY_USD = float(os.environ.get("CORTEXMODS_ASSISTANT_DAILY_USD_FREE") or 0.25)
-PAID_DAILY_USD = float(os.environ.get("CORTEXMODS_ASSISTANT_DAILY_USD_PAID") or 2.00)
+FREE_DAILY_USD = float(os.environ.get("DESKFLYAI_ASSISTANT_DAILY_USD_FREE") or 0.25)
+PAID_DAILY_USD = float(os.environ.get("DESKFLYAI_ASSISTANT_DAILY_USD_PAID") or 2.00)
 QUESTION_LOG_DAYS = 30           # customer questions are kept this long, then deleted
 QUESTION_LOG_SHOWN = 100
 STATUSES = ("live", "paused")

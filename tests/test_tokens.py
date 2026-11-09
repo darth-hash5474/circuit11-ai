@@ -15,7 +15,7 @@ from shelf.llm import FakeLLM, LLMError, SpendLedger
 from shelf.tokens import TokenService
 from web.main import create_app
 
-H = {"x-cortexmods": "1"}
+H = {"x-deskflyai": "1"}
 PW = "correct horse 42"
 OP = "operator@example.com"
 OWNER = "owner@example.com"
@@ -103,11 +103,11 @@ class World:
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
-    monkeypatch.setenv("CORTEXMODS_OPERATOR_EMAIL", OP)
-    monkeypatch.delenv("CORTEXMODS_REQUIRE_OPERATOR_MFA", raising=False)
-    monkeypatch.delenv("CORTEXMODS_MFA_WINDOW_S", raising=False)
-    monkeypatch.delenv("CORTEXMODS_TOKEN_MAX_DAYS", raising=False)
-    monkeypatch.delenv("CORTEXMODS_OPERATOR_TOKEN_MAX_DAYS", raising=False)
+    monkeypatch.setenv("DESKFLYAI_OPERATOR_EMAIL", OP)
+    monkeypatch.delenv("DESKFLYAI_REQUIRE_OPERATOR_MFA", raising=False)
+    monkeypatch.delenv("DESKFLYAI_MFA_WINDOW_S", raising=False)
+    monkeypatch.delenv("DESKFLYAI_TOKEN_MAX_DAYS", raising=False)
+    monkeypatch.delenv("DESKFLYAI_OPERATOR_TOKEN_MAX_DAYS", raising=False)
     return World(tmp_path)
 
 
@@ -606,7 +606,7 @@ def test_audit_rows_cannot_be_rewritten(world):
 # =========================================================================== the generated OpenAPI
 def test_openapi_is_served_publicly_and_documents_every_scope(world):
     spec = TestClient(world.app).get("/api/v1/openapi.json").json()
-    assert spec["info"]["title"] == "Cortex Mods API" and spec["servers"] == [{"url": "/api/v1"}]
+    assert spec["info"]["title"] == "DeskFlyAI API" and spec["servers"] == [{"url": "/api/v1"}]
     assert spec["components"]["securitySchemes"]["bearerAuth"]["scheme"] == "bearer"
     needed = {(m, p): op["security"][0]["bearerAuth"] for p, ops in spec["paths"].items() for m, op in ops.items()}
     assert needed[("get", "/agents")] == ["agents:read"] and needed[("post", "/agents/apply")] == ["agents:write"]
@@ -625,7 +625,7 @@ def test_the_checked_in_openapi_matches_the_code(world):
 # =========================================================================== plumbing
 def test_the_csrf_header_is_not_needed_for_bearer_calls_but_still_guards_the_cookie_routes(world):
     api = world.api(world.mint(ORDINARY)["token"])
-    assert api.post("/api/v1/agents", json={"build": build("X")}).status_code == 201     # no x-cortexmods header
+    assert api.post("/api/v1/agents", json={"build": build("X")}).status_code == 201     # no x-deskflyai header
     cookie = world._unlocked
     assert cookie.post("/api/tokens", json={"name": "x", "scopes": ["agents:read"]}).status_code == 403
 

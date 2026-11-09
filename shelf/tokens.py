@@ -83,8 +83,8 @@ def max_ttl_days(scopes) -> int:
             return default
         return value if value >= 1 else default
     if set(scopes) & set(OPERATOR_SCOPES):
-        return env("CORTEXMODS_OPERATOR_TOKEN_MAX_DAYS", 7)
-    return env("CORTEXMODS_TOKEN_MAX_DAYS", 365)
+        return env("DESKFLYAI_OPERATOR_TOKEN_MAX_DAYS", 7)
+    return env("DESKFLYAI_TOKEN_MAX_DAYS", 365)
 
 
 def scope_allows(granted, required: str) -> bool:

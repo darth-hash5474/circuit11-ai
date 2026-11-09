@@ -193,7 +193,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     run_limits = RateLimiter(per_window=20, window_s=60, per_day=2_000)         # per token, AI runs only
     app.state.tokens = tokens
 
-    v1 = FastAPI(title="Cortex Mods API", version=API_VERSION, docs_url=None, redoc_url=None,
+    v1 = FastAPI(title="DeskFlyAI API", version=API_VERSION, docs_url=None, redoc_url=None,
                  openapi_url="/openapi.json", servers=[{"url": "/api/v1"}],
                  description="Programmatic access to agents and runs. Authenticate with an API token: "
                              "`Authorization: Bearer cmt_...`. Create tokens in the operator console.",

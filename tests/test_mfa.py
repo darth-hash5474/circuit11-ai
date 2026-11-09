@@ -10,7 +10,7 @@ from shelf.catalog import LOCKED_GUARDRAILS
 from shelf.llm import FakeLLM, SpendLedger
 from web.main import create_app
 
-H = {"x-cortexmods": "1"}
+H = {"x-deskflyai": "1"}
 PW = "correct horse 42"
 OP = "operator@example.com"
 OWNER = "owner@example.com"
@@ -60,8 +60,8 @@ def test_recovery_codes_are_unique_normalized_and_hashed():
 
 def test_provisioning_uri_is_what_authenticator_apps_expect():
     uri = mfa.provisioning_uri("ABCDEF", "me@example.com")
-    assert uri.startswith("otpauth://totp/Cortex%20Mods%3Ame%40example.com?secret=ABCDEF")
-    assert "issuer=Cortex%20Mods" in uri and "period=30" in uri and "digits=6" in uri
+    assert uri.startswith("otpauth://totp/DeskFlyAI%3Ame%40example.com?secret=ABCDEF")
+    assert "issuer=DeskFlyAI" in uri and "period=30" in uri and "digits=6" in uri
 
 
 # --------------------------------------------------------------------------- the gate
@@ -103,9 +103,9 @@ class World:
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
-    monkeypatch.setenv("CORTEXMODS_OPERATOR_EMAIL", OP)
-    monkeypatch.delenv("CORTEXMODS_REQUIRE_OPERATOR_MFA", raising=False)
-    monkeypatch.delenv("CORTEXMODS_MFA_WINDOW_S", raising=False)
+    monkeypatch.setenv("DESKFLYAI_OPERATOR_EMAIL", OP)
+    monkeypatch.delenv("DESKFLYAI_REQUIRE_OPERATOR_MFA", raising=False)
+    monkeypatch.delenv("DESKFLYAI_MFA_WINDOW_S", raising=False)
     return World(tmp_path)
 
 
@@ -225,7 +225,7 @@ def test_five_wrong_codes_lock_out_even_the_right_one(world):
 def test_the_unlock_expires_after_the_window(world, monkeypatch):
     op, *_ = world.enroll()
     assert op.get("/api/operator/workspaces").status_code == 200
-    monkeypatch.setenv("CORTEXMODS_MFA_WINDOW_S", "0")
+    monkeypatch.setenv("DESKFLYAI_MFA_WINDOW_S", "0")
     assert op.get("/api/operator/workspaces").status_code == 403
     assert op.get("/api/console/me").json()["operator_locked"] is True
 
@@ -238,7 +238,7 @@ def test_logging_out_ends_the_unlock(world):
 
 
 def test_the_requirement_can_be_switched_off_for_local_development(world, monkeypatch):
-    monkeypatch.setenv("CORTEXMODS_REQUIRE_OPERATOR_MFA", "0")
+    monkeypatch.setenv("DESKFLYAI_REQUIRE_OPERATOR_MFA", "0")
     op = world.login()
     assert op.get("/api/operator/workspaces").status_code == 200
     assert op.get("/api/console/me").json()["operator_locked"] is False
@@ -346,6 +346,6 @@ def test_the_store_itself_fails_closed_once_a_session_is_looked_up(world):
 
 def test_with_the_requirement_off_the_shelf_routes_work_for_the_operator(world, monkeypatch):
     aid = client_assistant(world)
-    monkeypatch.setenv("CORTEXMODS_REQUIRE_OPERATOR_MFA", "0")
+    monkeypatch.setenv("DESKFLYAI_REQUIRE_OPERATOR_MFA", "0")
     op = world.login()
     assert op.get(f"/api/assistants/{aid}").status_code == 200

@@ -1,4 +1,4 @@
-# Cortex Mods
+# DeskFlyAI
 
 **Build your own AI assistant, like a Build-a-Bear workshop.** Choose its job, give it a
 personality, pick its skills, teach it about your business, set the rules it always follows,
@@ -32,7 +32,7 @@ on your own shelf, ready to customize, test, or turn on and off.
 
 - Sign up or log in with an email and password. You see assistants in workspaces where you are a member.
 - Each account starts with a private workspace and a `client_owner` membership. Owners can add
-  existing accounts as `client_reviewer`; set `CORTEXMODS_OPERATOR_EMAIL` to grant the platform
+  existing accounts as `client_reviewer`; set `DESKFLYAI_OPERATOR_EMAIL` to grant the platform
   operator role across workspaces. The **Team console** (`/console`) is the reviewer inbox and client portal.
 - **My Shelf** is the home screen after login. Filter assistants by active status, customize,
   test drive, duplicate, delete, or turn them on and off.
@@ -43,9 +43,9 @@ on your own shelf, ready to customize, test, or turn on and off.
   need a code from an authenticator app on top of the password. Until it's entered, the store treats the
   operator as an ordinary member (`shelf/access.py`), so a route can't forget the check.
   First visit to **Operator** walks through setup (password, secret key, first code, eight one-time
-  recovery codes). Every new login starts locked; an unlock lasts 4 hours (`CORTEXMODS_MFA_WINDOW_S`).
+  recovery codes). Every new login starts locked; an unlock lasts 4 hours (`DESKFLYAI_MFA_WINDOW_S`).
   Codes can't be replayed, five wrong tries lock it for 15 minutes, and the secret is encrypted at rest.
-  See the runbook for a lost phone. Set `CORTEXMODS_REQUIRE_OPERATOR_MFA=0` for local development only.
+  See the runbook for a lost phone. Set `DESKFLYAI_REQUIRE_OPERATOR_MFA=0` for local development only.
 - **Vault agents (operator, while unlocked).** With the authenticator unlocked, **Vault agents** in the
   console lists every assistant in every workspace and lets the operator run it, rename or edit its
   setup (`PUT /api/operator/agents/{id}/config`), pause or resume it, rotate its website install key, or
@@ -62,7 +62,7 @@ on your own shelf, ready to customize, test, or turn on and off.
   traffic through a published widget: that never carries a session, so it is never exempt.
   It reverts at once on logout, an expired session or unlock window, or a new login (a new login clears
   every earlier unlock for that user). It is never read from the request, and it is off entirely when
-  `CORTEXMODS_REQUIRE_OPERATOR_MFA=0`.
+  `DESKFLYAI_REQUIRE_OPERATOR_MFA=0`.
 - Passwords are stored as scrypt hashes. Session tokens are random, stored hashed in SQLite,
   and sent in an HttpOnly, SameSite=Lax cookie.
 - Checkout uses the configured monthly price for the selected job and add-ons. The shelf's Go live
@@ -93,19 +93,19 @@ on your own shelf, ready to customize, test, or turn on and off.
    ```text
    STRIPE_SECRET_KEY=sk_test_...
    STRIPE_WEBHOOK_SECRET=whsec_...
-   CORTEXMODS_PUBLIC_URL=https://your-test-host.example
+   DESKFLYAI_PUBLIC_URL=https://your-test-host.example
    RESEND_API_KEY=re_...
-   CORTEXMODS_FROM_EMAIL=Cortex Mods <verified@your-domain.example>
-   CORTEXMODS_SECURE_COOKIES=1
-   CORTEXMODS_ENABLE_LIVE_BILLING=0
+   DESKFLYAI_FROM_EMAIL=DeskFlyAI <verified@your-domain.example>
+   DESKFLYAI_SECURE_COOKIES=1
+   DESKFLYAI_ENABLE_LIVE_BILLING=0
    ```
 
 5. In local development, forward Stripe test events to `http://127.0.0.1:8000/api/stripe/webhook`
    with Stripe CLI, use `http://127.0.0.1:8000` as the local public URL, and set
-   `CORTEXMODS_SECURE_COOKIES=0`. Set secure cookies to `1` when using HTTPS.
+   `DESKFLYAI_SECURE_COOKIES=0`. Set secure cookies to `1` when using HTTPS.
 
 The Go live button emails a random code that expires after 10 minutes. After verification,
-Checkout starts the assistant's monthly subscription. Keep `CORTEXMODS_ENABLE_LIVE_BILLING=0`:
+Checkout starts the assistant's monthly subscription. Keep `DESKFLYAI_ENABLE_LIVE_BILLING=0`:
 live charging is intentionally disabled until the actual assistant runtime, integrations,
 deployment, legal terms, and support flow are ready. A successful test subscription does not
 deploy or connect an assistant.
@@ -124,13 +124,13 @@ Before deploying:
 2. Create the Fly app and a persistent volume in that same region. The volume is required; without
    it, account and billing data can be lost when a machine is replaced.
 3. Configure provider credentials as Fly secrets, not in this repository. For initial testing use
-   Stripe **test-mode** keys and keep `CORTEXMODS_ENABLE_LIVE_BILLING=0`. Set
-   `CORTEXMODS_PUBLIC_URL` to the HTTPS Fly hostname (or to a custom domain only after confirming
+   Stripe **test-mode** keys and keep `DESKFLYAI_ENABLE_LIVE_BILLING=0`. Set
+   `DESKFLYAI_PUBLIC_URL` to the HTTPS Fly hostname (or to a custom domain only after confirming
    its DNS and certificate are intended for this app). Configure Resend and an optional
    `ANTHROPIC_API_KEY` separately.
 4. Deploy and verify `/health`, account signup/login, and the sample demos. Use Stripe test mode
    and confirm a webhook reaches `/api/stripe/webhook` before considering the billing flow tested.
-5. Do not attach `cortexmods.com` until confirming it should serve Cortex Mods rather than an
+5. Do not attach `deskflyai.com` until confirming it should serve DeskFlyAI rather than an
    existing site. DNS and certificate changes can affect whatever currently uses that domain.
 
 The template runs one machine because SQLite and in-memory rate limits are not configured for
@@ -156,7 +156,7 @@ then and keep it somewhere else.
 
 ## Try the business demo websites
 
-Start Cortex Mods, then open `/demos`. The Demo Lab contains six fictional businesses matching the
+Start DeskFlyAI, then open `/demos`. The Demo Lab contains six fictional businesses matching the
 workshop jobs: customer support, sales, appointments, tutoring, office help, and research. Each
 site has its own sample business information and chat assistant. Suggested questions exercise the
 same assistant prompt and response path as the workshop's Test drive.
@@ -195,15 +195,15 @@ separately; the current skills describe capabilities but do not perform those ac
   break and the test drive switches to clearly labeled practice replies.
 
 **Cost controls** (every visitor's message costs API money): a daily spend cap
-(`CORTEXMODS_DAILY_BUDGET_USD`, default $3, fails closed), a per-account daily spend cap
-(`CORTEXMODS_USER_DAILY_BUDGET_USD`), workspace spend reservations, per-assistant daily spend limits
+(`DESKFLYAI_DAILY_BUDGET_USD`, default $3, fails closed), a per-account daily spend cap
+(`DESKFLYAI_USER_DAILY_BUDGET_USD`), workspace spend reservations, per-assistant daily spend limits
 for live chat, per-visitor rate limits, size limits on messages and builds, and a required
-`x-cortexmods` header on API calls. `MODEL_CHEAP` routes greetings, classifications, and formatting;
+`x-deskflyai` header on API calls. `MODEL_CHEAP` routes greetings, classifications, and formatting;
 `MODEL_PREMIUM` handles other tasks, including unknown task kinds; and `MODEL_EMBEDDING` is reserved
 for embedding work. Model IDs must be supported by the configured Anthropic provider. Legacy
-`CORTEXMODS_MODEL_LIVE`, `CORTEXMODS_MODEL_TEST`, and `CORTEXMODS_MODEL` settings remain fallbacks.
-`MAX_STEPS` (default 8), `CORTEXMODS_TOKEN_BUDGET`, and
-`CORTEXMODS_EXECUTION_TIMEOUT_SECONDS` bound each model invocation. Vector retrieval and embedding
+`DESKFLYAI_MODEL_LIVE`, `DESKFLYAI_MODEL_TEST`, and `DESKFLYAI_MODEL` settings remain fallbacks.
+`MAX_STEPS` (default 8), `DESKFLYAI_TOKEN_BUDGET`, and
+`DESKFLYAI_EXECUTION_TIMEOUT_SECONDS` bound each model invocation. Vector retrieval and embedding
 calls are not implemented yet.
 
 ## Run it

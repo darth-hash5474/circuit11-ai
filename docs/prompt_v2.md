@@ -1,12 +1,12 @@
-# CortexMods v2: Managed AI Assistants with a Human in the Loop (single prompt, staged)
+# DeskFlyAI v2: Managed AI Assistants with a Human in the Loop (single prompt, staged)
 
 ## 0. Role and ground rules
 
-You are working inside the existing CortexMods repository (cortexmods.com). CortexMods lets a
+You are working inside the existing DeskFlyAI repository (deskflyai.com). DeskFlyAI lets a
 user configure an AI assistant through a 7-step wizard (Job, Personality, Skills, Info, Rules,
 Connections, Review) and deploy it as a website chat widget or text-message agent.
 
-**Strategy change.** CortexMods is no longer positioned as a zero-contact, self-serve tool.
+**Strategy change.** DeskFlyAI is no longer positioned as a zero-contact, self-serve tool.
 It becomes the delivery platform for a managed service: a local operator (the owner of this
 repo, based in Wichita, KS) sets up, tests, and maintains AI assistants for small and
 mid-size businesses, with humans reviewing the risky parts. Self-serve signup can stay, but
@@ -184,7 +184,7 @@ the product work in this prompt serves the managed model first.
   the email in `waitlist_requests`. No mention of queues, slots, or timelines.
 - Review step: summary of what the assistant will and won't do, who receives handoffs, and the eval status.
 - Widget: header says it's an AI assistant, a clear "Talk to a person" button, and a small
-  "Powered by CortexMods" link (new tab, `rel="noopener noreferrer"`), removable by a plan flag.
+  "Powered by DeskFlyAI" link (new tab, `rel="noopener noreferrer"`), removable by a plan flag.
 
 ### 3.9 Minimal public presence (low priority)
 - One or two honest landing pages for the managed offering ("AI assistants for [type of business],

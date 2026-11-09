@@ -31,7 +31,7 @@
     try {
       const response = await fetch(`/api/demo-sites/${encodeURIComponent(scenario)}/chat`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-cortexmods": "1" },
+        headers: { "content-type": "application/json", "x-deskflyai": "1" },
         body: JSON.stringify({ messages: messages.slice(-16) }),
       });
       const data = await response.json();

@@ -1,4 +1,4 @@
-/* Privacy and terms pages: plain, readable, light and dark. Same palette as the rest of Cortex Mods / DevForge ICT. */
+/* Privacy and terms pages: plain, readable, light and dark. Same palette as the rest of DeskFlyAI / DevForge ICT. */
 :root { --bg: #F3F6FA; --surface: #fff; --ink: #18212F; --muted: #4D5E75; --line: #D3DBE6; --link: #1A52B8; --sky: #8EC3FF; }
 @media (prefers-color-scheme: dark) { :root { --bg: #0B1220; --surface: #131C2C; --ink: #E9EDF3; --muted: #9AA9BD; --line: #2A3546; --link: #8EC3FF; } }
 * { box-sizing: border-box; }

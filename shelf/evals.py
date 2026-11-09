@@ -67,7 +67,7 @@ JUDGE_SYSTEM = (
 
 def threshold() -> float:
     try:
-        value = float(os.environ.get("CORTEXMODS_EVAL_PASS_THRESHOLD") or 0.9)
+        value = float(os.environ.get("DESKFLYAI_EVAL_PASS_THRESHOLD") or 0.9)
     except ValueError:
         value = 0.9
     return min(1.0, max(0.0, value))

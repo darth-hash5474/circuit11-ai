@@ -1,6 +1,6 @@
-/* CortexMods chat bubble. Businesses paste one line into their website:
+/* DeskFlyAI chat bubble. Businesses paste one line into their website:
  *
- *   <script src="https://YOUR-HOST/static/widget.js" data-cortexmods-key="pk_..." async></script>
+ *   <script src="https://YOUR-HOST/static/widget.js" data-deskflyai-key="pk_..." async></script>
  *
  * Bubble mode (default): a chat button in the bottom-right corner opens a chat panel.
  * Page mode (data-mode="page"): fills #cm-root on the hosted chat page.
@@ -14,9 +14,9 @@
   "use strict";
   var script = document.currentScript;
   if (!script) return;
-  var key = script.getAttribute("data-cortexmods-key");
+  var key = script.getAttribute("data-deskflyai-key");
   var pageMode = script.getAttribute("data-mode") === "page";
-  if (!key) { console.warn("CortexMods: missing data-cortexmods-key"); return; }
+  if (!key) { console.warn("DeskFlyAI: missing data-deskflyai-key"); return; }
   var API = new URL(script.src, location.href).origin;
   var history = [];
   var busy = false;
@@ -46,7 +46,7 @@
     var host = pageMode ? document.getElementById("cm-root") : document.createElement("div");
     if (!host) return;
     if (!pageMode) {
-      host.setAttribute("data-cortexmods", "");
+      host.setAttribute("data-deskflyai", "");
       document.body.appendChild(host);
       followPages(host, profile.pages);
     }
@@ -110,8 +110,8 @@
 
     var foot = null;
     if (!profile.hide_branding) {
-      foot = el("a", "cm-foot", "Powered by CortexMods");
-      foot.href = "https://cortexmods.com";
+      foot = el("a", "cm-foot", "Powered by DeskFlyAI");
+      foot.href = "https://deskflyai.com";
       foot.target = "_blank";
       foot.rel = "noopener noreferrer";
     }
@@ -545,7 +545,7 @@
       else document.addEventListener("DOMContentLoaded", function () { mount(profile); });
     })
     .catch(function (status) {
-      console.warn("CortexMods: assistant not available on this website (" + status + "). " +
+      console.warn("DeskFlyAI: assistant not available on this website (" + status + "). " +
         "Check the key and the allowed websites in your shelf.");
     });
 })();

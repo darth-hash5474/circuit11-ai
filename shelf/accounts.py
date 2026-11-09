@@ -130,7 +130,7 @@ class AccountError(ValueError):
 
 # --------------------------------------------------------------------------- passwords
 def _scrypt_n() -> int:
-    return int(os.environ.get("CORTEXMODS_SCRYPT_N") or 2 ** 15)
+    return int(os.environ.get("DESKFLYAI_SCRYPT_N") or 2 ** 15)
 
 
 def hash_password(password: str) -> str:
@@ -203,7 +203,7 @@ class Store:
     @classmethod
     def from_env(cls) -> "Store":
         root = Path(__file__).resolve().parent.parent
-        return cls(Path(os.environ.get("CORTEXMODS_DATA_DIR") or root / "data") / "shelf.db")
+        return cls(Path(os.environ.get("DESKFLYAI_DATA_DIR") or root / "data") / "shelf.db")
 
     def _conn(self, *, schema_setup: bool = False) -> sqlite3.Connection:
         c = sqlite3.connect(self.path, timeout=10, isolation_level=None)
@@ -217,7 +217,7 @@ class Store:
 
     def sync_operator_memberships(self) -> None:
         """Grant the configured operator access to every workspace without exposing a public admin route."""
-        email = normalize_email(os.environ.get("CORTEXMODS_OPERATOR_EMAIL", ""))
+        email = normalize_email(os.environ.get("DESKFLYAI_OPERATOR_EMAIL", ""))
         if not email:
             return
         with self._conn() as c:
@@ -248,7 +248,7 @@ class Store:
             return self._workspace_roles(c, user_id, workspace_id)
 
     def is_operator(self, user_id: int) -> bool:
-        """Platform operator: holds the operator role (granted from CORTEXMODS_OPERATOR_EMAIL)."""
+        """Platform operator: holds the operator role (granted from DESKFLYAI_OPERATOR_EMAIL)."""
         with self._conn() as c:
             return c.execute("SELECT 1 FROM memberships WHERE user_id = ? AND role = 'operator' LIMIT 1",
                              (user_id,)).fetchone() is not None
@@ -583,11 +583,11 @@ class Store:
     # session for MFA_WINDOW_S, then the operator is asked again. Logging out ends it immediately.
     @staticmethod
     def mfa_required() -> bool:
-        return os.environ.get("CORTEXMODS_REQUIRE_OPERATOR_MFA", "1") != "0"
+        return os.environ.get("DESKFLYAI_REQUIRE_OPERATOR_MFA", "1") != "0"
 
     @staticmethod
     def _mfa_window_s() -> int:
-        return int(os.environ.get("CORTEXMODS_MFA_WINDOW_S") or 4 * 3600)
+        return int(os.environ.get("DESKFLYAI_MFA_WINDOW_S") or 4 * 3600)
 
     MFA_MAX_FAILURES = 5
     MFA_LOCK_S = 15 * 60
@@ -680,7 +680,7 @@ class Store:
 
     def operator_unlocked(self, token: str | None) -> bool:
         """True when this session may use operator powers: it entered a code recently (or the
-        requirement is switched off with CORTEXMODS_REQUIRE_OPERATOR_MFA=0, for local development)."""
+        requirement is switched off with DESKFLYAI_REQUIRE_OPERATOR_MFA=0, for local development)."""
         if not self.mfa_required():
             return True
         if not token:
@@ -701,7 +701,7 @@ class Store:
           * it is re-read from the database on every call, so a logout, an expired session or window, a new
             login (create_session clears earlier unlocks) or a removed operator role takes effect on the very
             next check, even in the middle of a request;
-          * with CORTEXMODS_REQUIRE_OPERATOR_MFA=0 nobody is unlocked by a code, so nobody is exempt;
+          * with DESKFLYAI_REQUIRE_OPERATOR_MFA=0 nobody is unlocked by a code, so nobody is exempt;
           * anything unexpected (no user, no session, another user's session) is False."""
         if user_id is None or not self.mfa_required():
             return False

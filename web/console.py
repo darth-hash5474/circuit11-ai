@@ -491,7 +491,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         user, _ = access(request, wid, MANAGE)
         data = inbox.export(wid)
         db.log_audit(user["id"], wid, "data.exported", "workspace", str(wid))
-        return JSONResponse(data, headers={"Content-Disposition": f'attachment; filename="cortexmods-workspace-{wid}.json"',
+        return JSONResponse(data, headers={"Content-Disposition": f'attachment; filename="deskflyai-workspace-{wid}.json"',
                                            "Cache-Control": "no-store"})
 
     @app.post("/api/workspaces/{wid}/erase-contact")

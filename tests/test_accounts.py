@@ -14,7 +14,7 @@ from shelf.llm import SpendLedger
 from shelf.migrations import rollback_latest
 from web.main import SESSION_COOKIE, create_app
 
-H = {"x-cortexmods": "1"}
+H = {"x-deskflyai": "1"}
 PW = "correct horse 42"
 BUILD = {"name": "Snip", "base": "scheduler", "personality": "friendly", "skills": ["book_meetings"],
          "knowledge": [{"type": "faq", "label": "Hours", "text": "9-6"}], "guardrails": list(LOCKED_GUARDRAILS),
@@ -47,7 +47,7 @@ def test_passwords_are_scrypt_hashed_and_salted():
 
 
 def test_production_default_cost(monkeypatch):
-    monkeypatch.delenv("CORTEXMODS_SCRYPT_N", raising=False)
+    monkeypatch.delenv("DESKFLYAI_SCRYPT_N", raising=False)
     assert accounts._scrypt_n() == 2 ** 15
 
 
@@ -182,7 +182,7 @@ def test_workspace_membership_scopes_reads_and_limits_reviewer_writes(store):
 
 
 def test_configured_operator_gets_audited_membership_across_workspaces(tmp_path, monkeypatch):
-    monkeypatch.setenv("CORTEXMODS_OPERATOR_EMAIL", "operator@example.com")
+    monkeypatch.setenv("DESKFLYAI_OPERATOR_EMAIL", "operator@example.com")
     store = Store(tmp_path / "operator.db")
     owner_id = store.create_user("client@example.com", PW)
     operator_id = store.create_user("operator@example.com", PW)
@@ -375,8 +375,8 @@ def test_workspace_member_api_enforces_role_and_tenant_scope(app):
 
 
 def test_https_public_origin_always_sets_secure_cookie(tmp_path, monkeypatch):
-    monkeypatch.setenv("CORTEXMODS_PUBLIC_URL", "https://cortexmods.example")
-    monkeypatch.setenv("CORTEXMODS_SECURE_COOKIES", "0")
+    monkeypatch.setenv("DESKFLYAI_PUBLIC_URL", "https://deskflyai.example")
+    monkeypatch.setenv("DESKFLYAI_SECURE_COOKIES", "0")
     c = TestClient(create_app(
         budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5),
         store=Store(tmp_path / "shelf.db"),

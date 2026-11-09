@@ -65,8 +65,8 @@ class ExecutionGuard:
     def from_env(cls) -> "ExecutionGuard":
         return cls(
             max_steps=_positive_int("MAX_STEPS", 8),
-            token_budget=_positive_int("CORTEXMODS_TOKEN_BUDGET", 20_000),
-            timeout_seconds=_positive_float("CORTEXMODS_EXECUTION_TIMEOUT_SECONDS", 60.0),
+            token_budget=_positive_int("DESKFLYAI_TOKEN_BUDGET", 20_000),
+            timeout_seconds=_positive_float("DESKFLYAI_EXECUTION_TIMEOUT_SECONDS", 60.0),
         )
 
     def before_step(self) -> None:

@@ -1,4 +1,4 @@
-/* Cortex Mods Team console. Plain JS, no build step. All text goes in with textContent (never HTML). */
+/* DeskFlyAI Team console. Plain JS, no build step. All text goes in with textContent (never HTML). */
 (function () {
   "use strict";
 
@@ -49,7 +49,7 @@
     var method = options.method || "GET";
     var init = { method: method, headers: {}, credentials: "same-origin" };
     if (method !== "GET") {
-      init.headers["x-cortexmods"] = "1";
+      init.headers["x-deskflyai"] = "1";
       init.headers["content-type"] = "application/json";
       init.body = JSON.stringify(options.body || {});
     }
@@ -636,7 +636,7 @@
                 act(api("/api/workspaces/" + wid + "/test-notification", { method: "POST" })).then(function (r) { toast("Test sent to " + r.recipients.join(", ")); });
               } }))),
           card("Team",
-            h("p", { class: "lead", text: "Reviewers can read conversations, reply, approve held replies, and suggest fixes. They can't change settings or billing. They need a Cortex Mods account first." }),
+            h("p", { class: "lead", text: "Reviewers can read conversations, reply, approve held replies, and suggest fixes. They can't change settings or billing. They need a DeskFlyAI account first." }),
             membersBox,
             h("form", { class: "row", onsubmit: function (e) {
               e.preventDefault();
@@ -711,7 +711,7 @@
         h("div", { class: "grid" },
           card("Download everything",
             h("p", { class: "lead", text: "A JSON file with your assistants, rules, conversations, corrections, tests, and the change log." }),
-            h("a", { class: "c-btn primary", href: "/api/workspaces/" + wid + "/export", download: "cortexmods-workspace-" + wid + ".json", text: "Download my data" })),
+            h("a", { class: "c-btn primary", href: "/api/workspaces/" + wid + "/export", download: "deskflyai-workspace-" + wid + ".json", text: "Download my data" })),
           card("A customer asked to be deleted",
             h("p", { class: "lead", text: "Enter the email or phone number they gave. Every conversation with it is permanently deleted." }),
             h("form", { class: "row", onsubmit: function (e) {
@@ -747,7 +747,7 @@
       render(
         h("h1", { text: "Operator tools are locked" }),
         card("Enter your authenticator code",
-          h("p", { class: "lead", text: "Open your authenticator app and type the 6-digit code for Cortex Mods. A recovery code also works, once." }),
+          h("p", { class: "lead", text: "Open your authenticator app and type the 6-digit code for DeskFlyAI. A recovery code also works, once." }),
           h("form", { class: "stack", onsubmit: function (e) {
             e.preventDefault();
             act(api("/api/auth/mfa/verify", { method: "POST", body: { code: code.value } }), "Unlocked").then(done);
