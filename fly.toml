@@ -1,5 +1,5 @@
-# Replace this with the unique name of your Fly app before creating it.
-app = "cortexmods"
+# The Fly app and volume names are internal and never shown to customers; they must match what exists on Fly.
+app = "agentshelf"
 primary_region = "iad"
 
 [build]
@@ -27,7 +27,7 @@ primary_region = "iad"
   path = "/health"
 
 [[mounts]]
-  source = "cortexmods_data"
+  source = "agentshelf_data"
   destination = "/data"
   # Fly takes a daily snapshot of this disk; keep two weeks of them (see README "Backups").
   snapshot_retention = 14

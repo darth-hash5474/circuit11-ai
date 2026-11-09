@@ -91,7 +91,7 @@ protected two ways:
 1. **Fly volume snapshots.** Fly snapshots the `/data` disk daily; `fly.toml` keeps 14 days
    (`snapshot_retention`). This covers losing the whole disk. List them with
    `fly volumes list`, then `fly volumes snapshots list <volume-id>`. To restore, create a new volume
-   from a snapshot (`fly volumes create cortexmods_data --snapshot-id <id> --region <region>`) and
+   from a snapshot (`fly volumes create agentshelf_data --snapshot-id <id> --region <region>`) and
    attach it to the machine.
 2. **Daily copies inside the app.** On Fly, the app writes `/data/backups/shelf-YYYY-MM-DD.db`
    a minute after starting and then once a day, keeping the newest 7. Use these after a bad update.
