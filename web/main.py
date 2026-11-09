@@ -7,11 +7,14 @@ a custom header (blocks cross-site requests), size limits, a per-visitor rate li
 daily spend cap. No key or no budget -> 503 with fallback=true; the page then uses its
 simulated replies.
 """
+import hashlib
 import os
+import secrets
 import threading
 import time
 from pathlib import Path
 from typing import Callable, Literal
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -20,9 +23,11 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from shelf.accounts import AccountError, Store
-from shelf.catalog import Build, catalog, quote, readiness, validate
+from shelf.catalog import Build, PRICING, catalog, quote, readiness, validate
 from shelf.demo import demo_reply
+from shelf.emailer import EmailDeliveryError, resend_configured, send_go_live_code
 from shelf.llm import LLM, BudgetExceeded, ClaudeLLM, LLMError, SpendLedger
+from shelf.scenarios import SCENARIOS, offline_reply, scenario_build
 from shelf.tech import ask_tech
 
 HERE = Path(__file__).resolve().parent
@@ -75,6 +80,10 @@ class AuthIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class GoLiveCodeIn(BaseModel):
+    code: str = Field(min_length=1, max_length=100)
+
+
 class AssistantIn(BaseModel):
     build: BuildIn | None = None
     active: bool | None = None
@@ -89,6 +98,10 @@ class AssistantIn(BaseModel):
 
 class ChatIn(BaseModel):
     build: BuildIn
+    messages: list[Msg] = Field(min_length=1, max_length=16)
+
+
+class PublicChatIn(BaseModel):
     messages: list[Msg] = Field(min_length=1, max_length=16)
 
 
@@ -123,14 +136,20 @@ class RateLimiter:
 
 
 def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger | None = None,
-               limiter: RateLimiter | None = None, store: Store | None = None) -> FastAPI:
+               limiter: RateLimiter | None = None, store: Store | None = None,
+               email_sender: Callable[[str, str, str], None] | None = None,
+               stripe_client_factory: Callable[[str], object] | None = None) -> FastAPI:
     load_dotenv()
     ledger = budget or SpendLedger.from_env()
     limits = limiter or RateLimiter()
     db = store or Store.from_env()
     login_limits = RateLimiter(per_window=10, window_s=900, per_day=100)   # failed logins per IP
     signup_limits = RateLimiter(per_window=5, window_s=3600, per_day=20)   # signups per IP
-    secure_cookie = os.environ.get("AGENTSHELF_SECURE_COOKIES") == "1"
+    go_live_limits = RateLimiter(per_window=3, window_s=600, per_day=8)
+    go_live_verify_limits = RateLimiter(per_window=10, window_s=600, per_day=30)
+    demo_site_limits = RateLimiter(per_window=12, window_s=600, per_day=60)
+    secure_cookie = (os.environ.get("AGENTSHELF_SECURE_COOKIES") == "1"
+                     or urlsplit(os.environ.get("AGENTSHELF_PUBLIC_URL", "")).scheme == "https")
     shared: dict = {}
     app = FastAPI(title="AgentShelf", docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=str(HERE / "templates"))
@@ -152,6 +171,42 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             import anthropic
             shared["client"] = anthropic.Anthropic(timeout=60.0, max_retries=2)
         return ClaudeLLM(budget=ledger, client=shared["client"])
+
+    def public_url() -> str | None:
+        value = os.environ.get("AGENTSHELF_PUBLIC_URL", "").strip().rstrip("/")
+        if not value:
+            return None
+        parsed = urlsplit(value)
+        local_http = parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+        if not parsed.netloc or parsed.scheme not in ({"https", "http"} if local_http else {"https"}):
+            return None
+        if parsed.username or parsed.password or parsed.query or parsed.fragment:
+            return None
+        return value
+
+    def stripe_configured() -> bool:
+        key = os.environ.get("STRIPE_SECRET_KEY", "")
+        test_mode = key.startswith("sk_test_")
+        live_mode = key.startswith("sk_live_") and os.environ.get("AGENTSHELF_ENABLE_LIVE_BILLING") == "1"
+        return bool((test_mode or live_mode) and os.environ.get("STRIPE_WEBHOOK_SECRET") and public_url())
+
+    def billing_configured() -> bool:
+        return stripe_configured() and (email_sender is not None or resend_configured())
+
+    def make_stripe_client():
+        key = os.environ.get("STRIPE_SECRET_KEY")
+        if not key:
+            raise HTTPException(503, "Stripe isn't configured yet.")
+        if stripe_client_factory:
+            return stripe_client_factory(key)
+        import stripe
+        return stripe.StripeClient(key)
+
+    def send_code(email: str, name: str, code: str) -> None:
+        if email_sender:
+            email_sender(email, name, code)
+        else:
+            send_go_live_code(email, name, code)
 
     def client_ip(request: Request) -> str:
         return request.client.host if request.client else "unknown"
@@ -197,6 +252,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         if (request.url.path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH", "DELETE")
+                and request.url.path != "/api/stripe/webhook"
                 and request.headers.get("x-agentshelf") != "1"):
             return JSONResponse({"error": "missing x-agentshelf header"}, status_code=403)
         resp = await call_next(request)
@@ -212,6 +268,20 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
         return templates.TemplateResponse(request, "index.html", {})
+
+    @app.get("/demos", response_class=HTMLResponse)
+    def demo_sites_index(request: Request):
+        scenarios = [{"id": key, **value} for key, value in SCENARIOS.items()]
+        return templates.TemplateResponse(request, "demo_index.html", {"scenarios": scenarios})
+
+    @app.get("/demos/{scenario_id}", response_class=HTMLResponse)
+    def demo_site(request: Request, scenario_id: str):
+        scenario = SCENARIOS.get(scenario_id)
+        if scenario is None:
+            raise HTTPException(404, "That sample business doesn't exist.")
+        return templates.TemplateResponse(request, "demo_business.html", {
+            "scenario": {"id": scenario_id, **scenario},
+        })
 
     @app.get("/health")
     def health():
@@ -298,9 +368,182 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
 
     @app.delete("/api/assistants/{aid}")
     def delete_assistant(request: Request, aid: str):
-        if not db.delete_assistant(require_user(request)["id"], aid):
+        try:
+            deleted = db.delete_assistant(require_user(request)["id"], aid)
+        except AccountError as exc:
+            raise HTTPException(400, str(exc)) from None
+        if not deleted:
             raise HTTPException(404, "That assistant isn't on your shelf.")
         return {"ok": True}
+
+    @app.post("/api/assistants/{aid}/go-live")
+    def begin_go_live(request: Request, aid: str):
+        user = require_user(request)
+        if not billing_configured():
+            raise HTTPException(503, "Go-live isn't configured yet. Ask the site owner to finish Stripe and email setup.")
+        if not go_live_limits.allow(f"user:{user['id']}"):
+            raise HTTPException(429, "Too many go-live requests. Please wait a few minutes.")
+        assistant = found(db.get_assistant(user["id"], aid))
+        if assistant["active"]:
+            raise HTTPException(409, "This assistant is already live.")
+        build = Build(**assistant["build"])
+        problems = validate(build)
+        if problems:
+            raise HTTPException(400, "Finish setting up this assistant before going live: " + "; ".join(problems))
+        code = secrets.token_urlsafe(24)
+        if not db.issue_go_live_code(user["id"], aid, code):
+            raise HTTPException(404, "That assistant isn't on your shelf.")
+        try:
+            send_code(user["email"], assistant["build"]["name"], code)
+        except EmailDeliveryError as exc:
+            raise HTTPException(502, str(exc)) from None
+        return {"sent": True, "expires_in": 600}
+
+    @app.post("/api/assistants/{aid}/go-live/verify")
+    def verify_go_live(request: Request, aid: str, body: GoLiveCodeIn):
+        user = require_user(request)
+        if not billing_configured():
+            raise HTTPException(503, "Go-live isn't configured yet. Ask the site owner to finish Stripe and email setup.")
+        if not go_live_verify_limits.allow(f"user:{user['id']}"):
+            raise HTTPException(429, "Too many code attempts. Please wait a few minutes.")
+        assistant = found(db.get_assistant(user["id"], aid))
+        if assistant["active"]:
+            raise HTTPException(409, "This assistant is already live.")
+        if not db.verify_go_live_code(user["id"], aid, body.code.strip()):
+            raise HTTPException(400, "That code is invalid or expired. Request a new one and try again.")
+
+        billing = db.billing_for(user["id"], aid)
+        if billing and billing["status"] == "checkout_pending" and billing["checkout_url"] \
+                and billing["checkout_expires_at"] and billing["checkout_expires_at"] > time.time():
+            return {"checkout_url": billing["checkout_url"]}
+
+        build = Build(**assistant["build"])
+        price = quote(build)
+        amount_cents = int(price["total_usd"] * 100)
+        if amount_cents < 50:
+            raise HTTPException(400, "Choose a paid assistant setup before starting checkout.")
+        public = public_url()
+        if not public:
+            raise HTTPException(503, "The site owner needs to configure the public website URL.")
+        name = build.name.strip() or "AI assistant"
+        base = next((item for item in catalog()["bases"] if item["id"] == build.base), None)
+        metadata = {"assistant_id": aid, "user_id": str(user["id"])}
+        idempotency_key = f"assistant-{aid}-{hashlib.sha256(body.code.strip().encode()).hexdigest()}"
+        import stripe
+        try:
+            client = make_stripe_client()
+            session = client.v1.checkout.sessions.create({
+                "mode": "subscription",
+                "customer_email": user["email"],
+                "client_reference_id": aid,
+                "line_items": [{
+                    "quantity": 1,
+                    "price_data": {
+                        "currency": PRICING["currency"].lower(),
+                        "unit_amount": amount_cents,
+                        "recurring": {"interval": "month"},
+                        "product_data": {
+                            "name": f"AgentShelf: {name}",
+                            "description": base["tagline"] if base else "Custom AI assistant",
+                        },
+                    },
+                }],
+                "metadata": metadata,
+                "subscription_data": {"metadata": metadata},
+                "success_url": f"{public}/#/shelf?checkout=success",
+                "cancel_url": f"{public}/#/shelf?checkout=cancelled",
+            }, {"idempotency_key": idempotency_key})
+        except stripe.StripeError:
+            raise HTTPException(502, "Stripe couldn't start checkout. Please try again later.") from None
+        session_id = getattr(session, "id", None)
+        checkout_url = getattr(session, "url", None)
+        expires_at = getattr(session, "expires_at", None) or (time.time() + 3600)
+        if not session_id or not checkout_url:
+            raise HTTPException(502, "Stripe returned an incomplete checkout session.")
+        db.save_checkout(user["id"], aid, session_id, checkout_url, float(expires_at), amount_cents)
+        return {"checkout_url": checkout_url}
+
+    @app.post("/api/assistants/{aid}/billing-portal")
+    def billing_portal(request: Request, aid: str):
+        user = require_user(request)
+        if not stripe_configured():
+            raise HTTPException(503, "Stripe billing isn't configured yet.")
+        found(db.get_assistant(user["id"], aid))
+        billing = db.billing_for(user["id"], aid)
+        if not billing or not billing["stripe_customer_id"]:
+            raise HTTPException(400, "There isn't a Stripe subscription to manage yet.")
+        import stripe
+        try:
+            session = make_stripe_client().v1.billing_portal.sessions.create({
+                "customer": billing["stripe_customer_id"],
+                "return_url": f"{public_url()}/#/shelf",
+            })
+        except stripe.StripeError:
+            raise HTTPException(502, "Stripe couldn't open billing management. Please try again later.") from None
+        return {"url": session.url}
+
+    @app.post("/api/stripe/webhook")
+    async def stripe_webhook(request: Request):
+        secret = os.environ.get("STRIPE_WEBHOOK_SECRET")
+        if not secret:
+            raise HTTPException(503, "Stripe webhook isn't configured.")
+        import stripe
+        try:
+            event = stripe.Webhook.construct_event(
+                await request.body(), request.headers.get("stripe-signature", ""), secret)
+        except (ValueError, stripe.SignatureVerificationError):
+            raise HTTPException(400, "Invalid Stripe webhook signature.") from None
+
+        def field(value, key, default=None):
+            return value.get(key, default) if isinstance(value, dict) else getattr(value, key, default)
+
+        def object_id(value):
+            return value if isinstance(value, str) else field(value, "id")
+
+        event_type = field(event, "type", "")
+        event_created = int(field(event, "created", 0) or 0)
+        data = field(field(event, "data", {}), "object", {})
+        if event_type in ("checkout.session.completed", "checkout.session.async_payment_succeeded",
+                          "checkout.session.async_payment_failed"):
+            if field(data, "mode") != "subscription":
+                return {"received": True}
+            metadata = field(data, "metadata", {}) or {}
+            aid, uid = field(metadata, "assistant_id"), field(metadata, "user_id")
+            subscription_id = object_id(field(data, "subscription"))
+            if not aid or not uid or not subscription_id:
+                return {"received": True}
+            try:
+                user_id = int(uid)
+            except (TypeError, ValueError):
+                return {"received": True}
+            if event_type == "checkout.session.async_payment_succeeded" or field(data, "payment_status") == "paid":
+                status = "active"
+            elif event_type == "checkout.session.async_payment_failed":
+                status = "unpaid"
+            else:
+                status = "incomplete"
+            db.apply_subscription_event(aid, user_id, object_id(field(data, "customer")),
+                                        subscription_id, status, event_created)
+        elif event_type in ("customer.subscription.created", "customer.subscription.updated",
+                            "customer.subscription.deleted"):
+            metadata = field(data, "metadata", {}) or {}
+            aid, uid = field(metadata, "assistant_id"), field(metadata, "user_id")
+            subscription_id = object_id(field(data, "id"))
+            if not aid or not uid or not subscription_id:
+                return {"received": True}
+            try:
+                user_id = int(uid)
+            except (TypeError, ValueError):
+                return {"received": True}
+            status = "canceled" if event_type.endswith(".deleted") else field(data, "status", "inactive")
+            db.apply_subscription_event(aid, user_id, object_id(field(data, "customer")),
+                                        subscription_id, status, event_created)
+        elif event_type in ("invoice.paid", "invoice.payment_failed"):
+            subscription_id = object_id(field(data, "subscription"))
+            if subscription_id:
+                status = "active" if event_type == "invoice.paid" else "past_due"
+                db.update_subscription_status(subscription_id, status, event_created)
+        return {"received": True}
 
     @app.post("/api/quote")
     def post_quote(body: BuildIn):
@@ -333,6 +576,31 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             return demo_reply(build, msgs, make_llm())
         except LLMError as exc:
             return JSONResponse({"error": f"The test drive hit a problem ({exc}).", "fallback": True}, status_code=503)
+
+    @app.post("/api/demo-sites/{scenario_id}/chat")
+    def demo_site_chat(request: Request, scenario_id: str, body: PublicChatIn):
+        build = scenario_build(scenario_id)
+        if build is None:
+            raise HTTPException(404, "That sample business doesn't exist.")
+        messages = [message.model_dump() for message in body.messages]
+        if messages[-1]["role"] != "user":
+            raise HTTPException(422, "the last message must be from the user")
+        if not demo_site_limits.allow(client_ip(request)):
+            return JSONResponse(
+                {"error": "This sample assistant has reached its practice limit. Please try again later."},
+                status_code=429,
+            )
+        if not ai_available():
+            return {"reply": offline_reply(scenario_id, messages[-1]["content"]), "fallback": True}
+        try:
+            result = demo_reply(build, messages, make_llm())
+            return {"reply": result["reply"], "fallback": False}
+        except LLMError as exc:
+            return {
+                "reply": offline_reply(scenario_id, messages[-1]["content"]),
+                "fallback": True,
+                "notice": f"The AI provider isn't available ({exc}); showing a practice reply.",
+            }
 
     return app
 

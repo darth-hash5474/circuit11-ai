@@ -18,12 +18,60 @@
       <span class="word">Agent<b>Shelf</b></span>
     </a>
     <p class="tag">Build your own AI assistant</p>
-    <button class="btn small tech-btn" id="tech-open" type="button" aria-controls="tech" aria-expanded="false">
+    <a class="btn ghost small" id="to-shelf" href="#/shelf" hidden>← My shelf</a>
+    <span class="save-state" id="save-state" hidden aria-live="polite"></span>
+    <button class="btn small tech-btn" id="tech-open" type="button" aria-controls="tech" aria-expanded="false" hidden>
       <span class="tech-dot" aria-hidden="true"></span>Ask for help
     </button>
-    <button class="btn ghost small" id="reset-btn" type="button">Start over</button>
+    <div class="account" id="account" hidden>
+      <span class="account-email" id="account-email"></span>
+      <button class="btn ghost small" id="logout-btn" type="button">Log out</button>
+    </div>
   </header>
 
+  <!-- Log in / sign up -->
+  <section class="auth-view" id="auth-view" hidden>
+    <div class="auth-pitch">
+      <h1>Build your own <span class="hl">AI assistant</span>.</h1>
+      <p class="lead">Pick a job, give it a personality, teach it about your business, and try it out before you pay anything. Your assistants live on your own shelf.</p>
+      <ul class="auth-points">
+        <li>No tech skills needed</li>
+        <li>Try every assistant for free first</li>
+        <li>Keep as many as you need on your shelf</li>
+      </ul>
+    </div>
+    <div class="panel auth-card">
+      <div class="auth-tabs" role="tablist">
+        <button type="button" role="tab" id="tab-login" aria-selected="true">Log in</button>
+        <button type="button" role="tab" id="tab-signup" aria-selected="false">Sign up</button>
+      </div>
+      <form id="auth-form" autocomplete="on" novalidate>
+        <label for="auth-email" class="label">Email</label>
+        <input id="auth-email" type="email" autocomplete="email" maxlength="254" required>
+        <label for="auth-password" class="label">Password</label>
+        <input id="auth-password" type="password" autocomplete="current-password" maxlength="200" required>
+        <p class="muted tiny" id="auth-hint" hidden>At least 10 characters. A short phrase works well.</p>
+        <p class="auth-error" id="auth-error" role="alert"></p>
+        <button class="btn auth-submit" id="auth-submit" type="submit">Log in</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- My Shelf -->
+  <section class="shelf-view" id="shelf-view" hidden>
+    <div class="shelf-head">
+      <div>
+        <h1>My Shelf</h1>
+        <p class="muted">Your AI assistants. Customize them, test them, and manage each subscription.</p>
+      </div>
+      <button class="btn" id="add-btn" type="button">+ Add new assistant</button>
+    </div>
+    <p class="billing-notice">Stripe is in test mode. <a href="/demos">Explore six sample business websites</a>. Publishing your own assistant to a website or app is not available yet.</p>
+    <div class="shelf-filters" role="tablist" id="shelf-filters"></div>
+    <div class="shelf-list" id="shelf-list" aria-live="polite"></div>
+  </section>
+
+  <div id="workshop-view" hidden>
   <nav class="steps" aria-label="Build steps">
     <ol id="steps"></ol>
   </nav>
@@ -102,6 +150,7 @@
       </div>
     </aside>
   </main>
+  </div>
 
   <!-- The box: final step -->
   <div class="box-overlay" id="box-overlay" hidden>
@@ -113,12 +162,13 @@
       <ul class="box-includes" id="box-includes"></ul>
       <div class="box-sticker"><span id="box-price"></span><small>/mo</small></div>
       <div class="box-actions">
-        <button class="btn" id="take-home-btn" type="button">Get started</button>
+        <button class="btn" id="take-home-btn" type="button">Back to my shelf</button>
         <button class="btn ghost" id="box-try-btn" type="button">Try it first</button>
         <button class="btn ghost" id="download-btn" type="button">Save a copy</button>
         <button class="btn ghost" id="close-box-btn" type="button">Keep editing</button>
+        <a class="btn ghost" href="#/shelf">Back to my shelf</a>
       </div>
-      <p class="muted tiny" id="box-note">Sign-up is coming soon. Your setup is saved on this device.</p>
+      <p class="muted tiny" id="box-note">Your assistant is saved on your shelf. Going live is coming soon.</p>
     </div>
   </div>
 

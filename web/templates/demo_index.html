@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Business demos · AgentShelf</title>
+  <link rel="stylesheet" href="/static/demo.css">
+</head>
+<body>
+  <header class="demo-header">
+    <a class="demo-brand" href="/">AgentShelf <span>DEMO LAB</span></a>
+    <a href="/">Back to workshop</a>
+  </header>
+  <main class="demo-index">
+    <p class="eyebrow">Six fictional businesses · local test environment</p>
+    <h1>See an AI assistant at work.</h1>
+    <p class="intro">Each sample business has its own website and assistant. Try the suggested questions, then ask your own. These are demonstrations only; actions like booking and sending messages are not performed.</p>
+    <div class="scenario-grid">
+      {% for scenario in scenarios %}
+      <a class="scenario-card" href="/demos/{{ scenario.id }}">
+        <span class="scenario-index">0{{ loop.index }}</span>
+        <p class="eyebrow">{{ scenario.category }}</p>
+        <h2>{{ scenario.business }}</h2>
+        <p>{{ scenario.headline }}</p>
+        <span class="scenario-link">Open sample website →</span>
+      </a>
+      {% endfor %}
+    </div>
+    <p class="demo-disclaimer">Sample businesses and data are fictional. Test conversations may be processed by the configured AI provider when AI is enabled.</p>
+  </main>
+</body>
+</html>

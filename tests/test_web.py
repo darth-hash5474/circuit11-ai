@@ -5,7 +5,7 @@ import os
 import tempfile
 
 os.environ["AGENTSHELF_DATA_DIR"] = tempfile.mkdtemp(prefix="shelf-test-")
-os.environ.pop("ANTHROPIC_API_KEY", None)
+os.environ["ANTHROPIC_API_KEY"] = ""
 
 from web.main import create_app  # noqa: E402
 

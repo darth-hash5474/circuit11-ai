@@ -20,7 +20,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from .catalog import LOCKED_GUARDRAILS, Build, validate
+from .catalog import LOCKED_GUARDRAILS, Build, quote, validate
 
 SESSION_TTL_S = 30 * 24 * 3600
 MAX_ASSISTANTS = 25
@@ -44,11 +44,33 @@ CREATE TABLE IF NOT EXISTS assistants (
     id TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     build_json TEXT NOT NULL,
-    active INTEGER NOT NULL DEFAULT 1,
+    active INTEGER NOT NULL DEFAULT 0,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS assistants_by_user ON assistants(user_id, updated_at);
+CREATE TABLE IF NOT EXISTS assistant_billing (
+    assistant_id TEXT PRIMARY KEY REFERENCES assistants(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    stripe_customer_id TEXT,
+    stripe_subscription_id TEXT UNIQUE,
+    checkout_session_id TEXT,
+    checkout_url TEXT,
+    checkout_expires_at REAL,
+    amount_cents INTEGER,
+    status TEXT NOT NULL DEFAULT 'inactive',
+    event_created INTEGER NOT NULL DEFAULT 0,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS go_live_codes (
+    assistant_id TEXT PRIMARY KEY REFERENCES assistants(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    expires_at REAL NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    verified_at REAL,
+    created_at REAL NOT NULL
+);
 """
 
 
@@ -110,6 +132,8 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as c:
             c.executescript(SCHEMA)
+            c.execute("UPDATE assistants SET active = 0 WHERE NOT EXISTS "
+                      "(SELECT 1 FROM assistant_billing b WHERE b.assistant_id = assistants.id AND b.status = 'active')")
 
     @classmethod
     def from_env(cls) -> "Store":
@@ -182,16 +206,26 @@ class Store:
     @staticmethod
     def _row(r) -> dict:
         return {"id": r["id"], "build": json.loads(r["build_json"]), "active": bool(r["active"]),
-                "created_at": r["created_at"], "updated_at": r["updated_at"]}
+                "billing_status": r["billing_status"], "billing_amount_cents": r["billing_amount_cents"],
+                "created_at": r["created_at"],
+                "updated_at": r["updated_at"]}
 
     def list_assistants(self, user_id: int) -> list[dict]:
         with self._conn() as c:
-            rows = c.execute("SELECT * FROM assistants WHERE user_id = ? ORDER BY updated_at DESC", (user_id,)).fetchall()
+            rows = c.execute(
+                "SELECT a.*, COALESCE(b.status, 'inactive') AS billing_status, "
+                "b.amount_cents AS billing_amount_cents FROM assistants a "
+                "LEFT JOIN assistant_billing b ON b.assistant_id = a.id "
+                "WHERE a.user_id = ? ORDER BY a.updated_at DESC", (user_id,)).fetchall()
         return [self._row(r) for r in rows]
 
     def get_assistant(self, user_id: int, aid: str) -> dict | None:
         with self._conn() as c:
-            r = c.execute("SELECT * FROM assistants WHERE id = ? AND user_id = ?", (aid, user_id)).fetchone()
+            r = c.execute(
+                "SELECT a.*, COALESCE(b.status, 'inactive') AS billing_status, "
+                "b.amount_cents AS billing_amount_cents FROM assistants a "
+                "LEFT JOIN assistant_billing b ON b.assistant_id = a.id "
+                "WHERE a.id = ? AND a.user_id = ?", (aid, user_id)).fetchone()
         return self._row(r) if r else None
 
     def create_assistant(self, user_id: int, build: dict | None = None) -> dict:
@@ -203,19 +237,31 @@ class Store:
                 c.execute("ROLLBACK")
                 raise AccountError(f"Your shelf holds up to {MAX_ASSISTANTS} assistants. Delete one to add another.")
             aid, now = secrets.token_urlsafe(9), time.time()
-            c.execute("INSERT INTO assistants (id, user_id, build_json, active, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)",
+            c.execute("INSERT INTO assistants (id, user_id, build_json, active, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)",
                       (aid, user_id, json.dumps(data), now, now))
             c.execute("COMMIT")
         return self.get_assistant(user_id, aid)
 
     def update_assistant(self, user_id: int, aid: str, build: dict | None = None, active: bool | None = None) -> dict | None:
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT a.build_json, b.status, b.amount_cents FROM assistants a "
+                "LEFT JOIN assistant_billing b ON b.assistant_id = a.id "
+                "WHERE a.id = ? AND a.user_id = ?", (aid, user_id)).fetchone()
+        if not row:
+            return None
         sets, args = ["updated_at = ?"], [time.time()]
         if build is not None:
+            data = clean_build(build)
+            billed = row["amount_cents"]
+            if row["status"] in ("active", "checkout_pending") and billed is not None:
+                amount = int(quote(Build(**data))["total_usd"] * 100)
+                if amount != billed:
+                    raise AccountError("This assistant's monthly price is locked while checkout or a subscription is active.")
             sets.append("build_json = ?")
-            args.append(json.dumps(clean_build(build)))
-        if active is not None:
-            sets.append("active = ?")
-            args.append(int(bool(active)))
+            args.append(json.dumps(data))
+        if active is not None and bool(active) != bool(row["status"] == "active"):
+            raise AccountError("Live status follows the Stripe subscription. Manage billing from your shelf.")
         with self._conn() as c:
             cur = c.execute(f"UPDATE assistants SET {', '.join(sets)} WHERE id = ? AND user_id = ?", (*args, aid, user_id))
         return self.get_assistant(user_id, aid) if cur.rowcount else None
@@ -230,4 +276,127 @@ class Store:
 
     def delete_assistant(self, user_id: int, aid: str) -> bool:
         with self._conn() as c:
+            row = c.execute(
+                "SELECT b.status, b.checkout_expires_at, b.stripe_subscription_id FROM assistants a "
+                "LEFT JOIN assistant_billing b ON b.assistant_id = a.id "
+                "WHERE a.id = ? AND a.user_id = ?", (aid, user_id)).fetchone()
+            if not row:
+                return False
+            if row["stripe_subscription_id"] and row["status"] not in ("canceled", "incomplete_expired"):
+                raise AccountError("Cancel this assistant's subscription in Manage billing before deleting it.")
+            if row["status"] == "checkout_pending" and row["checkout_expires_at"] \
+                    and row["checkout_expires_at"] > time.time():
+                raise AccountError("Finish or wait for checkout to expire before deleting this assistant.")
             return c.execute("DELETE FROM assistants WHERE id = ? AND user_id = ?", (aid, user_id)).rowcount == 1
+
+    def issue_go_live_code(self, user_id: int, aid: str, code: str, ttl_s: int = 600) -> bool:
+        now = time.time()
+        with self._conn() as c:
+            owned = c.execute("SELECT 1 FROM assistants WHERE id = ? AND user_id = ?", (aid, user_id)).fetchone()
+            if not owned:
+                return False
+            c.execute(
+                "INSERT INTO go_live_codes (assistant_id, user_id, code_hash, expires_at, attempts, verified_at, created_at) "
+                "VALUES (?, ?, ?, ?, 0, NULL, ?) ON CONFLICT(assistant_id) DO UPDATE SET "
+                "user_id = excluded.user_id, code_hash = excluded.code_hash, expires_at = excluded.expires_at, "
+                "attempts = 0, verified_at = NULL, created_at = excluded.created_at",
+                (aid, user_id, hashlib.sha256(code.encode()).hexdigest(), now + ttl_s, now))
+        return True
+
+    def verify_go_live_code(self, user_id: int, aid: str, code: str, max_attempts: int = 5) -> bool:
+        now = time.time()
+        candidate = hashlib.sha256(code.encode()).hexdigest()
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute(
+                "SELECT code_hash, expires_at, attempts, verified_at FROM go_live_codes "
+                "WHERE assistant_id = ? AND user_id = ?", (aid, user_id)).fetchone()
+            if not row or row["expires_at"] <= now or row["attempts"] >= max_attempts:
+                c.execute("DELETE FROM go_live_codes WHERE assistant_id = ? AND user_id = ?", (aid, user_id))
+                c.execute("COMMIT")
+                return False
+            if not hmac.compare_digest(candidate, row["code_hash"]):
+                attempts = row["attempts"] + 1
+                if attempts >= max_attempts:
+                    c.execute("DELETE FROM go_live_codes WHERE assistant_id = ? AND user_id = ?", (aid, user_id))
+                else:
+                    c.execute("UPDATE go_live_codes SET attempts = ? WHERE assistant_id = ? AND user_id = ?",
+                              (attempts, aid, user_id))
+                c.execute("COMMIT")
+                return False
+            if row["verified_at"] is None:
+                c.execute("UPDATE go_live_codes SET verified_at = ? WHERE assistant_id = ? AND user_id = ?",
+                          (now, aid, user_id))
+            c.execute("COMMIT")
+        return True
+
+    def billing_for(self, user_id: int, aid: str) -> dict | None:
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT b.* FROM assistant_billing b JOIN assistants a ON a.id = b.assistant_id "
+                "WHERE a.id = ? AND a.user_id = ? AND b.user_id = ?", (aid, user_id, user_id)).fetchone()
+        return dict(row) if row else None
+
+    def save_checkout(self, user_id: int, aid: str, session_id: str, url: str,
+                      expires_at: float, amount_cents: int) -> None:
+        now = time.time()
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO assistant_billing (assistant_id, user_id, checkout_session_id, checkout_url, "
+                "checkout_expires_at, amount_cents, status, updated_at) SELECT id, user_id, ?, ?, ?, ?, 'checkout_pending', ? "
+                "FROM assistants WHERE id = ? AND user_id = ? "
+                "ON CONFLICT(assistant_id) DO UPDATE SET checkout_session_id = excluded.checkout_session_id, "
+                "checkout_url = excluded.checkout_url, checkout_expires_at = excluded.checkout_expires_at, "
+                "amount_cents = excluded.amount_cents, "
+                "status = CASE WHEN assistant_billing.status = 'active' THEN 'active' ELSE 'checkout_pending' END, "
+                "updated_at = excluded.updated_at",
+                (session_id, url, expires_at, amount_cents, now, aid, user_id))
+
+    def apply_subscription_event(self, aid: str, user_id: int, customer_id: str | None,
+                                subscription_id: str, status: str, event_created: int) -> bool:
+        now = time.time()
+        active = status == "active"
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            owned = c.execute("SELECT 1 FROM assistants WHERE id = ? AND user_id = ?", (aid, user_id)).fetchone()
+            if not owned:
+                c.execute("ROLLBACK")
+                return False
+            old = c.execute("SELECT event_created FROM assistant_billing WHERE assistant_id = ?", (aid,)).fetchone()
+            if old and event_created < old["event_created"]:
+                c.execute("COMMIT")
+                return True
+            c.execute(
+                "INSERT INTO assistant_billing (assistant_id, user_id, stripe_customer_id, stripe_subscription_id, "
+                "status, event_created, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(assistant_id) DO UPDATE SET stripe_customer_id = COALESCE(excluded.stripe_customer_id, "
+                "assistant_billing.stripe_customer_id), stripe_subscription_id = excluded.stripe_subscription_id, "
+                "checkout_session_id = NULL, checkout_url = NULL, checkout_expires_at = NULL, status = excluded.status, "
+                "event_created = excluded.event_created, updated_at = excluded.updated_at",
+                (aid, user_id, customer_id, subscription_id, status, event_created, now))
+            c.execute("UPDATE assistants SET active = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                      (int(active), now, aid, user_id))
+            c.execute("DELETE FROM go_live_codes WHERE assistant_id = ? AND user_id = ?", (aid, user_id))
+            c.execute("COMMIT")
+        return True
+
+    def update_subscription_status(self, subscription_id: str, status: str, event_created: int) -> bool:
+        now = time.time()
+        active = status == "active"
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute(
+                "SELECT assistant_id, user_id, event_created FROM assistant_billing "
+                "WHERE stripe_subscription_id = ?", (subscription_id,)).fetchone()
+            if not row:
+                c.execute("COMMIT")
+                return False
+            if event_created < row["event_created"]:
+                c.execute("COMMIT")
+                return True
+            c.execute("UPDATE assistant_billing SET status = ?, event_created = ?, updated_at = ? "
+                      "WHERE stripe_subscription_id = ?", (status, event_created, now, subscription_id))
+            c.execute("UPDATE assistants SET active = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                      (int(active), now, row["assistant_id"], row["user_id"]))
+            c.execute("COMMIT")
+        return True

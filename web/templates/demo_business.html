@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{ scenario.business }} · Sample business</title>
+  <link rel="stylesheet" href="/static/demo.css">
+  <script src="/static/demo.js" defer></script>
+</head>
+<body data-scenario="{{ scenario.id }}">
+  <header class="business-header">
+    <a class="business-brand" href="/demos"><span class="business-mark" aria-hidden="true">{{ scenario.business[:1] }}</span>{{ scenario.business }}</a>
+    <nav aria-label="Sample business navigation">
+      <a href="#offerings">What we do</a>
+      <a href="#about">About</a>
+      <a class="nav-cta" href="#assistant">Ask us a question</a>
+    </nav>
+  </header>
+  <main>
+    <section class="business-hero">
+      <div class="hero-copy">
+        <p class="eyebrow">{{ scenario.category }} <span class="demo-label">SAMPLE BUSINESS</span></p>
+        <h1>{{ scenario.headline }}</h1>
+        <p class="hero-intro">{{ scenario.intro }}</p>
+        <a class="hero-cta" href="#assistant">Chat with our helper <span aria-hidden="true">↗</span></a>
+        <p class="hero-note">A fictional business, built to try an AgentShelf assistant.</p>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="sun"></div><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+        <div class="art-card"><span>{{ scenario.category }}</span><b>{{ scenario.business }}</b><i>OPEN FOR QUESTIONS</i></div>
+      </div>
+    </section>
+    <section class="offering-section" id="offerings">
+      <p class="eyebrow">A few ways we can help</p>
+      <div class="offering-grid">
+        {% for offering in scenario.offerings %}
+        <article class="offering-card"><span>0{{ loop.index }}</span><h2>{{ offering }}</h2><p>Ask our assistant for details, availability, or the next step.</p></article>
+        {% endfor %}
+      </div>
+    </section>
+    <section class="assistant-section" id="assistant">
+      <div class="assistant-intro" id="about">
+        <p class="eyebrow">Your first point of contact</p>
+        <h2>Questions? Start here.</h2>
+        <p>Our AI helper can answer from this business's sample information and explain what to do next. If it doesn't know, it should say so.</p>
+        <p class="demo-disclaimer">Practice environment: it won't make bookings, send messages, take payments, or change records.</p>
+      </div>
+      <section class="chat-card" aria-label="Chat with the sample assistant">
+        <div class="chat-head"><span class="online-dot"></span><div><b>{{ scenario.business }} helper</b><small>AI assistant · sample site</small></div></div>
+        <div class="chat-messages" id="chat-messages" aria-live="polite">
+          <p class="chat-bubble assistant-bubble">Hi! I'm the {{ scenario.business }} helper. What can I help you with?</p>
+        </div>
+        <div class="suggestions" id="suggestions">
+          {% for question in scenario.questions %}
+          <button type="button" class="suggestion">{{ question }}</button>
+          {% endfor %}
+        </div>
+        <form class="chat-form" id="chat-form">
+          <label class="sr-only" for="chat-input">Your question</label>
+          <input id="chat-input" maxlength="1000" placeholder="Ask a question…" autocomplete="off" required>
+          <button type="submit" aria-label="Send message">Send</button>
+        </form>
+        <p class="chat-status" id="chat-status" aria-live="polite"></p>
+      </section>
+    </section>
+  </main>
+  <footer class="business-footer"><a href="/demos">← All sample businesses</a><span>AgentShelf Demo Lab · fictional test site</span></footer>
+</body>
+</html>

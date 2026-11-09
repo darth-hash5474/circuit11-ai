@@ -193,7 +193,7 @@ def test_ai_endpoints_need_the_header(tmp_path):
 
 
 def test_no_key_means_friendly_fallback(tmp_path, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
     c = logged_in(create_app(budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5), store=Store(tmp_path / "shelf.db")))
     assert c.get("/api/ai").json() == {"available": False}
     r = c.post("/api/tech", json=chat(), headers=H)

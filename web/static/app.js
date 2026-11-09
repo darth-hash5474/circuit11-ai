@@ -3,7 +3,6 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const STORE_KEY = "agentshelf.build.v1";
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const STEPS = [
@@ -26,6 +25,19 @@ let state = null;
 let figureKeys = null;
 let shownTotal = 0;
 let selectedKnowledgeType = "faq";
+let currentUser = null;
+let assistantId = null;
+let shelfFilter = "all";
+let shelfItems = [];
+let authMode = "login";
+let saveTimer = null;
+let saveInFlight = null;
+let saveDirty = false;
+let saveRevision = 0;
+let openBoothAfterLoad = false;
+let boothFromShelf = false;
+let routeVersion = 0;
+let verificationAssistantId = null;
 
 // ------------------------------------------------------------------ state
 function freshState() {
@@ -55,47 +67,384 @@ function sanitize(s) {
   return out;
 }
 
-function load() {
-  try { return sanitize(JSON.parse(localStorage.getItem(STORE_KEY) || "null")); } catch (_) { return freshState(); }
-}
-
-function save() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) { /* private mode etc. */ }
-}
-
 function set(patch, message) {
   state = { ...state, ...patch };
-  save();
   render();
+  queueSave();
   if (message) toast(message);
+}
+
+function showView(view) {
+  $("auth-view").hidden = view !== "auth";
+  $("shelf-view").hidden = view !== "shelf";
+  $("workshop-view").hidden = view !== "workshop";
+  $("to-shelf").hidden = view !== "workshop";
+  $("save-state").hidden = view !== "workshop";
+  $("tech-open").hidden = view !== "workshop";
+  $("account").hidden = !currentUser || view === "auth";
+  $("account-email").textContent = currentUser ? currentUser.email : "";
+}
+
+function showAuthError(message = "") {
+  $("auth-error").textContent = message;
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const signup = mode === "signup";
+  $("tab-login").setAttribute("aria-selected", signup ? "false" : "true");
+  $("tab-signup").setAttribute("aria-selected", signup ? "true" : "false");
+  $("auth-submit").textContent = signup ? "Create account" : "Log in";
+  $("auth-password").autocomplete = signup ? "new-password" : "current-password";
+  $("auth-hint").hidden = !signup;
+  showAuthError();
+}
+
+async function apiJSON(path, options = {}) {
+  const method = options.method || "GET";
+  const headers = {};
+  if (options.body !== undefined) {
+    headers["content-type"] = "application/json";
+    headers["x-agentshelf"] = "1";
+  }
+  const response = await fetch(path, {
+    method, headers, body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+  let data = {};
+  try { data = await response.json(); } catch (_) { /* empty response */ }
+  if (response.status === 401 && !path.startsWith("/api/auth/") && path !== "/api/me") {
+    currentUser = null;
+    window.location.hash = "#/login";
+  }
+  if (!response.ok) {
+    const detail = data.error || (typeof data.detail === "string" ? data.detail : "Something went wrong.");
+    throw Object.assign(new Error(detail), { fallback: !!data.fallback, status: response.status });
+  }
+  return data;
+}
+
+function queueSave() {
+  if (!assistantId || !$("workshop-view") || $("workshop-view").hidden) return;
+  saveDirty = true;
+  saveRevision += 1;
+  $("save-state").textContent = "Saving…";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 600);
+}
+
+async function saveNow() {
+  clearTimeout(saveTimer);
+  if (!assistantId || !saveDirty) return;
+  if (saveInFlight) {
+    await saveInFlight;
+    if (saveDirty) await saveNow();
+    return;
+  }
+  const id = assistantId;
+  const revision = saveRevision;
+  const payload = buildPayload();
+  $("save-state").textContent = "Saving…";
+  saveInFlight = apiJSON(`/api/assistants/${encodeURIComponent(id)}`, {
+    method: "PUT", body: { build: payload },
+  }).then(() => {
+    if (assistantId === id) {
+      if (saveRevision === revision) saveDirty = false;
+      $("save-state").textContent = saveDirty ? "Saving…" : "Saved";
+    }
+  }).catch((err) => {
+    if (assistantId === id) {
+      if (saveRevision === revision) saveDirty = false;
+      $("save-state").textContent = "Couldn't save";
+    }
+    toast(err.message);
+  }).finally(() => {
+    saveInFlight = null;
+  });
+  await saveInFlight;
+  if (saveDirty && assistantId === id) await saveNow();
+}
+
+async function route() {
+  const version = ++routeVersion;
+  if (assistantId) await saveNow();
+  if (version !== routeVersion) return;
+  const path = window.location.hash.replace(/^#\/?/, "");
+  const parts = path.split("/").filter(Boolean);
+  try {
+    if (!currentUser) {
+      if (parts[0] !== "login") window.location.hash = "#/login";
+      showView("auth");
+      return;
+    }
+    if (parts[0] === "build" && parts[1]) {
+      const item = await apiJSON(`/api/assistants/${encodeURIComponent(parts[1])}`);
+      if (version !== routeVersion) return;
+      assistantId = item.id;
+      state = sanitize(item.build);
+      state.step = 0;
+      figureKeys = null;
+      showView("workshop");
+      render();
+      checkAI();
+      if (openBoothAfterLoad) {
+        openBoothAfterLoad = false;
+        boothFromShelf = true;
+        openBooth();
+      }
+      return;
+    }
+    assistantId = null;
+    state = null;
+    if (parts[0] === "login") {
+      window.location.hash = "#/shelf";
+      return;
+    }
+    showView("shelf");
+    await loadShelf();
+    if (window.location.hash.includes("checkout=success")) {
+      verificationAssistantId = null;
+      renderShelf();
+      toast("Test checkout complete. Assistant deployment isn't available yet.");
+    }
+  } catch (err) {
+    if (version !== routeVersion) return;
+    if (err.status === 401) return;
+    toast(err.message);
+    if (parts[0] === "build") {
+      window.location.hash = "#/shelf";
+    } else {
+      showView("shelf");
+      $("shelf-list").textContent = "Couldn't load your shelf. Please try again.";
+    }
+  }
 }
 
 // ------------------------------------------------------------------ derived
 const find = (key, id) => CAT[key].find((x) => x.id === id);
 
-function quote() {
+function quote(buildState = state) {
   const p = CAT.pricing;
   const lines = [];
-  const base = find("bases", state.base);
+  const base = find("bases", buildState.base);
   if (base) lines.push([`${base.name}`, base.price_usd]);
-  const xs = Math.max(0, state.skills.length - p.included_skills);
+  const xs = Math.max(0, buildState.skills.length - p.included_skills);
   if (xs) lines.push([`${xs} extra skill${xs > 1 ? "s" : ""}`, xs * p.extra_skill_usd]);
-  const xk = Math.max(0, state.knowledge.length - p.included_knowledge);
+  const xk = Math.max(0, buildState.knowledge.length - p.included_knowledge);
   if (xk) lines.push([`${xk} extra piece${xk > 1 ? "s" : ""} of info`, xk * p.extra_knowledge_usd]);
-  const n = state.integrations.length;
+  const n = buildState.integrations.length;
   if (n) lines.push([`${n} connection${n > 1 ? "s" : ""}`, n * p.integration_usd]);
   return { lines, total: lines.reduce((sum, [, usd]) => sum + usd, 0) };
 }
 
-function readiness() {
+function readiness(buildState = state) {
   const locked = CAT.guardrails.filter((g) => g.locked).map((g) => g.id);
   const steps = {
-    base: !!state.base, personality: !!state.personality, skills: state.skills.length > 0,
-    knowledge: state.knowledge.length > 0, guardrails: locked.every((g) => state.guardrails.includes(g)),
-    integrations: state.integrations.length > 0,
+    base: !!buildState.base, personality: !!buildState.personality, skills: buildState.skills.length > 0,
+    knowledge: buildState.knowledge.length > 0, guardrails: locked.every((g) => buildState.guardrails.includes(g)),
+    integrations: buildState.integrations.length > 0,
   };
   const done = Object.values(steps).filter(Boolean).length;
   return { steps, percent: Math.round((100 * done) / Object.keys(steps).length) };
+}
+
+async function loadShelf() {
+  const data = await apiJSON("/api/assistants");
+  shelfItems = data.assistants;
+  renderShelf();
+}
+
+function renderShelf() {
+  const counts = {
+    all: shelfItems.length,
+    active: shelfItems.filter((item) => item.active).length,
+    inactive: shelfItems.filter((item) => !item.active).length,
+  };
+  const filters = $("shelf-filters");
+  filters.replaceChildren(...[
+    ["all", "All"], ["active", "Active"], ["inactive", "Inactive"],
+  ].map(([key, label]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "shelf-filter";
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-selected", shelfFilter === key ? "true" : "false");
+    button.textContent = `${label} (${counts[key]})`;
+    button.addEventListener("click", () => { shelfFilter = key; renderShelf(); });
+    return button;
+  }));
+  const visible = shelfItems.filter((item) => shelfFilter === "all" ||
+    (shelfFilter === "active" ? item.active : !item.active));
+  const list = $("shelf-list");
+  if (!visible.length) {
+    const empty = document.createElement("div");
+    empty.className = "shelf-empty panel";
+    const title = document.createElement("h2");
+    title.textContent = shelfItems.length ? "No assistants here" : "Your shelf is empty";
+    const copy = document.createElement("p");
+    copy.className = "muted";
+    copy.textContent = shelfItems.length ? "Try another filter, or add a new assistant." :
+      "Add an assistant to make it your own. You can customize it and test it before you pay anything.";
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "btn";
+    add.textContent = "Add new assistant";
+    add.addEventListener("click", addAssistant);
+    empty.append(title, copy, add);
+    list.replaceChildren(empty);
+    return;
+  }
+  list.replaceChildren(...visible.map((item) => {
+    const build = sanitize(item.build);
+    const base = find("bases", build.base);
+    const price = quote(build).total;
+    const ready = readiness(build).percent;
+    const row = document.createElement("article");
+    row.className = `assistant-row${item.active ? " active" : " inactive"}`;
+
+    const thumb = document.createElement("div");
+    thumb.className = "assistant-thumb";
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 260 340");
+    svg.setAttribute("aria-hidden", "true");
+    window.renderFigure(svg, build, CAT, null, false);
+    thumb.append(svg);
+
+    const details = document.createElement("div");
+    details.className = "assistant-details";
+    const title = document.createElement("h2");
+    title.textContent = build.name || (base ? `My ${base.name}` : "Untitled assistant");
+    const summary = document.createElement("p");
+    summary.className = "assistant-summary";
+    summary.textContent = base ? `${base.name} · ${base.tagline}` : "Choose a job to finish setting it up";
+    const actions = document.createElement("div");
+    actions.className = "assistant-actions";
+    const goLive = async () => {
+      const result = await apiJSON(`/api/assistants/${encodeURIComponent(item.id)}/go-live`, {
+        method: "POST", body: {},
+      });
+      verificationAssistantId = item.id;
+      renderShelf();
+      toast(`A verification code was sent to ${currentUser.email}`);
+      $("go-live-code").focus();
+    };
+    const manageBilling = async () => {
+      const result = await apiJSON(`/api/assistants/${encodeURIComponent(item.id)}/billing-portal`, {
+        method: "POST", body: {},
+      });
+      window.location.assign(result.url);
+    };
+    const actionsList = [
+      ["Customize", () => { window.location.hash = `#/build/${encodeURIComponent(item.id)}`; }],
+      ["Test drive", () => {
+        openBoothAfterLoad = true;
+        window.location.hash = `#/build/${encodeURIComponent(item.id)}`;
+        if (window.location.hash === `#/build/${encodeURIComponent(item.id)}`) route();
+      }],
+      ["Duplicate", async () => {
+        await apiJSON(`/api/assistants/${encodeURIComponent(item.id)}/duplicate`, { method: "POST", body: {} });
+        await loadShelf();
+        toast("Assistant duplicated");
+      }],
+    ];
+    const portalAvailable = ["active", "past_due", "unpaid", "incomplete", "canceled"].includes(item.billing_status);
+    if (item.billing_status !== "active" && !["past_due", "unpaid", "incomplete"].includes(item.billing_status)) {
+      actionsList.push([item.billing_status === "checkout_pending" ? "Continue checkout" : "Go live", goLive]);
+    }
+    if (portalAvailable) actionsList.push(["Manage billing", manageBilling]);
+    if (!["active", "past_due", "unpaid", "incomplete", "checkout_pending"].includes(item.billing_status)) {
+      actionsList.push(["Delete", async () => {
+        if (!window.confirm(`Delete ${title.textContent}? This can't be undone.`)) return;
+        await apiJSON(`/api/assistants/${encodeURIComponent(item.id)}`, { method: "DELETE", body: {} });
+        if (verificationAssistantId === item.id) verificationAssistantId = null;
+        await loadShelf();
+        toast("Assistant deleted");
+      }]);
+    }
+    actionsList.forEach(([label, action]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "text-action";
+      button.textContent = label;
+      button.addEventListener("click", async () => {
+        try { await action(); } catch (err) { toast(err.message); }
+      });
+      actions.append(button);
+    });
+    details.append(title, summary, actions);
+    if (verificationAssistantId === item.id) {
+      const form = document.createElement("form");
+      form.className = "go-live-form";
+      const label = document.createElement("label");
+      label.className = "label";
+      label.htmlFor = "go-live-code";
+      label.textContent = "Email verification code";
+      const code = document.createElement("input");
+      code.id = "go-live-code";
+      code.type = "text";
+      code.autocomplete = "one-time-code";
+      code.maxLength = 100;
+      code.required = true;
+      code.placeholder = "Paste the code from your email";
+      const submit = document.createElement("button");
+      submit.type = "submit";
+      submit.className = "btn small";
+      submit.textContent = "Verify and continue";
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "text-action";
+      cancel.textContent = "Cancel";
+      cancel.addEventListener("click", () => {
+        verificationAssistantId = null;
+        renderShelf();
+      });
+      form.append(label, code, submit, cancel);
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        submit.disabled = true;
+        try {
+          const result = await apiJSON(`/api/assistants/${encodeURIComponent(item.id)}/go-live/verify`, {
+            method: "POST", body: { code: code.value },
+          });
+          window.location.assign(result.checkout_url);
+        } catch (err) {
+          toast(err.message);
+          submit.disabled = false;
+        }
+      });
+      details.append(form);
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "assistant-meta";
+    const status = document.createElement("span");
+    status.className = `billing-status ${item.active ? "live" : ""}`;
+    const statusLabels = {
+      active: "Subscription active", checkout_pending: "Checkout pending", past_due: "Payment past due",
+      unpaid: "Payment failed", incomplete: "Payment pending", canceled: "Subscription canceled",
+    };
+    status.textContent = statusLabels[item.billing_status] || "Not subscribed";
+    const progress = document.createElement("span");
+    progress.className = "assistant-stat";
+    progress.textContent = `${ready}% ready`;
+    const monthly = document.createElement("span");
+    monthly.className = "assistant-stat price-stat";
+    const amount = item.active && item.billing_amount_cents != null ? item.billing_amount_cents / 100 : price;
+    monthly.textContent = `$${amount}/mo`;
+    const edited = document.createElement("span");
+    edited.className = "assistant-edited";
+    edited.textContent = `Edited ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" })
+      .format(new Date(item.updated_at * 1000))}`;
+    meta.append(status, progress, monthly, edited);
+    row.append(thumb, details, meta);
+    return row;
+  }));
+}
+
+async function addAssistant() {
+  try {
+    const item = await apiJSON("/api/assistants", { method: "POST", body: {} });
+    window.location.hash = `#/build/${encodeURIComponent(item.id)}`;
+  } catch (err) { toast(err.message); }
 }
 
 // ------------------------------------------------------------------ rendering
@@ -344,16 +693,7 @@ const buildPayload = () => ({
 });
 
 async function postJSON(path, body) {
-  const resp = await fetch(path, {
-    method: "POST", headers: { "content-type": "application/json", "x-agentshelf": "1" }, body: JSON.stringify(body),
-  });
-  let data = {};
-  try { data = await resp.json(); } catch (_) { /* empty */ }
-  if (!resp.ok) {
-    const detail = data.error || (typeof data.detail === "string" ? data.detail : "Something went wrong.");
-    throw Object.assign(new Error(detail), { fallback: !!data.fallback, status: resp.status });
-  }
-  return data;
+  return apiJSON(path, { method: "POST", body });
 }
 
 async function checkAI() {
@@ -621,6 +961,10 @@ function openBooth() {
 function closeBooth() {
   $("booth").hidden = true;
   document.body.classList.remove("no-scroll");
+  if (boothFromShelf) {
+    boothFromShelf = false;
+    window.location.hash = "#/shelf";
+  }
 }
 
 async function sendBooth(text) {
@@ -702,33 +1046,65 @@ function toast(msg) {
 // ------------------------------------------------------------------ wiring
 document.addEventListener("DOMContentLoaded", async () => {
   $("dice-btn").innerHTML = window.icon("dice", 18);
+  $("tech-close").innerHTML = window.icon("x", 16);
   try {
     CAT = await (await fetch("/api/catalog")).json();
   } catch (_) {
-    $("bin-title").textContent = "Couldn't load the parts bin. Refresh to try again.";
+    $("auth-view").hidden = false;
+    showAuthError("Couldn't load AgentShelf. Refresh to try again.");
     return;
   }
-  state = load();
-  if (STEPS[state.step].kind === "box") state.step -= 1;
-  render();
+
+  $("tab-login").addEventListener("click", () => setAuthMode("login"));
+  $("tab-signup").addEventListener("click", () => setAuthMode("signup"));
+  $("auth-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    showAuthError();
+    $("auth-submit").disabled = true;
+    try {
+      const path = authMode === "signup" ? "/api/auth/signup" : "/api/auth/login";
+      const result = await apiJSON(path, {
+        method: "POST",
+        body: { email: $("auth-email").value, password: $("auth-password").value },
+      });
+      currentUser = result.user;
+      $("auth-password").value = "";
+      window.location.hash = "#/shelf";
+      route();
+    } catch (err) {
+      showAuthError(err.message);
+    } finally {
+      $("auth-submit").disabled = false;
+    }
+  });
+  $("add-btn").addEventListener("click", addAssistant);
+  $("to-shelf").addEventListener("click", async (event) => {
+    event.preventDefault();
+    await saveNow();
+    window.location.hash = "#/shelf";
+  });
+  $("logout-btn").addEventListener("click", async () => {
+    try {
+      await apiJSON("/api/auth/logout", { method: "POST", body: {} });
+      currentUser = null;
+      assistantId = null;
+      window.location.hash = "#/login";
+      route();
+    } catch (err) { toast(err.message); }
+  });
+  window.addEventListener("hashchange", route);
 
   $("back-btn").addEventListener("click", () => goTo(state.step - 1));
   $("next-btn").addEventListener("click", () => goTo(state.step + 1));
-  $("agent-name").addEventListener("input", (e) => { state.name = e.target.value.slice(0, 40); save(); figureKeys = window.renderFigure($("figure"), state, CAT, figureKeys, false); });
-  $("dice-btn").addEventListener("click", randomName);
-  $("reset-btn").addEventListener("click", () => {
-    if (!window.confirm("Start over with a blank agent?")) return;
-    techItems = [];
-    boothItems = [];
-    figureKeys = null;
-    state = freshState();
-    save();
-    render();
-    toast("Starting fresh!");
+  $("agent-name").addEventListener("input", (event) => {
+    state.name = event.target.value.slice(0, 40);
+    queueSave();
+    figureKeys = window.renderFigure($("figure"), state, CAT, figureKeys, false);
   });
+  $("dice-btn").addEventListener("click", randomName);
 
-  $("knowledge-form").addEventListener("submit", (e) => {
-    e.preventDefault();
+  $("knowledge-form").addEventListener("submit", (event) => {
+    event.preventDefault();
     const text = $("k-text").value.trim();
     if (!text) { toast("Add something for it to know first."); return; }
     if (state.knowledge.length >= CAT.pricing.max_knowledge) { toast("You've added the most info allowed."); return; }
@@ -739,10 +1115,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   $("tech-open").addEventListener("click", () => ($("tech").hidden ? openTech() : closeTech()));
-  $("tech-close").innerHTML = window.icon("x", 16);
   $("tech-close").addEventListener("click", closeTech);
-  $("tech-form").addEventListener("submit", (e) => {
-    e.preventDefault();
+  $("tech-form").addEventListener("submit", (event) => {
+    event.preventDefault();
     const text = $("tech-input").value.trim();
     $("tech-input").value = "";
     sendTech(text);
@@ -751,22 +1126,33 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("box-try-btn").addEventListener("click", openBooth);
   $("booth-close").addEventListener("click", closeBooth);
   $("booth-box").addEventListener("click", () => { closeBooth(); goTo(STEPS.length - 1); });
-  $("booth-form").addEventListener("submit", (e) => {
-    e.preventDefault();
+  $("booth-form").addEventListener("submit", (event) => {
+    event.preventDefault();
     const text = $("booth-input").value.trim();
     $("booth-input").value = "";
     sendBooth(text);
   });
-  checkAI();
 
-  $("take-home-btn").addEventListener("click", () => toast("Sign-up is coming soon! Your setup is saved on this device."));
+  $("take-home-btn").addEventListener("click", async () => {
+    await saveNow();
+    window.location.hash = "#/shelf";
+  });
   $("download-btn").addEventListener("click", downloadBuild);
   $("close-box-btn").addEventListener("click", closeBox);
-  $("box-overlay").addEventListener("click", (e) => { if (e.target.id === "box-overlay") closeBox(); });
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
+  $("box-overlay").addEventListener("click", (event) => { if (event.target.id === "box-overlay") closeBox(); });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
     if (!$("booth").hidden) closeBooth();
     else if (!$("box-overlay").hidden) closeBox();
     else if (!$("tech").hidden) closeTech();
   });
+
+  setAuthMode("login");
+  try {
+    currentUser = (await apiJSON("/api/me")).user;
+  } catch (_) {
+    currentUser = null;
+  }
+  if (!window.location.hash) window.location.hash = currentUser ? "#/shelf" : "#/login";
+  await route();
 });

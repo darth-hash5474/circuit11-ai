@@ -82,6 +82,17 @@ def test_signup_endpoint_sets_safe_session_cookie(app):
     assert c.get("/api/me").json()["user"]["email"] == "alice@example.com"
 
 
+def test_https_public_origin_always_sets_secure_cookie(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENTSHELF_PUBLIC_URL", "https://agentshelf.example")
+    monkeypatch.setenv("AGENTSHELF_SECURE_COOKIES", "0")
+    c = TestClient(create_app(
+        budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5),
+        store=Store(tmp_path / "shelf.db"),
+    ), base_url="https://testserver")
+    r = c.post("/api/auth/signup", json={"email": "secure@example.com", "password": PW}, headers=H)
+    assert r.status_code == 201 and "secure" in r.headers["set-cookie"].lower()
+
+
 def test_signup_errors_are_readable(app):
     c = TestClient(app)
     r = c.post("/api/auth/signup", json={"email": "nope", "password": PW}, headers=H)
@@ -139,7 +150,7 @@ def test_shelf_crud(app):
     assert blank.status_code == 201 and blank.json()["build"]["guardrails"] == list(LOCKED_GUARDRAILS)
     aid = c.post("/api/assistants", json={"build": BUILD}, headers=H).json()["id"]
     got = c.get(f"/api/assistants/{aid}").json()
-    assert got["build"]["name"] == "Snip" and got["active"] is True
+    assert got["build"]["name"] == "Snip" and got["active"] is False
     upd = c.put(f"/api/assistants/{aid}", json={"build": {**BUILD, "name": "Snippy"}, "active": False}, headers=H).json()
     assert upd["build"]["name"] == "Snippy" and upd["active"] is False
     dup = c.post(f"/api/assistants/{aid}/duplicate", headers=H).json()
@@ -181,7 +192,7 @@ def test_users_cannot_touch_each_others_assistants(app):
     assert bob.put(f"/api/assistants/{aid}", json={"active": False}, headers=H).status_code == 404
     assert bob.post(f"/api/assistants/{aid}/duplicate", headers=H).status_code == 404
     assert bob.delete(f"/api/assistants/{aid}", headers=H).status_code == 404
-    assert alice.get(f"/api/assistants/{aid}").json()["active"] is True  # untouched
+    assert alice.get(f"/api/assistants/{aid}").json()["active"] is False  # untouched
 
 
 def test_shelf_needs_login_and_header(app):
