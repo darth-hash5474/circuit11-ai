@@ -36,6 +36,7 @@ class Base:
     price_usd: int
     suggested_skills: tuple[str, ...]
     greeting: str
+    riffs: tuple[str, ...] = ()   # sample customer messages to "play" in the Demo Booth
 
 
 @dataclass(frozen=True)
@@ -83,17 +84,23 @@ class Integration:
 
 BASES = (
     Base("support", "Support Agent", "Answers customer questions 24/7", "#2F6FED", "headset", 19,
-         ("answer_faq", "handoff"), "Hi! How can I help you today?"),
+         ("answer_faq", "handoff"), "Hi! How can I help you today?",
+         ("What are your hours?", "My order arrived damaged. What now?", "Can I talk to a real person?")),
     Base("sales", "Sales Assistant", "Qualifies leads and books demos", "#E8553D", "chart", 29,
-         ("qualify_leads", "book_meetings"), "Hey there! What brings you in today?"),
+         ("qualify_leads", "book_meetings"), "Hey there! What brings you in today?",
+         ("How much does it cost?", "We're a team of 12. Is this a fit?", "Can I see a demo this week?")),
     Base("scheduler", "Scheduler", "Books, moves, and confirms appointments", "#1AAE7A", "calendar", 19,
-         ("book_meetings", "send_reminders"), "Hi! Want to book a time?"),
+         ("book_meetings", "send_reminders"), "Hi! Want to book a time?",
+         ("Can I book something for Tuesday afternoon?", "I need to move my appointment.", "Do you take walk-ins?")),
     Base("tutor", "Tutor", "Guides learners to the answer, never gives it", "#8B5CF6", "book", 19,
-         ("explain_concepts", "quiz"), "Hi! What are you working on?"),
+         ("explain_concepts", "quiz"), "Hi! What are you working on?",
+         ("Just give me the answer to number 3.", "I don't get fractions at all.", "Can you quiz me before my test?")),
     Base("ops", "Ops Assistant", "Handles the busywork behind the scenes", "#F2A900", "gear", 24,
-         ("summarize", "draft_emails"), "Ready to help. What needs doing?"),
+         ("summarize", "draft_emails"), "Ready to help. What needs doing?",
+         ("Summarize this week's customer emails.", "Draft a reply to a late-payment email.", "What's on my plate today?")),
     Base("researcher", "Researcher", "Digs up answers and summarizes them", "#0EA5B7", "magnifier", 24,
-         ("summarize", "answer_faq"), "Hi! What should I look into?"),
+         ("summarize", "answer_faq"), "Hi! What should I look into?",
+         ("What do our customers complain about most?", "Find me three competitors.", "Summarize our refund policy.")),
 )
 
 PERSONALITIES = (

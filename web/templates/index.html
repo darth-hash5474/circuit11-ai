@@ -18,6 +18,9 @@
       <span class="word">Agent<b>Shelf</b></span>
     </a>
     <p class="tag">Build-an-agent workshop</p>
+    <button class="btn small tech-btn" id="tech-open" type="button" aria-controls="tech" aria-expanded="false">
+      <span class="tech-dot" aria-hidden="true"></span>Ask the Tech
+    </button>
     <button class="btn ghost small" id="reset-btn" type="button">Start over</button>
   </header>
 
@@ -62,7 +65,7 @@
       <p class="bench-hint" id="bench-hint"></p>
     </section>
 
-    <!-- Spec sheet: name, readiness, price, test drive -->
+    <!-- Spec sheet: name, readiness, price, demo booth -->
     <aside class="panel spec" aria-label="Spec sheet">
       <div class="name-row">
         <label for="agent-name" class="label">Agent name</label>
@@ -89,16 +92,13 @@
         <p class="muted tiny">Example pricing while AgentShelf is in preview.</p>
       </div>
 
-      <div class="drive">
-        <div class="drive-head">
-          <b>Test drive</b>
-          <span class="pill">Simulated</span>
+      <div class="booth-card">
+        <div class="booth-card-head">
+          <b>Demo booth</b>
+          <span class="pill" id="ai-pill">Checking…</span>
         </div>
-        <div id="drive-log" class="drive-log" aria-live="polite"></div>
-        <form id="drive-form" class="drive-form" autocomplete="off">
-          <input id="drive-input" maxlength="200" placeholder="Ask your agent something…" aria-label="Message your agent">
-          <button class="btn small" type="submit">Send</button>
-        </form>
+        <p class="muted small">Plug your agent in and play it like a customer would, before you talk price.</p>
+        <button class="btn booth-btn" id="booth-open" type="button">Plug in &amp; play</button>
       </div>
     </aside>
   </main>
@@ -114,10 +114,62 @@
       <div class="box-sticker"><span id="box-price"></span><small>/mo</small></div>
       <div class="box-actions">
         <button class="btn" id="take-home-btn" type="button">Take it home</button>
+        <button class="btn ghost" id="box-try-btn" type="button">Try it before you take it home</button>
         <button class="btn ghost" id="download-btn" type="button">Download build</button>
         <button class="btn ghost" id="close-box-btn" type="button">Keep building</button>
       </div>
       <p class="muted tiny" id="box-note">Checkout is coming soon. Your build is saved in this browser.</p>
+    </div>
+  </div>
+
+  <!-- The Tech: workshop AI assistant -->
+  <aside class="drawer" id="tech" hidden aria-labelledby="tech-title">
+    <div class="drawer-head">
+      <span class="tech-avatar" aria-hidden="true"></span>
+      <div>
+        <b id="tech-title">The Tech</b>
+        <span class="muted small" id="tech-sub">Knows every part on the shelf</span>
+      </div>
+      <button class="icon-btn" id="tech-close" type="button" aria-label="Close the Tech"></button>
+    </div>
+    <div class="drawer-log" id="tech-log" aria-live="polite"></div>
+    <div class="chips starter" id="tech-starters"></div>
+    <form class="drawer-form" id="tech-form" autocomplete="off">
+      <input id="tech-input" maxlength="1000" placeholder="Tell the Tech about your business…" aria-label="Message the Tech">
+      <button class="btn small" type="submit">Send</button>
+    </form>
+  </aside>
+
+  <!-- The Demo Booth: plug in and play -->
+  <div class="booth" id="booth" hidden role="dialog" aria-modal="true" aria-labelledby="booth-title">
+    <div class="booth-bar">
+      <div>
+        <span class="eyebrow light">Demo booth</span>
+        <b id="booth-title">Your agent</b>
+      </div>
+      <span class="pill" id="booth-pill"></span>
+      <div class="booth-actions">
+        <button class="btn ghost on-dark" id="booth-close" type="button">Back to the workshop</button>
+        <button class="btn" id="booth-box" type="button">Box it up</button>
+      </div>
+    </div>
+    <div class="booth-stage">
+      <div class="spotlight"><svg id="booth-figure" viewBox="0 0 260 340" aria-hidden="true"></svg></div>
+      <div class="booth-chat">
+        <div class="booth-log" id="booth-log" aria-live="polite"></div>
+        <div class="riffs">
+          <span class="riffs-label">Play a riff</span>
+          <div class="chips" id="booth-riffs"></div>
+        </div>
+        <form class="booth-form" id="booth-form" autocomplete="off">
+          <input id="booth-input" maxlength="1000" placeholder="Talk to it like a customer would…" aria-label="Message your agent">
+          <button class="btn" type="submit">Play</button>
+        </form>
+      </div>
+    </div>
+    <div class="pedalboard" aria-label="Your agent's parts">
+      <span class="pedalboard-label">Pedalboard <small>lights up when a part kicks in</small></span>
+      <div class="pedals" id="pedals"></div>
     </div>
   </div>
 

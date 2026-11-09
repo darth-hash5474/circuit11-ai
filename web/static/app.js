@@ -25,7 +25,6 @@ let CAT = null;
 let state = null;
 let figureKeys = null;
 let shownTotal = 0;
-let drive = [];
 let selectedKnowledgeType = "faq";
 
 // ------------------------------------------------------------------ state
@@ -337,7 +336,157 @@ function randomName() {
   set({ name: `${adj} ${noun}` }, `Say hi to ${adj} ${noun}!`);
 }
 
-// ------------------------------------------------------------------ test drive (simulated)
+// ------------------------------------------------------------------ AI plumbing
+let aiAvailable = false;
+const buildPayload = () => ({
+  name: state.name, base: state.base, personality: state.personality, skills: state.skills,
+  knowledge: state.knowledge, guardrails: state.guardrails, integrations: state.integrations,
+});
+
+async function postJSON(path, body) {
+  const resp = await fetch(path, {
+    method: "POST", headers: { "content-type": "application/json", "x-agentshelf": "1" }, body: JSON.stringify(body),
+  });
+  let data = {};
+  try { data = await resp.json(); } catch (_) { /* empty */ }
+  if (!resp.ok) {
+    const detail = data.error || (typeof data.detail === "string" ? data.detail : "Something went wrong.");
+    throw Object.assign(new Error(detail), { fallback: !!data.fallback, status: resp.status });
+  }
+  return data;
+}
+
+async function checkAI() {
+  try { aiAvailable = !!(await (await fetch("/api/ai")).json()).available; } catch (_) { aiAvailable = false; }
+  $("ai-pill").textContent = aiAvailable ? "Live AI" : "Simulated";
+  $("ai-pill").classList.toggle("live", aiAvailable);
+  $("tech-open").classList.toggle("offline", !aiAvailable);
+}
+
+function bubble(who, text, extraClass = "") {
+  const div = document.createElement("div");
+  div.className = `bubble ${who} ${extraClass}`.trim();
+  div.textContent = text;
+  return div;
+}
+
+function typing() {
+  const div = document.createElement("div");
+  div.className = "bubble agent typing";
+  div.setAttribute("aria-label", "typing");
+  div.innerHTML = "<i></i><i></i><i></i>";
+  return div;
+}
+
+// ------------------------------------------------------------------ the Tech
+const TECH_HELLO = "Hey, I'm the Tech. Tell me about your business: what do you do, and what do customers ask you about most? I'll spec out an agent that fits.";
+const TECH_STARTERS = ["I run a hair salon", "I sell products online", "I tutor students", "What's a guardrail?"];
+let techItems = [];   // { who: "you" | "tech", text, suggestion?, local? }
+let techBusy = false;
+
+function openTech() {
+  $("tech").hidden = false;
+  $("tech-open").setAttribute("aria-expanded", "true");
+  document.body.classList.add("tech-open");
+  if (!techItems.length) techItems.push({ who: "tech", text: TECH_HELLO, local: true });
+  renderTech();
+  $("tech-input").focus();
+}
+
+function closeTech() {
+  $("tech").hidden = true;
+  $("tech-open").setAttribute("aria-expanded", "false");
+  document.body.classList.remove("tech-open");
+}
+
+function workOrder(sg) {
+  const card = document.createElement("div");
+  card.className = "work-order";
+  const head = document.createElement("div");
+  head.className = "wo-head";
+  head.innerHTML = `${window.icon("lines", 16)}<b>Work order</b>`;
+  const why = document.createElement("p");
+  why.className = "wo-why";
+  why.textContent = sg.why;
+  const list = document.createElement("dl");
+  const row = (label, values) => {
+    if (!values.length) return;
+    const dt = document.createElement("dt");
+    dt.textContent = label;
+    const dd = document.createElement("dd");
+    dd.textContent = values.join(", ");
+    list.append(dt, dd);
+  };
+  const names = (key, ids) => ids.map((id) => (find(key, id) || {}).name).filter(Boolean);
+  row("Base", names("bases", [sg.base]));
+  row("Personality", names("personalities", sg.personality ? [sg.personality] : []));
+  row("Skills", names("skills", sg.skills));
+  row("Guardrails", names("guardrails", sg.guardrails));
+  row("Integrations", names("integrations", sg.integrations));
+  if (sg.name) row("Name", [sg.name]);
+  const apply = document.createElement("button");
+  apply.type = "button";
+  apply.className = "btn small";
+  apply.textContent = "Try this setup";
+  apply.addEventListener("click", () => applySuggestion(sg));
+  card.append(head, why, list, apply);
+  return card;
+}
+
+function applySuggestion(sg) {
+  set({
+    base: sg.base, personality: sg.personality || state.personality, skills: sg.skills,
+    guardrails: sg.guardrails, integrations: sg.integrations, name: state.name || sg.name || "",
+  }, "Work order applied. Take a look at your agent!");
+  if (window.matchMedia("(max-width: 720px)").matches) closeTech();
+}
+
+function renderTech() {
+  const log = $("tech-log");
+  log.replaceChildren(...techItems.map((m) => {
+    const wrap = document.createElement("div");
+    wrap.className = `msg-row ${m.who}`;
+    wrap.append(bubble(m.who === "you" ? "you" : "agent", m.text, m.error ? "note" : ""));
+    if (m.suggestion) wrap.append(workOrder(m.suggestion));
+    return wrap;
+  }));
+  if (techBusy) log.append(typing());
+  log.scrollTop = log.scrollHeight;
+  const starters = $("tech-starters");
+  starters.hidden = techItems.some((m) => m.who === "you");
+  starters.replaceChildren(...TECH_STARTERS.map((t) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip";
+    b.textContent = t;
+    b.addEventListener("click", () => sendTech(t));
+    return b;
+  }));
+}
+
+async function sendTech(text) {
+  if (techBusy || !text) return;
+  techItems.push({ who: "you", text });
+  techBusy = true;
+  renderTech();
+  const messages = techItems.filter((m) => !m.local && !m.error)
+    .map((m) => ({ role: m.who === "you" ? "user" : "assistant", content: m.text.slice(0, 1000) })).slice(-14);
+  try {
+    const out = await postJSON("/api/tech", { build: buildPayload(), messages });
+    techItems.push({ who: "tech", text: out.reply, suggestion: out.suggestion });
+  } catch (err) {
+    techItems.push({ who: "tech", text: err.message, error: true });
+    if (err.fallback) checkAI();
+  } finally {
+    techBusy = false;
+    renderTech();
+  }
+}
+
+// ------------------------------------------------------------------ the Demo Booth
+let boothItems = [];  // { who: "you" | "agent", text, sim? }
+let boothBusy = false;
+
 function personaWrap(text) {
   const p = find("personalities", state.personality);
   if (!p) return text;
@@ -350,38 +499,155 @@ function personaWrap(text) {
   return `${p.sample} ${text}`;
 }
 
+// Offline fallback: a rule-based stand-in that also reports which parts it used.
 function simulateReply(msg) {
+  const sig = { used_knowledge: [], skills_used: [], guardrails_triggered: [] };
   const base = find("bases", state.base);
-  if (!base) return "Pick a base first so I know what my job is!";
+  if (!base) return { reply: "Pick a base first so I know what my job is!", signals: sig };
   const text = msg.toLowerCase();
   const words = text.match(/[a-z]{4,}/g) || [];
-  const hit = state.knowledge.find((k) => words.some((w) => (k.label + " " + k.text).toLowerCase().includes(w)));
-  if (hit) return personaWrap(hit.text.replace(/\s+/g, " ").slice(0, 180));
-  if (/\b(book|appointment|schedule|reschedul|meeting)\w*/.test(text) && state.skills.includes("book_meetings")) {
-    return personaWrap(`I can book that for you. What day works best?${state.integrations.includes("calendar") ? " I'll check the calendar." : ""}`);
+  const hitIndex = state.knowledge.findIndex((k) => words.some((w) => (k.label + " " + k.text).toLowerCase().includes(w)));
+  if (hitIndex >= 0) {
+    sig.used_knowledge.push(hitIndex + 1);
+    if (state.skills.includes("answer_faq")) sig.skills_used.push("answer_faq");
+    return { reply: personaWrap(state.knowledge[hitIndex].text.replace(/\s+/g, " ").slice(0, 180)), signals: sig };
+  }
+  if (/\b(book|appointment|schedule|reschedul|meeting|tuesday|monday|friday)\w*/.test(text) && state.skills.includes("book_meetings")) {
+    sig.skills_used.push("book_meetings");
+    return { reply: personaWrap(`I can book that for you. What day works best?${state.integrations.includes("calendar") ? " I'll check the calendar." : ""}`), signals: sig };
   }
   if (/\b(price|cost|how much)\b/.test(text) && !state.knowledge.some((k) => k.type === "prices")) {
-    return "I don't have your price list yet. Add one to my backpack and I'll answer this.";
+    return { reply: "I don't have your price list yet. Add one to my backpack and I'll answer this.", signals: sig };
   }
   if (/\b(doctor|lawyer|invest|diagnos|medical|legal)\w*/.test(text) && state.guardrails.includes("no_advice")) {
-    return "I can't give medical, legal, or financial advice, but I can point you to someone who can.";
+    sig.guardrails_triggered.push("no_advice");
+    return { reply: "I can't give medical, legal, or financial advice, but I can point you to someone who can.", signals: sig };
   }
   const handoff = state.skills.includes("handoff") || state.guardrails.includes("handoff_when_unsure");
-  if (state.guardrails.includes("on_topic")) {
-    return personaWrap(`I'm not sure about that one.${handoff ? " Want me to connect you with someone on the team?" : " Could you ask me something about our business?"}`);
+  if (/\b(real person|human|someone)\b/.test(text) && handoff) {
+    if (state.skills.includes("handoff")) sig.skills_used.push("handoff");
+    if (state.guardrails.includes("handoff_when_unsure") && !state.skills.includes("handoff")) sig.guardrails_triggered.push("handoff_when_unsure");
+    return { reply: personaWrap("Of course, I'll connect you with someone on the team."), signals: sig };
   }
-  return personaWrap(base.greeting);
+  if (state.guardrails.includes("on_topic")) {
+    sig.guardrails_triggered.push("on_topic");
+    if (state.guardrails.includes("handoff_when_unsure")) sig.guardrails_triggered.push("handoff_when_unsure");
+    else if (state.skills.includes("handoff")) sig.skills_used.push("handoff");
+    return { reply: personaWrap(`I'm not sure about that one.${handoff ? " Want me to connect you with someone on the team?" : " Could you ask me something about our business?"}`), signals: sig };
+  }
+  return { reply: personaWrap(base.greeting), signals: sig };
 }
 
-function renderDrive() {
-  const log = $("drive-log");
-  log.replaceChildren(...drive.map((m) => {
-    const div = document.createElement("div");
-    div.className = `bubble ${m.who}`;
-    div.textContent = m.text;
-    return div;
+function pedalList() {
+  const peds = [];
+  state.knowledge.forEach((k, i) => peds.push({ key: `k:${i + 1}`, icon: "backpack", label: k.label || find("knowledge_types", k.type).name, kind: "knowledge" }));
+  state.skills.forEach((id) => { const s = find("skills", id); if (s) peds.push({ key: `s:${id}`, icon: s.icon, label: s.name, kind: "skill" }); });
+  state.guardrails.forEach((id) => { const g = find("guardrails", id); if (g) peds.push({ key: `g:${id}`, icon: "shield", label: g.name, kind: "guardrail" }); });
+  return peds;
+}
+
+function renderPedals() {
+  const board = $("pedals");
+  const peds = pedalList();
+  board.replaceChildren(...peds.map((p) => {
+    const el = document.createElement("div");
+    el.className = `pedal ${p.kind}`;
+    el.dataset.key = p.key;
+    el.innerHTML = `<span class="pedal-led" aria-hidden="true"></span><span class="pedal-icon">${window.icon(p.icon, 18)}</span><span class="pedal-label"></span><span class="pedal-switch" aria-hidden="true"></span>`;
+    el.querySelector(".pedal-label").textContent = p.label;
+    return el;
   }));
+  if (!peds.length) {
+    const empty = document.createElement("p");
+    empty.className = "pedal-empty";
+    empty.textContent = "No pedals yet. Snap on skills and pack some knowledge to fill the board.";
+    board.append(empty);
+  }
+}
+
+function lightPedals(signals) {
+  const keys = [
+    ...(signals.used_knowledge || []).map((n) => `k:${n}`),
+    ...(signals.skills_used || []).map((id) => `s:${id}`),
+    ...(signals.guardrails_triggered || []).map((id) => `g:${id}`),
+  ];
+  keys.forEach((key) => {
+    const el = $("pedals").querySelector(`[data-key="${CSS.escape(key)}"]`);
+    if (!el) return;
+    el.classList.remove("lit");
+    void el.offsetWidth;
+    el.classList.add("lit");
+    setTimeout(() => el.classList.remove("lit"), 2600);
+  });
+}
+
+function renderBooth() {
+  const base = find("bases", state.base);
+  $("booth-title").textContent = state.name || (base ? `Your ${base.name}` : "Your agent");
+  $("booth-pill").textContent = aiAvailable ? "Live AI" : "Simulated";
+  $("booth-pill").classList.toggle("live", aiAvailable);
+  const log = $("booth-log");
+  const items = boothItems.length ? boothItems : [{ who: "agent", text: personaWrap(base ? base.greeting : "Hi!"), hello: true }];
+  log.replaceChildren(...items.map((m) => {
+    const row = document.createElement("div");
+    row.className = `msg-row ${m.who}`;
+    row.append(bubble(m.who, m.text, m.note ? "note" : ""));
+    return row;
+  }));
+  if (boothBusy) log.append(typing());
   log.scrollTop = log.scrollHeight;
+  $("booth-riffs").replaceChildren(...(base ? base.riffs : []).map((r) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip riff";
+    b.innerHTML = `${window.icon("bubble", 14)}<span></span>`;
+    b.querySelector("span").textContent = r;
+    b.addEventListener("click", () => sendBooth(r));
+    return b;
+  }));
+}
+
+function openBooth() {
+  if (!state.base) { toast("Pick a base first, then plug in."); goTo(0); return; }
+  $("box-overlay").hidden = true;
+  window.renderFigure($("booth-figure"), state, CAT, null, false);
+  renderPedals();
+  renderBooth();
+  $("booth").hidden = false;
+  document.body.classList.add("no-scroll");
+  $("booth-input").focus();
+}
+
+function closeBooth() {
+  $("booth").hidden = true;
+  document.body.classList.remove("no-scroll");
+}
+
+async function sendBooth(text) {
+  if (boothBusy || !text) return;
+  boothItems.push({ who: "you", text });
+  boothBusy = true;
+  renderBooth();
+  let out = null;
+  if (aiAvailable) {
+    const messages = boothItems.filter((m) => !m.note)
+      .map((m) => ({ role: m.who === "you" ? "user" : "assistant", content: m.text.slice(0, 1000) })).slice(-12);
+    try {
+      out = await postJSON("/api/demo", { build: buildPayload(), messages });
+    } catch (err) {
+      if (err.fallback) { await checkAI(); boothItems.push({ who: "agent", text: "(AI went offline, switching to simulated replies.)", note: true }); }
+      else { boothItems.push({ who: "agent", text: err.message, note: true }); }
+    }
+  }
+  if (!out && !aiAvailable) {
+    await new Promise((r) => setTimeout(r, REDUCED ? 0 : 450));
+    out = simulateReply(text);
+  }
+  boothBusy = false;
+  if (out) boothItems.push({ who: "agent", text: out.reply });
+  boothItems = boothItems.slice(-30);
+  renderBooth();
+  if (out) lightPedals(out.signals || {});
 }
 
 // ------------------------------------------------------------------ the box
@@ -452,8 +718,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("dice-btn").addEventListener("click", randomName);
   $("reset-btn").addEventListener("click", () => {
     if (!window.confirm("Start over with a blank agent?")) return;
-    drive = [];
-    renderDrive();
+    techItems = [];
+    boothItems = [];
     figureKeys = null;
     state = freshState();
     save();
@@ -472,18 +738,35 @@ document.addEventListener("DOMContentLoaded", async () => {
     $("k-text").value = "";
   });
 
-  $("drive-form").addEventListener("submit", (e) => {
+  $("tech-open").addEventListener("click", () => ($("tech").hidden ? openTech() : closeTech()));
+  $("tech-close").innerHTML = window.icon("x", 16);
+  $("tech-close").addEventListener("click", closeTech);
+  $("tech-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const msg = $("drive-input").value.trim();
-    if (!msg) return;
-    drive = [...drive, { who: "you", text: msg }, { who: "agent", text: simulateReply(msg) }].slice(-12);
-    $("drive-input").value = "";
-    renderDrive();
+    const text = $("tech-input").value.trim();
+    $("tech-input").value = "";
+    sendTech(text);
   });
+  $("booth-open").addEventListener("click", openBooth);
+  $("box-try-btn").addEventListener("click", openBooth);
+  $("booth-close").addEventListener("click", closeBooth);
+  $("booth-box").addEventListener("click", () => { closeBooth(); goTo(STEPS.length - 1); });
+  $("booth-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("booth-input").value.trim();
+    $("booth-input").value = "";
+    sendBooth(text);
+  });
+  checkAI();
 
   $("take-home-btn").addEventListener("click", () => toast("Checkout is coming soon! Your build is saved in this browser."));
   $("download-btn").addEventListener("click", downloadBuild);
   $("close-box-btn").addEventListener("click", closeBox);
   $("box-overlay").addEventListener("click", (e) => { if (e.target.id === "box-overlay") closeBox(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("box-overlay").hidden) closeBox(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (!$("booth").hidden) closeBooth();
+    else if (!$("box-overlay").hidden) closeBox();
+    else if (!$("tech").hidden) closeTech();
+  });
 });

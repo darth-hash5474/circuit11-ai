@@ -1,9 +1,16 @@
 """Web app: page, static assets, catalog and quote API, security headers."""
 from fastapi.testclient import TestClient
 
-from web.main import app
+import os
+import tempfile
 
-client = TestClient(app)
+os.environ["AGENTSHELF_DATA_DIR"] = tempfile.mkdtemp(prefix="shelf-test-")
+os.environ.pop("ANTHROPIC_API_KEY", None)
+
+from web.main import create_app  # noqa: E402
+
+client = TestClient(create_app())
+H = {"x-agentshelf": "1"}
 
 
 def test_page_and_assets():
@@ -27,11 +34,11 @@ def test_catalog_api():
 def test_quote_api_prices_and_validates():
     build = {"base": "scheduler", "skills": ["book_meetings", "send_reminders", "handoff"],
              "guardrails": ["privacy", "spend_cap"], "integrations": ["calendar"]}
-    r = client.post("/api/quote", json=build).json()
+    r = client.post("/api/quote", json=build, headers=H).json()
     assert r["problems"] == [] and r["quote"]["total_usd"] == 19 + 5 + 4
-    bad = client.post("/api/quote", json={"base": "robot"}).json()
+    bad = client.post("/api/quote", json={"base": "robot"}, headers=H).json()
     assert any("unknown base" in p for p in bad["problems"])
-    assert client.post("/api/quote", json={"name": "x" * 100}).status_code == 422
+    assert client.post("/api/quote", json={"name": "x" * 100}, headers=H).status_code == 422
 
 
 def test_health():
