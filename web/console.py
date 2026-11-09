@@ -122,14 +122,12 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
 
     def access(request: Request, wid: int, allowed: set[str] = REVIEW) -> tuple[dict, set[str]]:
         user = ctx.require_user(request)
+        # Until the authenticator code is entered, db.roles() leaves the operator role out (the store
+        # treats a locked operator as an ordinary member), so an operator with no other role here has none.
         roles = db.roles(user["id"], wid)
-        if "operator" in roles and not ctx.operator_unlocked(request):
-            # Until the authenticator code is entered, an operator is treated as an ordinary member:
-            # the operator role (which reaches every workspace) is simply not in effect.
-            roles = roles - {"operator"}
-            if not roles:
-                raise HTTPException(403, MFA_REQUIRED_MESSAGE)
         if not roles:
+            if db.is_operator(user["id"]) and not ctx.operator_unlocked(request):
+                raise HTTPException(403, MFA_REQUIRED_MESSAGE)
             raise HTTPException(404, "That workspace isn't available.")
         if not roles & allowed:
             raise HTTPException(403, "Your role in this workspace can't do that.")

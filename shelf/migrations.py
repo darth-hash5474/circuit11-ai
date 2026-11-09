@@ -578,6 +578,8 @@ def rollback_5(c: sqlite3.Connection) -> None:
 
 
 def migrate(c: sqlite3.Connection) -> None:
+    # SQLite re-checks every view on ALTER TABLE, so schema changes run without the access view.
+    c.execute("DROP VIEW IF EXISTS temp.active_memberships")
     c.execute("CREATE TABLE IF NOT EXISTS schema_migrations "
               "(version INTEGER PRIMARY KEY, applied_at REAL NOT NULL)")
     applied = {row[0] for row in c.execute("SELECT version FROM schema_migrations")}
@@ -620,6 +622,7 @@ def migrate(c: sqlite3.Connection) -> None:
 
 def rollback_latest(c: sqlite3.Connection) -> bool:
     """Roll back an empty migration in tests; refuse to discard collected usage or waitlist data."""
+    c.execute("DROP VIEW IF EXISTS temp.active_memberships")     # see migrate()
     row = c.execute("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").fetchone()
     if not row:
         return False

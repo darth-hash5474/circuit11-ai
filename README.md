@@ -39,7 +39,9 @@ on your own shelf, ready to customize, test, or turn on and off.
 - **Add new assistant** opens the workshop. Changes are saved to that assistant on your shelf
   automatically.
 - **Operator authenticator.** The platform operator's powers (the all-workspaces console and the
-  `operator` role inside any workspace) need a code from an authenticator app on top of the password.
+  `operator` role inside any workspace, including the shelf's assistant, workspace and member routes)
+  need a code from an authenticator app on top of the password. Until it's entered, the store treats the
+  operator as an ordinary member (`shelf/access.py`), so a route can't forget the check.
   First visit to **Operator** walks through setup (password, secret key, first code, eight one-time
   recovery codes). Every new login starts locked; an unlock lasts 4 hours (`CORTEXMODS_MFA_WINDOW_S`).
   Codes can't be replayed, five wrong tries lock it for 15 minutes, and the secret is encrypted at rest.

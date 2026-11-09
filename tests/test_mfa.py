@@ -4,8 +4,9 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from shelf import mfa
+from shelf import access, mfa
 from shelf.accounts import MFA_REQUIRED_MESSAGE, Store
+from shelf.catalog import LOCKED_GUARDRAILS
 from shelf.llm import FakeLLM, SpendLedger
 from web.main import create_app
 
@@ -13,6 +14,9 @@ H = {"x-cortexmods": "1"}
 PW = "correct horse 42"
 OP = "operator@example.com"
 OWNER = "owner@example.com"
+READY = {"name": "Snip", "base": "scheduler", "personality": "friendly", "skills": ["book_meetings", "handoff"],
+         "knowledge": [{"type": "faq", "label": "Hours", "text": "Open 9-6 Tue-Sat."}],
+         "guardrails": list(LOCKED_GUARDRAILS), "integrations": []}
 
 
 # --------------------------------------------------------------------------- the maths
@@ -256,3 +260,92 @@ def test_deleting_the_account_removes_the_authenticator_data(world):
     with world.store._conn() as c:
         assert c.execute("SELECT COUNT(*) FROM mfa_secrets").fetchone()[0] == 0
         assert c.execute("SELECT COUNT(*) FROM mfa_recovery_codes").fetchone()[0] == 0
+
+
+# --------------------------------------------------------------------------- the gate beyond the console
+# The operator has a membership row in every workspace. Until the code is entered, none of the shelf
+# routes (assistants, workspace lists, members) may treat that row as access to a client's data.
+def client_assistant(world) -> str:
+    r = world.owner.post("/api/assistants", json={"build": READY}, headers=H)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def test_a_locked_operator_cannot_reach_client_assistants_on_the_shelf_routes(world):
+    aid = client_assistant(world)
+    op = world.login()
+    assert aid not in [a["id"] for a in op.get("/api/assistants").json()["assistants"]]
+    blocked = [
+        op.get(f"/api/assistants/{aid}"),
+        op.put(f"/api/assistants/{aid}", json={"build": {**READY, "name": "Hacked"}}, headers=H),
+        op.post(f"/api/assistants/{aid}/duplicate", headers=H),
+        op.delete(f"/api/assistants/{aid}", headers=H),
+        op.get(f"/api/assistants/{aid}/publication"),
+        op.get(f"/api/assistants/{aid}/messages"),
+        op.get(f"/api/assistants/{aid}/launch-check"),
+    ]
+    assert [r.status_code for r in blocked] == [404] * len(blocked), [(r.request.url.path, r.status_code) for r in blocked]
+    # the client's assistant is untouched
+    assert world.owner.get(f"/api/assistants/{aid}").json()["build"]["name"] == "Snip"
+
+
+def test_a_locked_operator_does_not_see_client_workspaces_or_members(world):
+    op = world.login()
+    listed = [w["id"] for w in op.get("/api/workspaces").json()["workspaces"]]
+    assert world.wid not in listed and listed          # their own private workspace is still there
+    assert op.get(f"/api/workspaces/{world.wid}/members").status_code == 404
+    assert op.post(f"/api/workspaces/{world.wid}/members", json={"email": OP, "role": "client_reviewer"},
+                   headers=H).status_code == 404
+    assert op.post(f"/api/workspaces/{world.wid}/members", json={"email": OP, "role": "operator"},
+                   headers=H).status_code == 403
+
+
+def test_what_a_locked_operator_builds_goes_in_their_own_workspace_not_a_clients(world):
+    op = world.login()
+    made = op.post("/api/assistants", json={"build": READY}, headers=H)
+    assert made.status_code == 201
+    assert made.json()["id"] not in [a["id"] for a in world.owner.get("/api/assistants").json()["assistants"]]
+
+
+def test_an_unlocked_operator_can_see_and_manage_client_assistants(world):
+    aid = client_assistant(world)
+    op, *_ = world.enroll()
+    assert aid in [a["id"] for a in op.get("/api/assistants").json()["assistants"]]
+    assert op.get(f"/api/assistants/{aid}").status_code == 200
+    assert world.wid in [w["id"] for w in op.get("/api/workspaces").json()["workspaces"]]
+    assert op.get(f"/api/workspaces/{world.wid}/members").status_code == 200
+    renamed = op.put(f"/api/assistants/{aid}", json={"build": {**READY, "name": "Snip 2"}}, headers=H)
+    assert renamed.status_code == 200 and renamed.json()["build"]["name"] == "Snip 2"
+
+
+def test_the_lock_is_per_request_and_never_leaks_to_other_people(world):
+    aid = client_assistant(world)
+    locked_op = world.login()
+    assert world.owner.get(f"/api/assistants/{aid}").status_code == 200
+    assert locked_op.get(f"/api/assistants/{aid}").status_code == 404
+    assert world.owner.get(f"/api/assistants/{aid}").status_code == 200
+    assert world.owner.get("/api/workspaces").json()["workspaces"][0]["id"] == world.wid
+
+
+def test_the_store_itself_fails_closed_once_a_session_is_looked_up(world):
+    aid = client_assistant(world)
+    locked = world.login()
+    unlocked, *_ = world.enroll()
+    try:
+        locked_user = world.store.user_for(locked.cookies.get("shelf_session"))
+        assert world.store.get_assistant(locked_user["id"], aid) is None
+        assert world.store.list_workspaces(locked_user["id"]) and \
+            world.wid not in [w["id"] for w in world.store.list_workspaces(locked_user["id"])]
+        unlocked_user = world.store.user_for(unlocked.cookies.get("shelf_session"))
+        assert world.store.get_assistant(unlocked_user["id"], aid) is not None
+        assert world.store.user_for(None) is None            # no session clears any earlier lock
+        assert access.LOCKED_OPERATOR.get() is None
+    finally:
+        access.set_locked_operator(None)
+
+
+def test_with_the_requirement_off_the_shelf_routes_work_for_the_operator(world, monkeypatch):
+    aid = client_assistant(world)
+    monkeypatch.setenv("CORTEXMODS_REQUIRE_OPERATOR_MFA", "0")
+    op = world.login()
+    assert op.get(f"/api/assistants/{aid}").status_code == 200
