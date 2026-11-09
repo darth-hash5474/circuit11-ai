@@ -456,8 +456,22 @@ body.no-scroll { overflow: hidden; }
 .launch-problems { margin: 6px 0 12px; padding-left: 20px; }
 .launch-problems li { margin: 4px 0; }
 .launch-sites { width: 100%; font-family: var(--mono); font-size: 13.5px; margin-bottom: 8px; }
+.launch-sites-help p { margin: 0 0 4px; }
+.launch-sites-help ul { margin: 0 0 8px; padding-left: 18px; }
+.launch-sites-help code { font-family: var(--mono); font-size: 12.5px; }
 .launch-code { display: grid; gap: 8px; margin-top: 10px; }
 .launch-code .ok, .launch-code .error { margin: 0; }
+.install { display: grid; gap: 8px; }
+.install-label { font-weight: 600; font-size: 14px; }
+.install select { max-width: 100%; }
+.install-how { border: 0; padding: 0; margin: 4px 0 0; display: grid; gap: 4px; }
+.install-option { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.install-detail { display: grid; gap: 8px; margin-top: 4px; }
+.install-detail p { margin: 0; }
+.install-steps { margin: 0; padding-left: 20px; }
+.install-steps li { margin: 3px 0; }
+.install-check { display: grid; gap: 6px; justify-items: start; margin-top: 12px; }
+.install-check p { margin: 0; }
 .launch-copy { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 8px; }
 .launch-copy input, .launch-copy textarea { flex: 1; min-width: 0; font-size: 13px; }
 .launch-copy textarea { resize: none; }

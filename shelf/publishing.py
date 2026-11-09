@@ -6,7 +6,9 @@ Pipeline (owner side):
   3. A FROZEN SNAPSHOT of the setup is published. Edits in the workshop don't reach customers
      until the owner presses "update live version".
   4. A public SITE KEY (pk_...) is issued. It isn't secret: it's pasted into the owner's site.
-  5. The owner lists ALLOWED WEBSITES; browsers on other sites are refused.
+  5. The owner lists WHERE THE CHAT GOES: whole sites, *.wildcard domains, or single pages
+     (normalize_site_rule). Browsers on other sites are refused; the page list decides where
+     the bubble appears on an allowed site.
 
 Runtime (customer side, see web/main.py /api/public/chat): the key must be live, the
 request must come from an allowed website, the assistant must have monthly messages left,
@@ -30,7 +32,7 @@ from .catalog import Build, validate
 
 FREE_MONTHLY_MESSAGES = 50       # free tier: enough to try it with real customers
 PAID_MONTHLY_MESSAGES = 2000     # with an active subscription
-MAX_ALLOWED_SITES = 10
+MAX_SITE_RULES = 25         # whole sites, *.wildcards, and single pages together
 CONSENT_WINDOW_S = 30 * 60       # an email confirmation is good for 30 minutes
 # Each live assistant's own daily AI spending limit, so one busy (or abused) website can't use up the
 # whole service's daily budget. Roughly 20 replies a day on free, 150 on paid, at current prices.
@@ -39,6 +41,9 @@ PAID_DAILY_USD = float(os.environ.get("CORTEXMODS_ASSISTANT_DAILY_USD_PAID") or 
 QUESTION_LOG_DAYS = 30           # customer questions are kept this long, then deleted
 QUESTION_LOG_SHOWN = 100
 STATUSES = ("live", "paused")
+SIGHTING_EVERY_S = 60            # a busy site records at most one "seen it" per minute
+SIGHTINGS_KEPT = 20              # unlisted sites per assistant, newest first
+SIGHTING_DAYS = 90
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS publications (
@@ -82,6 +87,13 @@ CREATE TABLE IF NOT EXISTS usage_notices (
     level INTEGER NOT NULL,
     PRIMARY KEY (assistant_id, month, level)
 );
+CREATE TABLE IF NOT EXISTS widget_sightings (
+    assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+    origin TEXT NOT NULL,
+    allowed INTEGER NOT NULL,
+    last_seen REAL NOT NULL,
+    PRIMARY KEY (assistant_id, origin)
+);
 CREATE TABLE IF NOT EXISTS publication_usage (
     assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
     month TEXT NOT NULL,
@@ -91,6 +103,9 @@ CREATE TABLE IF NOT EXISTS publication_usage (
 """
 
 _HOST_RE = re.compile(r"^(localhost|127\.0\.0\.1|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})$")
+_PATH_RE = re.compile(r"^(/[a-z0-9._~!$&'()+,;=:@%-]*)*$")
+_ORIGIN_RE = re.compile(r"^https?://[a-z0-9.-]+(:\d{1,5})?$")
+_RULE_RE = re.compile(r"^(https?)://(\*\.)?([^/]+)(/.*)?$")
 
 
 class PublishError(ValueError):
@@ -109,34 +124,87 @@ def new_site_key() -> str:
     return "pk_" + secrets.token_urlsafe(18)
 
 
-def normalize_origin(raw: str) -> str:
-    """'mysalon.com' or 'https://www.mysalon.com/' -> 'https://www.mysalon.com'."""
-    text = (raw or "").strip().lower().rstrip("/")
+def normalize_site_rule(raw: str) -> str:
+    """Where the chat bubble may appear. Three shapes, all stored as text:
+
+    'mysalon.com'                -> 'https://mysalon.com'            every page on that site
+    '*.mysalon.com'              -> 'https://*.mysalon.com'          every page on mysalon.com and all its subdomains
+    'mysalon.com/checkout?x=1'   -> 'https://mysalon.com/checkout'   that page and the pages under it
+
+    '@.mysalon.com' is accepted as another way to write '*.mysalon.com'. Query strings and #fragments are
+    dropped, since they don't change which page it is.
+    """
+    text = (raw or "").strip()
     if not text:
         raise PublishError("Website addresses can't be empty.")
     if "://" not in text:
         text = "https://" + text
+    scheme, _, rest = text.partition("://")
+    wildcard = rest.startswith(("*.", "@."))
+    if wildcard:
+        rest = rest[2:]
     try:
-        parts = urlsplit(text)
+        parts = urlsplit(f"{scheme.lower()}://{rest}")
         port = parts.port
     except ValueError:
         raise PublishError(f"'{raw}' isn't a website address.") from None
-    host = parts.hostname or ""
-    if parts.path not in ("", "/") or parts.query or parts.fragment or parts.username or parts.password:
-        raise PublishError(f"Use just the website address, like https://example.com (not '{raw}').")
-    if "*" in text or not _HOST_RE.match(host):
+    host = (parts.hostname or "").lower()
+    if parts.username or parts.password or "*" in rest.split("/", 1)[0] or not _HOST_RE.match(host):
         raise PublishError(f"'{raw}' isn't a website address.")
     local = host in ("localhost", "127.0.0.1")
     if parts.scheme not in ("https", "http") or (parts.scheme == "http" and not local):
         raise PublishError(f"'{raw}' must start with https:// (http is only allowed for localhost testing).")
-    return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
+    if wildcard and (local or host.count(".") < 1):
+        raise PublishError(f"'{raw}': a * goes in front of your own domain, like *.mysalon.com.")
+    path = parts.path.lower()
+    if path.endswith("/*"):
+        path = path[:-2]
+    path = path.rstrip("/")
+    if len(path) > 200 or not _PATH_RE.match(path):
+        raise PublishError(f"'{raw}' has characters we can't use in a page address.")
+    return f"{parts.scheme}://{'*.' if wildcard else ''}{host}" + (f":{port}" if port else "") + path
 
 
-def clean_origins(values: list[str]) -> list[str]:
-    origins = list(dict.fromkeys(normalize_origin(v) for v in values if (v or "").strip()))
-    if len(origins) > MAX_ALLOWED_SITES:
-        raise PublishError(f"You can list up to {MAX_ALLOWED_SITES} websites.")
-    return origins
+def clean_site_rules(values: list[str]) -> list[str]:
+    rules = list(dict.fromkeys(normalize_site_rule(v) for v in values if (v or "").strip()))
+    if len(rules) > MAX_SITE_RULES:
+        raise PublishError(f"You can list up to {MAX_SITE_RULES} websites and pages.")
+    return rules
+
+
+def _split_rule(rule: str) -> tuple[str, bool, str, str] | None:
+    m = _RULE_RE.match(rule)
+    if not m:
+        return None
+    scheme, star, hostport, path = m.groups()
+    return scheme, bool(star), hostport, path or ""
+
+
+def _rule_covers_origin(rule: str, origin: str) -> bool:
+    parts = _split_rule(rule)
+    if parts is None:
+        return False
+    scheme, wildcard, hostport, _ = parts
+    want_scheme, _, have = (origin or "").rstrip("/").lower().partition("://")
+    if want_scheme != scheme or not have:
+        return False
+    return have == hostport or (wildcard and have.endswith("." + hostport))
+
+
+def site_allows(rules: list[str], origin: str | None) -> bool:
+    """True if a browser on this origin may talk to the assistant (any rule for that site counts)."""
+    return bool(origin) and any(_rule_covers_origin(r, origin) for r in rules)
+
+
+def pages_for_origin(rules: list[str], origin: str | None) -> list[str] | None:
+    """The page paths the bubble should show on for this site, or None for every page.
+
+    Browsers only tell the server which site a request came from, not which page, so the page check
+    happens in the widget. That decides where the bubble appears; it isn't a security boundary."""
+    paths = [_split_rule(r)[3] for r in rules if _rule_covers_origin(r, origin or "")]
+    if not paths or "" in paths:
+        return None
+    return sorted(set(paths))
 
 
 def launch_problems(build: dict) -> list[str]:
@@ -201,7 +269,7 @@ class Publisher:
         current = self.get(user_id, aid)
         if current is None and not self.has_consent(user_id, aid):
             raise PublishError("Please confirm with the code we email you before putting this assistant on a website.")
-        origins = clean_origins(allowed_origins) if allowed_origins is not None else \
+        origins = clean_site_rules(allowed_origins) if allowed_origins is not None else \
             (current["allowed_origins"] if current else [])
         now, snapshot = time.time(), json.dumps(build)
         with self._conn() as c:
@@ -229,7 +297,7 @@ class Publisher:
         sets, args = ["updated_at = ?"], [time.time()]
         if allowed_origins is not None:
             sets.append("allowed_origins = ?")
-            args.append(json.dumps(clean_origins(allowed_origins)))
+            args.append(json.dumps(clean_site_rules(allowed_origins)))
         if status is not None:
             if status not in STATUSES:
                 raise PublishError("Status must be live or paused.")
@@ -247,6 +315,7 @@ class Publisher:
         with self._conn() as c:
             cur = c.execute("UPDATE publications SET site_key = ?, updated_at = ? WHERE assistant_id = ?",
                             (new_site_key(), time.time(), aid))
+            c.execute("DELETE FROM widget_sightings WHERE assistant_id = ?", (aid,))   # the old code stops working
         workspace_id = self.store.workspace_id_for_assistant(user_id, aid) if cur.rowcount else None
         if workspace_id is not None:
             self.store.log_audit(user_id, workspace_id, "publication.key_rotated", "assistant", aid)
@@ -255,6 +324,7 @@ class Publisher:
     def unpublish(self, user_id: int, aid: str) -> bool:
         with self._conn() as c:
             cur = c.execute("DELETE FROM publications WHERE assistant_id = ?", (aid,))
+            c.execute("DELETE FROM widget_sightings WHERE assistant_id = ?", (aid,))
         workspace_id = self.store.workspace_id_for_assistant(user_id, aid) if cur.rowcount else None
         if workspace_id is not None:
             self.store.log_audit(user_id, workspace_id, "assistant.unpublished", "assistant", aid)
@@ -310,6 +380,33 @@ class Publisher:
                       "ON CONFLICT(assistant_id, month) DO UPDATE SET messages = messages + 1", (aid, month))
             c.execute("COMMIT")
         return True
+
+    # ----------------------------------------------------------------- is the code on their site?
+    def record_sighting(self, aid: str, origin: str | None, allowed: bool, now: float | None = None) -> None:
+        """The widget loaded on this site (it asks for the bubble's name and color on every page view).
+        That's how "Check if it's working" knows the code was pasted in. Sites that aren't in the owner's
+        list are recorded too, so we can say "it's on shop.mysalon.com, but that site isn't in your list"."""
+        origin = (origin or "").rstrip("/").lower()
+        if len(origin) > 200 or not _ORIGIN_RE.match(origin):
+            return
+        now = now or time.time()
+        with self._conn() as c:
+            c.execute("INSERT INTO widget_sightings (assistant_id, origin, allowed, last_seen) VALUES (?, ?, ?, ?) "
+                      "ON CONFLICT(assistant_id, origin) DO UPDATE SET allowed = excluded.allowed, "
+                      "last_seen = excluded.last_seen WHERE last_seen < ? OR allowed != excluded.allowed",
+                      (aid, origin, int(allowed), now, now - SIGHTING_EVERY_S))
+            # Anyone can claim any origin outside a browser, so cap the unlisted ones (the owner's real sites
+            # can't be pushed out by junk).
+            c.execute("DELETE FROM widget_sightings WHERE assistant_id = ? AND (last_seen < ? OR (allowed = 0 AND "
+                      "origin NOT IN (SELECT origin FROM widget_sightings WHERE assistant_id = ? AND allowed = 0 "
+                      "ORDER BY last_seen DESC LIMIT ?)))",
+                      (aid, now - SIGHTING_DAYS * 86400, aid, SIGHTINGS_KEPT))
+
+    def sightings(self, aid: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute("SELECT origin, allowed, last_seen FROM widget_sightings WHERE assistant_id = ? "
+                             "ORDER BY last_seen DESC", (aid,)).fetchall()
+        return [{"origin": r["origin"], "allowed": bool(r["allowed"]), "last_seen": r["last_seen"]} for r in rows]
 
     # ----------------------------------------------------------------- what customers asked
     def log_question(self, aid: str, question: str, reply: str, answered: bool, now: float | None = None) -> None:

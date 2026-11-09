@@ -9,7 +9,8 @@ from shelf import publishing
 from shelf.accounts import Store
 from shelf.catalog import LOCKED_GUARDRAILS
 from shelf.llm import FakeLLM, LLMError, SpendLedger
-from shelf.publishing import PublishError, launch_problems, normalize_origin
+from shelf.publishing import (PublishError, launch_problems, normalize_site_rule, pages_for_origin,
+                              site_allows)
 from web.main import create_app
 
 H = {"x-cortexmods": "1"}
@@ -70,16 +71,45 @@ class Env:
     ("http://localhost:8000", "http://localhost:8000"),
     ("http://127.0.0.1:8000", "http://127.0.0.1:8000"),
     ("https://shop.example.co.uk", "https://shop.example.co.uk"),
+    # wildcards: the whole domain and every subdomain ('@.' is accepted as another way to write it)
+    ("*.mysalon.com", "https://*.mysalon.com"),
+    ("https://*.MySalon.com/", "https://*.mysalon.com"),
+    ("@.prairiewebstudio.com", "https://*.prairiewebstudio.com"),
+    # single pages: query strings, #fragments, trailing slashes and a trailing /* are dropped
+    ("mysalon.com/Checkout/", "https://mysalon.com/checkout"),
+    ("https://mysalon.com/about-us?utm_source=x#team", "https://mysalon.com/about-us"),
+    ("mysalon.com/tickets/*", "https://mysalon.com/tickets"),
+    ("*.mysalon.com/checkout", "https://*.mysalon.com/checkout"),
 ])
-def test_normalize_origin_ok(raw, want):
-    assert normalize_origin(raw) == want
+def test_normalize_site_rule_ok(raw, want):
+    assert normalize_site_rule(raw) == want
 
 
-@pytest.mark.parametrize("raw", ["http://10.0.0.5", "https://192.168.1.2", "http://mysalon.com", "https://mysalon.com/page", "*.mysalon.com", "ftp://x.com",
-                                 "https://user@site.com", "not a site", "", "https://mysalon.com?x=1"])
-def test_normalize_origin_rejects(raw):
+@pytest.mark.parametrize("raw", ["http://10.0.0.5", "https://192.168.1.2", "http://mysalon.com", "ftp://x.com",
+                                 "https://user@site.com", "not a site", "", "*.com", "*.localhost",
+                                 "my*salon.com", "mysalon.com/a*b", "mysalon.com/<script>", "**.mysalon.com"])
+def test_normalize_site_rule_rejects(raw):
     with pytest.raises(PublishError):
-        normalize_origin(raw)
+        normalize_site_rule(raw)
+
+
+def test_which_sites_a_rule_allows():
+    rules = ["https://*.mysalon.com", "https://shop.example.com/checkout", "http://localhost:8000"]
+    for ok in ("https://mysalon.com", "https://www.mysalon.com", "https://a.b.mysalon.com", "https://shop.example.com",
+               "http://localhost:8000", "https://WWW.mysalon.com/"):
+        assert site_allows(rules, ok), ok
+    for bad in ("https://evilmysalon.com", "https://mysalon.com.evil.net", "http://mysalon.com", "https://example.com",
+                "http://localhost:9000", "", None, "null"):
+        assert not site_allows(rules, bad), bad
+
+
+def test_which_pages_the_bubble_shows_on():
+    rules = ["https://mysalon.com/checkout", "https://mysalon.com/about-us", "https://*.mysalon.com/tickets",
+             "https://shop.mysalon.com"]
+    assert pages_for_origin(rules, "https://mysalon.com") == ["/about-us", "/checkout", "/tickets"]
+    assert pages_for_origin(rules, "https://www.mysalon.com") == ["/tickets"]
+    assert pages_for_origin(rules, "https://shop.mysalon.com") is None          # a whole-site rule wins
+    assert pages_for_origin(["https://mysalon.com"], "https://mysalon.com") is None
 
 
 def test_launch_problems_in_plain_words():
@@ -141,7 +171,7 @@ def test_allowed_websites_validation(tmp_path):
     env.live(aid)
     bad = env.owner.put(f"/api/assistants/{aid}/publication", json={"allowed_websites": ["http://mysalon.com"]}, headers=H)
     assert bad.status_code == 400 and "https://" in bad.json()["detail"]
-    many = [f"site{i}.example.com" for i in range(11)]
+    many = [f"site{i}.example.com" for i in range(publishing.MAX_SITE_RULES + 1)]
     assert env.owner.put(f"/api/assistants/{aid}/publication", json={"allowed_websites": many}, headers=H).status_code == 400
 
 
@@ -356,12 +386,26 @@ def test_bubble_info_only_for_allowed_sites_and_nothing_private(tmp_path):
     info = r.json()
     assert info["name"] == "Snip" and info["status"] == "live" and info["color"].startswith("#")
     assert set(info) == {"name", "job", "greeting", "color", "status", "messages", "disclosure", "human_hours",
-                         "handoff", "consent_notice", "hide_branding"}
+                         "handoff", "consent_notice", "hide_branding", "pages"}
     assert "AI assistant" in info["disclosure"] and "9-6" not in str(info)          # never the business's info
     assert "owner@example.com" not in r.text and "Open 9-6" not in r.text
     other = visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "https://evil.example"})
     assert other.status_code == 403 and "access-control-allow-origin" not in other.headers
     assert visitor.get("/api/public/assistant?key=pk_nope", headers={"origin": SITE}).status_code == 404
+
+
+def test_wildcards_and_single_pages_on_the_live_endpoints(tmp_path):
+    env = Env(tmp_path, [say(), say()])
+    key = env.live(env.assistant(), sites=("*.mysalon.example", "shop.example.com/checkout", "shop.example.com/about-us"))
+    visitor = TestClient(env.app)
+    whole = visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "https://www.mysalon.example"})
+    assert whole.status_code == 200 and whole.json()["pages"] is None
+    some = visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "https://shop.example.com"})
+    assert some.status_code == 200 and some.json()["pages"] == ["/about-us", "/checkout"]
+    assert env.chat(key, origin="https://book.mysalon.example").status_code == 200
+    assert env.chat(key, origin="https://shop.example.com").status_code == 200
+    assert env.chat(key, origin="https://example.com").status_code == 403
+    assert visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "https://mysalon.example.evil.net"}).status_code == 403
 
 
 @pytest.mark.parametrize("path,kind", [("/static/widget.js", "javascript"), ("/static/widget.css", "text/css"),
@@ -649,3 +693,86 @@ def test_usage_notices_reset_each_month(tmp_path, monkeypatch):
     for _ in range(4):
         pubs.take_message(aid, now=july)
     assert pubs.usage_notice_due(aid, now=july) == 80
+
+
+# --------------------------------------------------------------------------- one-time install help
+def test_install_platforms_are_listed_for_signed_in_owners(tmp_path):
+    env = Env(tmp_path)
+    r = env.owner.get("/api/install/platforms")
+    ids = [p["id"] for p in r.json()["platforms"]]
+    assert r.status_code == 200 and {"wordpress", "wix", "squarespace", "shopify", "other"} <= set(ids)
+    assert all(p["steps"] for p in r.json()["platforms"])
+    assert TestClient(env.app).get("/api/install/platforms").status_code == 401
+
+
+def test_install_instructions_are_emailed_to_the_owner_only(tmp_path):
+    sent = []
+    env = Env(tmp_path, mailer=lambda to, subject, text: sent.append((to, subject, text)))
+    aid = env.assistant()
+    key = env.live(aid)
+    r = env.owner.post(f"/api/assistants/{aid}/install/email", json={"platform": "squarespace"}, headers=H)
+    assert r.status_code == 200 and r.json() == {"sent": True, "to": "owner@example.com"}
+    (to, subject, text), = sent
+    assert to == "owner@example.com" and "Squarespace" in subject and "Snip" in subject
+    assert f'data-cortexmods-key="{key}"' in text and "Code Injection" in text and "/app#/shelf" in text
+    # no unknown builders, nothing for assistants that aren't online, nothing for other people's assistants
+    assert env.owner.post(f"/api/assistants/{aid}/install/email", json={"platform": "geocities"}, headers=H).status_code == 400
+    offline = env.assistant()
+    assert env.owner.post(f"/api/assistants/{offline}/install/email", json={"platform": "wix"}, headers=H).status_code == 400
+    bob = env.signup("bob@example.com")
+    assert bob.post(f"/api/assistants/{aid}/install/email", json={"platform": "wix"}, headers=H).status_code == 404
+    assert len(sent) == 1
+
+
+def test_install_email_is_rate_limited_and_needs_email_setup(tmp_path, monkeypatch):
+    sent = []
+    env = Env(tmp_path, mailer=lambda to, subject, text: sent.append(to))
+    aid = env.assistant()
+    env.live(aid)
+    codes = [env.owner.post(f"/api/assistants/{aid}/install/email", json={"platform": "wix"}, headers=H).status_code
+             for _ in range(6)]
+    assert codes == [200] * 5 + [429] and len(sent) == 5
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    plain = Env(tmp_path / "plain")
+    other = plain.assistant()
+    plain.live(other)
+    assert plain.owner.post(f"/api/assistants/{other}/install/email", json={"platform": "wix"}, headers=H).status_code == 503
+
+
+def test_install_check_sees_the_widget_load_on_the_owners_site(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant()
+    key = env.live(aid)
+    check = lambda: env.owner.get(f"/api/assistants/{aid}/install/check").json()
+    assert check() == {"working": False, "seen": []}
+    visitor = TestClient(env.app)
+    visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "https://shop.mysalon.example"})
+    stray = check()
+    assert stray["working"] is False and stray["seen"][0]["origin"] == "https://shop.mysalon.example"
+    assert stray["seen"][0]["allowed"] is False                           # pasted on a site that isn't listed
+    visitor.get(f"/api/public/assistant?key={key}", headers={"origin": SITE})
+    visitor.get(f"/api/public/assistant?key={key}")                         # no origin: nothing recorded
+    visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "javascript:alert(1)"})
+    ok = check()
+    assert ok["working"] is True and [s["origin"] for s in ok["seen"]] == [SITE, "https://shop.mysalon.example"]
+    bob = env.signup("bob@example.com")
+    assert bob.get(f"/api/assistants/{aid}/install/check").status_code == 404
+    env.owner.post(f"/api/assistants/{aid}/publication/new-key", headers=H)  # the old code no longer works
+    assert check() == {"working": False, "seen": []}
+
+
+def test_install_sightings_are_throttled_and_capped(tmp_path):
+    env = Env(tmp_path)
+    aid = env.assistant()
+    env.live(aid)
+    pubs = publishing.Publisher(env.store)
+    pubs.record_sighting(aid, SITE, True, now=1000)
+    pubs.record_sighting(aid, SITE, True, now=1030)                         # within a minute: not rewritten
+    assert pubs.sightings(aid)[0]["last_seen"] == 1000
+    pubs.record_sighting(aid, SITE, True, now=1100)
+    assert pubs.sightings(aid)[0]["last_seen"] == 1100
+    for i in range(publishing.SIGHTINGS_KEPT + 5):
+        pubs.record_sighting(aid, f"https://spam{i}.example", False, now=2000 + i)
+    seen = pubs.sightings(aid)
+    assert len(seen) == publishing.SIGHTINGS_KEPT + 1 and seen[0]["origin"] == f"https://spam{publishing.SIGHTINGS_KEPT + 4}.example"
+    assert any(s["origin"] == SITE and s["allowed"] for s in seen)          # junk can't push out the real site

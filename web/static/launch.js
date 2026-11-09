@@ -31,10 +31,27 @@ function lSection(title, ...children) {
 function websitesBox(values) {
   const box = lEl("textarea", "launch-sites");
   box.rows = 3;
-  box.placeholder = "https://mysalon.com\nhttps://www.mysalon.com";
-  box.setAttribute("aria-label", "Your website addresses, one per line");
+  box.placeholder = "*.mysalon.com\nmysalon.com/checkout\nmysalon.com/about-us";
+  box.setAttribute("aria-label", "Your website addresses or page links, one per line");
   box.value = (values || []).join("\n");
   return box;
+}
+
+// How to say where the chat goes: a whole site, every subdomain, or only certain pages.
+function sitesHelp() {
+  const wrap = lEl("div", "launch-sites-help muted small");
+  wrap.append(lEl("p", null, "Put one per line. The chat only shows up where you list it."));
+  const list = lEl("ul");
+  [["mysalon.com", "every page on your site"],
+   ["*.mysalon.com", "every page, including www.mysalon.com, shop.mysalon.com, and so on"],
+   ["mysalon.com/checkout", "only that page (and pages under it, like /checkout/payment)"]]
+    .forEach(([ex, what]) => {
+      const li = lEl("li");
+      li.append(lEl("code", null, ex), document.createTextNode(` — ${what}`));
+      list.append(li);
+    });
+  wrap.append(list);
+  return wrap;
 }
 
 const siteLines = (box) => box.value.split("\n").map((s) => s.trim()).filter(Boolean);
@@ -92,9 +109,8 @@ function renderSetup(check) {
   }
   const sites = websitesBox([]);
   const step1 = lSection("1. Where will the chat appear?",
-    lEl("p", "muted small", "Add your website addresses, one per line. The chat only works on these sites. " +
-      "You can leave this empty and use the ready-made chat page instead (you'll get its link next)."),
-    sites);
+    sitesHelp(), sites,
+    lEl("p", "muted tiny", "You can leave this empty and use the ready-made chat page instead (you'll get its link next)."));
 
   const codeArea = lEl("div", "launch-code");
   const sendBtn = lButton("Email me a code", "btn", async () => {
@@ -151,12 +167,7 @@ function renderManage(pub) {
       (u.limit <= 50 ? " Upgrade from your shelf for 2,000 a month." : "")) : null,
     u.limit <= 50 ? lEl("p", "muted tiny", "Free plan. Upgrade from your shelf for 2,000 messages a month.") : null);
 
-  const snippet = lSection("Add the chat bubble to your website",
-    lEl("p", "muted small", "Paste this line just before </body> on each page where you want the chat."),
-    copyRow(pub.embed_snippet, "Website code", true),
-    lEl("p", "muted tiny", "Using WordPress, Wix, or Squarespace? Paste it in your site's custom code or footer " +
-      "settings. If the bubble doesn't show up, your site's security settings may block it: ask your web designer " +
-      `to allow ${new URL(pub.hosted_url).origin}.`));
+  const snippet = installSection(pub, id);
 
   const page = lSection("Or share the ready-made chat page",
     lEl("p", "muted small", "Link to it from Instagram, Google, a QR code, or an email."),
@@ -168,10 +179,10 @@ function renderManage(pub) {
   page.append(open);
 
   const sites = websitesBox(pub.allowed_origins);
-  const sitesSec = lSection("Websites allowed to show the chat", sites,
+  const sitesSec = lSection("Where the chat shows up", sitesHelp(), sites,
     lButton("Save websites", "btn small", async () => {
       const out = await apiJSON(url("publication"), { method: "PUT", body: { allowed_websites: siteLines(sites) } });
-      toast("Websites saved");
+      toast("Saved. The chat follows the new list right away.");
       renderManage({ published: true, ...out });
     }));
 
@@ -208,6 +219,135 @@ function renderManage(pub) {
   body.replaceChildren(status, usage, inbox, asked, snippet, page, sitesSec,
     lSection("Changes", lEl("p", "muted small", "Customers see the version you put online. Edits in the workshop " +
       "reach them when you press \"Update live version\"."), actions));
+}
+
+// ------------------------------------------------------------------ one-time install
+// Pick the website builder and how to get the steps (email or on screen); only then does anything get sent.
+function installSection(pub, id) {
+  const area = lEl("div", "install");
+  area.append(lEl("p", "muted small", "Loading…"));
+  Promise.all([apiJSON("/api/install/platforms"), apiJSON("/api/assistants")])
+    .then(([p, a]) => renderInstall(area, pub, id, p.platforms, a.assistants.filter((x) => x.website)))
+    .catch((err) => area.replaceChildren(lEl("p", "error small", err.message)));
+  return lSection("Add the chat bubble to your website",
+    lEl("p", "muted small", "You only do this once. After that, you pick which pages show the chat right here. " +
+      "The bubble matches your site's colors, font, and button shape on its own."), area,
+    installCheck(id));
+}
+
+// "Check if it's working": the widget reports in each time it loads, so after the owner opens their site we
+// can tell them it's hooked up. Keeps checking for about a minute so they have time to open the site.
+function installCheck(id) {
+  const box = lEl("div", "install-check");
+  const result = lEl("p", "small");
+  result.setAttribute("aria-live", "polite");
+  let timer = null;
+  const ago = (t) => {
+    const s = Math.max(0, Math.round(Date.now() / 1000 - t));
+    return s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} minutes ago` :
+      new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(t * 1000));
+  };
+  const show = (out) => {
+    const good = out.seen.filter((x) => x.allowed);
+    const stray = out.seen.filter((x) => !x.allowed);
+    if (good.length) {
+      result.className = "ok small";
+      result.textContent = `It's working! We saw it on ${good[0].origin} ${ago(good[0].last_seen)}.`;
+    } else if (stray.length) {
+      result.className = "error small";
+      result.textContent = `We found the code on ${stray[0].origin}, but that site isn't in your list under ` +
+        "\"Where the chat shows up\". Add it there and the chat will appear.";
+    } else {
+      result.className = "muted small";
+      result.textContent = "Not yet. Open your website in another tab (refresh it if it's already open). " +
+        "We'll keep checking for a minute.";
+    }
+    return good.length > 0;
+  };
+  const check = lButton("Check if it's working", "btn small", async () => {
+    clearInterval(timer);
+    const url = `/api/assistants/${encodeURIComponent(id)}/install/check`;
+    if (show(await apiJSON(url))) return;
+    let tries = 0;
+    timer = setInterval(async () => {
+      if (++tries > 12 || launchId !== id) {
+        clearInterval(timer);
+        if (launchId === id && !result.classList.contains("ok") && !result.classList.contains("error")) {
+          result.textContent = "We still haven't seen it. Check the code was saved and your site was published, then try again.";
+        }
+        return;
+      }
+      try { if (show(await apiJSON(url))) clearInterval(timer); } catch (_) { clearInterval(timer); }
+    }, 5000);
+  });
+  box.append(check, result);
+  return box;
+}
+
+function renderInstall(area, pub, id, platforms, liveAssistants) {
+  const choose = lEl("select", "install-platform");
+  choose.id = "install-platform";
+  const blank = new Option("Choose one…", "");
+  blank.disabled = true;
+  blank.selected = true;
+  choose.append(blank, ...platforms.map((p) => new Option(p.name, p.id)));
+  const chooseLabel = lEl("label", "install-label", "What is your website built with?");
+  chooseLabel.htmlFor = choose.id;
+
+  const how = lEl("fieldset", "install-how");
+  how.append(lEl("legend", "install-label", "How do you want the steps?"));
+  const radios = [["email", "Email me the instructions"], ["manual", "I'll paste it in myself"]].map(([value, text]) => {
+    const label = lEl("label", "install-option");
+    const radio = lEl("input");
+    radio.type = "radio";
+    radio.name = "install-how";
+    radio.value = value;
+    label.append(radio, document.createTextNode(` ${text}`));
+    how.append(label);
+    return radio;
+  });
+
+  const detail = lEl("div", "install-detail");
+  const show = () => {
+    const guide = platforms.find((p) => p.id === choose.value);
+    const method = (radios.find((r) => r.checked) || {}).value;
+    if (!guide || !method) {
+      detail.replaceChildren(lEl("p", "muted tiny", "Choose both to continue."));
+      return;
+    }
+    detail.replaceChildren(...(method === "email" ? emailChoice(guide, id, liveAssistants) : manualSteps(guide, pub)));
+  };
+  choose.addEventListener("change", show);
+  radios.forEach((r) => r.addEventListener("change", show));
+  show();
+  area.replaceChildren(chooseLabel, choose, how, detail);
+}
+
+function emailChoice(guide, id, liveAssistants) {
+  const agent = lEl("select", "install-agent");
+  agent.id = "install-agent";
+  liveAssistants.forEach((a) => agent.append(new Option(a.build.name || "Untitled assistant", a.id, false, a.id === id)));
+  const agentLabel = lEl("label", "install-label", "Which assistant?");
+  agentLabel.htmlFor = agent.id;
+  const result = lEl("p", "small");
+  result.setAttribute("aria-live", "polite");
+  const send = lButton("Send the instructions", "btn", async () => {
+    const out = await apiJSON(`/api/assistants/${encodeURIComponent(agent.value)}/install/email`,
+      { method: "POST", body: { platform: guide.id } });
+    result.className = "ok small";
+    result.textContent = `Sent to ${out.to}. Open it on the computer you use to edit your website.`;
+  });
+  return [agentLabel, agent, lEl("p", "muted tiny", `We'll email you the code and the ${guide.name} steps.`), send, result];
+}
+
+function manualSteps(guide, pub) {
+  const steps = lEl("ol", "install-steps");
+  guide.steps.forEach((s) => steps.append(lEl("li", null, s)));
+  return [lEl("p", "small", "The code to paste:"), copyRow(pub.embed_snippet, "Website code", true),
+    lEl("p", "small", `Steps for ${guide.name}:`), steps,
+    guide.note ? lEl("p", "muted tiny", guide.note) : null,
+    lEl("p", "muted tiny", "If the bubble doesn't show up, your site's security settings may block it: ask your " +
+      `web designer to allow ${new URL(pub.hosted_url).origin}.`)].filter(Boolean);
 }
 
 // ------------------------------------------------------------------ messages customers left

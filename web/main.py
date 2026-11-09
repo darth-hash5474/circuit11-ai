@@ -41,9 +41,11 @@ from shelf.evals import Evals
 from shelf.handoff import looks_like_contact
 from shelf.hours import describe as describe_hours
 from shelf.inbox import Inbox, InboxError
+from shelf.install_guides import PLATFORMS, install_email, platform
 from shelf.notify import Maintenance, Notifier
 from shelf.plans import booking_url, managed_plan
-from shelf.publishing import FREE_MONTHLY_MESSAGES, PAID_MONTHLY_MESSAGES, PublishError, Publisher, launch_problems
+from shelf.publishing import (FREE_MONTHLY_MESSAGES, PAID_MONTHLY_MESSAGES, PublishError, Publisher, launch_problems,
+                             pages_for_origin, site_allows)
 from shelf.runtime import ChatRuntime
 from shelf.scenarios import SCENARIOS, offline_reply, scenario_build, starter_from_scenario
 from shelf.tech import ask_tech
@@ -159,11 +161,11 @@ class PublicChatIn(BaseModel):
 
 
 class PublishIn(BaseModel):
-    allowed_websites: list[str] | None = Field(default=None, max_length=20)
+    allowed_websites: list[str] | None = Field(default=None, max_length=50)
 
 
 class PublicationUpdateIn(BaseModel):
-    allowed_websites: list[str] | None = Field(default=None, max_length=20)
+    allowed_websites: list[str] | None = Field(default=None, max_length=50)
     status: Literal["live", "paused"] | None = None
 
 
@@ -171,9 +173,13 @@ class FromDemoIn(BaseModel):
     scenario: str = Field(min_length=1, max_length=40)
 
 
+class InstallEmailIn(BaseModel):
+    platform: str = Field(min_length=1, max_length=40)
+
+
 class LaunchIn(BaseModel):
     code: str = Field(min_length=1, max_length=100)
-    allowed_websites: list[str] = Field(default_factory=list, max_length=20)
+    allowed_websites: list[str] = Field(default_factory=list, max_length=50)
 
 
 class CustomerMessageIn(BaseModel):
@@ -263,6 +269,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     login_limits = RateLimiter(per_window=10, window_s=900, per_day=100)   # failed logins per IP
     signup_limits = RateLimiter(per_window=5, window_s=3600, per_day=20)   # signups per IP
     go_live_limits = RateLimiter(per_window=5, window_s=600, per_day=20)   # sent code emails per account
+    install_email_limits = RateLimiter(per_window=5, window_s=600, per_day=20)   # instruction emails per account
     checkout_limits = RateLimiter(per_window=5, window_s=600, per_day=20)
     waitlist_limits = RateLimiter(per_window=5, window_s=3600, per_day=15)
     go_live_verify_limits = RateLimiter(per_window=10, window_s=600, per_day=30)
@@ -1405,6 +1412,48 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         pub = pubs.get(user["id"], aid)
         return {"published": False} if pub is None else {"published": True, **publication_json(request, aid, pub)}
 
+    @app.get("/api/install/platforms")
+    def install_platforms(request: Request):
+        """Website builders and their steps for adding the chat bubble (same text as the email)."""
+        require_user(request)
+        return {"platforms": PLATFORMS}
+
+    @app.post("/api/assistants/{aid}/install/email")
+    def install_instructions_email(request: Request, aid: str, body: InstallEmailIn):
+        """"Email me the instructions": the code for this assistant and the steps for the chosen builder,
+        sent to the owner's own address (never anyone else's, so this can't be used to send spam)."""
+        user = require_user(request)
+        managed_item(user, aid)
+        if platform(body.platform) is None:
+            raise HTTPException(400, "Choose what your website is built with.")
+        pub = pubs.get(user["id"], aid)
+        if pub is None:
+            raise HTTPException(400, "Put this assistant online first, then we can send the instructions.")
+        if not mail_ready():
+            raise HTTPException(503, "Email isn't set up on this server yet. Use \"I'll paste it in myself\" instead.")
+        limit_key = f"user:{user['id']}"
+        if install_email_limits.blocked(limit_key):
+            raise HTTPException(429, "We've sent several of these recently. Please check your inbox or try again later.")
+        info = publication_json(request, aid, pub)
+        subject, text = install_email(body.platform, pubs.by_key(pub["site_key"])["build"].get("name", ""),
+                                      info["embed_snippet"], f"{site_base(request)}/app#/shelf")
+        try:
+            send_mail(user["email"], subject, text)
+        except EmailDeliveryError as exc:
+            raise HTTPException(502, str(exc)) from None
+        install_email_limits.allow(limit_key)
+        return {"sent": True, "to": user["email"]}
+
+    @app.get("/api/assistants/{aid}/install/check")
+    def install_check(request: Request, aid: str):
+        """"Check if it's working": has the widget loaded on one of the owner's sites?"""
+        user = require_user(request)
+        found(db.get_assistant(user["id"], aid))
+        if pubs.get(user["id"], aid) is None:
+            raise HTTPException(404, "This assistant isn't on a website yet.")
+        seen = pubs.sightings(aid)
+        return {"working": any(s["allowed"] for s in seen), "seen": seen}
+
     @app.put("/api/assistants/{aid}/publication")
     def update_publication(request: Request, aid: str, body: PublicationUpdateIn):
         user = require_user(request)
@@ -1521,10 +1570,14 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         pub = pubs.by_key(key)
         if pub is None:
             return live_error("This assistant isn't available.", 404, origin)
-        allowed = set(pub["allowed_origins"]) | own_origins(request)
-        if not origin or origin.rstrip("/").lower() not in allowed:
+        if not allowed_origin(request, pub):
+            pubs.record_sighting(pub["assistant_id"], origin, allowed=False)
             return JSONResponse({"error": "This assistant isn't set up for this website."}, status_code=403)
-        return cors(JSONResponse(public_profile(pub)), origin)
+        own = origin.rstrip("/").lower() in own_origins(request)
+        if not own:
+            pubs.record_sighting(pub["assistant_id"], origin, allowed=True)
+        pages = None if own else pages_for_origin(pub["allowed_origins"], origin)
+        return cors(JSONResponse({**public_profile(pub), "pages": pages}), origin)
 
     @app.get("/chat/{site_key}", response_class=HTMLResponse)
     def hosted_chat(request: Request, site_key: str):
@@ -1550,8 +1603,10 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
 
     def allowed_origin(request: Request, pub: dict) -> str | None:
         origin = request.headers.get("origin")
-        allowed = set(pub["allowed_origins"]) | own_origins(request)
-        return origin if origin and origin.rstrip("/").lower() in allowed else None
+        if not origin:
+            return None
+        return origin if origin.rstrip("/").lower() in own_origins(request) or \
+            site_allows(pub["allowed_origins"], origin) else None
 
     @app.post("/api/public/chat")
     def public_chat(request: Request, body: LiveChatIn):
@@ -1675,8 +1730,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         pub = pubs.by_key(body.key)
         if pub is None:
             return live_error("This assistant isn't available.", 404, origin)
-        allowed = set(pub["allowed_origins"]) | own_origins(request)
-        if not origin or origin.rstrip("/").lower() not in allowed:
+        if not allowed_origin(request, pub):
             return JSONResponse({"error": "This assistant isn't set up for this website."}, status_code=403)
         if pub["status"] != "live" or "handoff" not in pub["build"].get("skills", []):
             return live_error("Messages aren't available here. Please contact the business directly.", 423, origin)
