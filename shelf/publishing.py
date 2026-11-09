@@ -346,7 +346,7 @@ class Publisher:
         """{assistant_id: {"status", "version"}} for the shelf list."""
         with self._conn() as c:
             rows = c.execute("SELECT p.assistant_id, p.status, p.version FROM publications p "
-                             "JOIN assistants a ON a.id = p.assistant_id WHERE EXISTS (SELECT 1 FROM memberships m "
+                             "JOIN assistants a ON a.id = p.assistant_id WHERE EXISTS (SELECT 1 FROM active_memberships m "
                              "WHERE m.workspace_id = a.workspace_id AND m.user_id = ?)", (user_id,)).fetchall()
         return {r["assistant_id"]: {"status": r["status"], "version": r["version"], "usage": self.usage(r["assistant_id"])}
                 for r in rows}

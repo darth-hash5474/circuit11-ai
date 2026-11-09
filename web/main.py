@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from shelf.accounts import AccountError, Store
+from shelf.accounts import MFA_REQUIRED_MESSAGE, AccountError, Store
 from shelf.catalog import Build, PRICING, catalog, quote, readiness, validate
 from shelf.demo import demo_reply
 from shelf.emailer import EmailDeliveryError, resend_configured, send_email, send_go_live_code
@@ -114,6 +114,14 @@ class MembershipIn(BaseModel):
 
 class DeleteAccountIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
+
+
+class MfaBeginIn(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
+
+
+class MfaCodeIn(BaseModel):
+    code: str = Field(min_length=6, max_length=20)
 
 
 class ForgotIn(BaseModel):
@@ -575,6 +583,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         ai_available=ai_available, run_internal=run_internal, start_evals=start_evals, eval_limits=eval_limits,
         mail_ready=mail_ready, stripe_configured=stripe_configured, make_stripe_client=make_stripe_client,
         public_url=public_url, managed_checkout=managed_checkout, send_invite=send_invite,
+        operator_unlocked=lambda request: db.operator_unlocked(request.cookies.get(SESSION_COOKIE)),
     ))
 
     @app.middleware("http")
@@ -793,6 +802,54 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     def me(request: Request):
         return {"user": require_user(request)}
 
+    # ------------------------------------------------------------- operator authenticator
+    # Only the platform operator has anything to unlock, so everyone else sees a plain 404.
+    def operator_user(request: Request) -> dict:
+        user = require_user(request)
+        if not db.is_operator(user["id"]):
+            raise HTTPException(404, "Not found.")
+        return user
+
+    def mfa_attempt(request: Request, action):
+        """Run an enroll/unlock step behind the same per-IP guess limit the login uses."""
+        ip = client_ip(request)
+        if login_limits.blocked(ip):
+            raise HTTPException(429, "Too many tries. Please wait 15 minutes and try again.")
+        try:
+            return action()
+        except AccountError as exc:
+            login_limits.allow(ip)      # count the failure
+            raise HTTPException(400, str(exc)) from None
+
+    @app.get("/api/auth/mfa")
+    def mfa_status(request: Request):
+        user = operator_user(request)
+        return {**db.mfa_status(user["id"]), "required": db.mfa_required(),
+                "unlocked": db.operator_unlocked(request.cookies.get(SESSION_COOKIE))}
+
+    @app.post("/api/auth/mfa/begin")
+    def mfa_begin(request: Request, body: MfaBeginIn):
+        """Step 1 of setup. Re-checks the password, so a stolen session alone can't enroll the thief's phone."""
+        user = operator_user(request)
+        def action():
+            if db.authenticate(user["email"], body.password) != user["id"]:
+                raise AccountError("That password isn't right.")
+            return db.mfa_begin(user["id"], user["email"])
+        return mfa_attempt(request, action)
+
+    @app.post("/api/auth/mfa/confirm")
+    def mfa_confirm(request: Request, body: MfaCodeIn):
+        """Step 2 of setup: the first code from the app. Returns the recovery codes, which are shown once."""
+        user = operator_user(request)
+        codes = mfa_attempt(request, lambda: db.mfa_confirm(user["id"], request.cookies.get(SESSION_COOKIE), body.code))
+        return {"recovery_codes": codes, "unlocked": True}
+
+    @app.post("/api/auth/mfa/verify")
+    def mfa_verify(request: Request, body: MfaCodeIn):
+        user = operator_user(request)
+        mfa_attempt(request, lambda: db.mfa_verify(user["id"], request.cookies.get(SESSION_COOKIE), body.code))
+        return {"unlocked": True}
+
     @app.get("/api/workspaces")
     def list_workspaces(request: Request):
         return {"workspaces": db.list_workspaces(require_user(request)["id"])}
@@ -806,6 +863,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
 
     @app.post("/api/workspaces/{workspace_id}/members", status_code=201)
     def add_workspace_member(request: Request, workspace_id: int, body: MembershipIn):
+        if body.role == "operator" and not db.operator_unlocked(request.cookies.get(SESSION_COOKIE)):
+            raise HTTPException(403, MFA_REQUIRED_MESSAGE)     # handing out operator access is an operator power
         try:
             added = db.add_member(require_user(request)["id"], workspace_id, body.email, body.role)
         except AccountError as exc:

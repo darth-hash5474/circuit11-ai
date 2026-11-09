@@ -21,10 +21,12 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import access, mfa
 from .catalog import LOCKED_GUARDRAILS, Build, quote, validate
 from .crypto import Cipher
 from .migrations import migrate
 
+MFA_REQUIRED_MESSAGE = "Enter your authenticator code to unlock operator tools."
 SESSION_TTL_S = 30 * 24 * 3600
 MAX_ASSISTANTS = 25
 MIN_PASSWORD = 10
@@ -88,6 +90,21 @@ CREATE TABLE IF NOT EXISTS beta_waitlist (
     updated_at REAL NOT NULL,
     PRIMARY KEY (user_id, assistant_id, integration_id)
 );
+CREATE TABLE IF NOT EXISTS mfa_secrets (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    secret_enc BLOB NOT NULL,
+    confirmed_at REAL,
+    last_step INTEGER NOT NULL DEFAULT 0,
+    failures INTEGER NOT NULL DEFAULT 0,
+    locked_until REAL NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    used_at REAL,
+    PRIMARY KEY (user_id, code_hash)
+);
 """
 
 
@@ -95,6 +112,7 @@ CREATE TABLE IF NOT EXISTS beta_waitlist (
 # already exists, so older databases get these added on startup. Add new columns here too.
 ADDED_COLUMNS = {
     "assistant_billing": {"amount_cents": "INTEGER"},
+    "sessions": {"mfa_at": "REAL"},      # when this login last entered an authenticator code
 }
 
 
@@ -163,7 +181,7 @@ class Store:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.cipher = Cipher.from_env(self.path.parent)
-        with self._conn() as c:
+        with self._conn(schema_setup=True) as c:
             c.executescript(SCHEMA)
             upgrade_old_tables(c)
             migrate(c)
@@ -176,10 +194,14 @@ class Store:
         root = Path(__file__).resolve().parent.parent
         return cls(Path(os.environ.get("CORTEXMODS_DATA_DIR") or root / "data") / "shelf.db")
 
-    def _conn(self) -> sqlite3.Connection:
+    def _conn(self, *, schema_setup: bool = False) -> sqlite3.Connection:
         c = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         c.row_factory = sqlite3.Row
         c.execute("PRAGMA foreign_keys = ON")
+        if not schema_setup:
+            # active_memberships: hides a locked operator's rows (see shelf/access.py). Not installed while
+            # the schema is being created or migrated, because SQLite re-checks every view on ALTER TABLE.
+            access.install(c)
         return c
 
     def sync_operator_memberships(self) -> None:
@@ -205,7 +227,7 @@ class Store:
     @staticmethod
     def _workspace_roles(c, user_id: int, workspace_id: int) -> set[str]:
         rows = c.execute(
-            "SELECT role FROM memberships WHERE user_id = ? AND workspace_id = ?",
+            "SELECT role FROM active_memberships WHERE user_id = ? AND workspace_id = ?",
             (user_id, workspace_id),
         ).fetchall()
         return {row["role"] for row in rows}
@@ -269,7 +291,7 @@ class Store:
     def workspace_id_for_user(self, user_id: int) -> int | None:
         with self._conn() as c:
             row = c.execute(
-                "SELECT workspace_id FROM memberships WHERE user_id = ? "
+                "SELECT workspace_id FROM active_memberships WHERE user_id = ? "
                 "ORDER BY CASE role WHEN 'client_owner' THEN 0 WHEN 'operator' THEN 1 ELSE 2 END, "
                 "workspace_id LIMIT 1",
                 (user_id,),
@@ -279,7 +301,7 @@ class Store:
     @staticmethod
     def _writable_workspace_id(c, user_id: int) -> int | None:
         row = c.execute(
-            "SELECT workspace_id FROM memberships WHERE user_id = ? "
+            "SELECT workspace_id FROM active_memberships WHERE user_id = ? "
             "AND role IN ('client_owner', 'operator') "
             "ORDER BY CASE role WHEN 'client_owner' THEN 0 ELSE 1 END, workspace_id LIMIT 1",
             (user_id,),
@@ -290,7 +312,7 @@ class Store:
         with self._conn() as c:
             row = c.execute(
                 "SELECT workspace_id FROM assistants WHERE id = ? AND EXISTS "
-                "(SELECT 1 FROM memberships m WHERE m.workspace_id = assistants.workspace_id "
+                "(SELECT 1 FROM active_memberships m WHERE m.workspace_id = assistants.workspace_id "
                 "AND m.user_id = ?)",
                 (assistant_id, user_id),
             ).fetchone()
@@ -309,7 +331,7 @@ class Store:
         with self._conn() as c:
             return c.execute(
                 "SELECT 1 FROM assistants a WHERE a.id = ? AND EXISTS "
-                "(SELECT 1 FROM memberships m WHERE m.workspace_id = a.workspace_id "
+                "(SELECT 1 FROM active_memberships m WHERE m.workspace_id = a.workspace_id "
                 "AND m.user_id = ? AND m.role IN ('client_owner', 'operator'))",
                 (assistant_id, user_id),
             ).fetchone() is not None
@@ -319,7 +341,7 @@ class Store:
             rows = c.execute(
                 "SELECT w.id, w.name, w.subscription_tier, w.managed_by_operator, "
                 "group_concat(m.role) AS roles "
-                "FROM workspaces w JOIN memberships m ON m.workspace_id = w.id "
+                "FROM workspaces w JOIN active_memberships m ON m.workspace_id = w.id "
                 "WHERE m.user_id = ? GROUP BY w.id ORDER BY w.id",
                 (user_id,),
             ).fetchall()
@@ -515,15 +537,139 @@ class Store:
         return token
 
     def user_for(self, token: str | None) -> dict | None:
+        """The user behind a session cookie.
+
+        This is the only way a request becomes a user, so it is also where an operator who has not
+        entered their authenticator code is marked locked for the rest of the request. From then on
+        every access check (active_memberships) treats them as an ordinary member."""
+        access.set_locked_operator(None)
         if not token:
             return None
         with self._conn() as c:
             row = c.execute(
-                "SELECT u.id, u.email "
+                "SELECT u.id, u.email, s.mfa_at, EXISTS (SELECT 1 FROM memberships m "
+                "WHERE m.user_id = u.id AND m.role = 'operator') AS is_operator "
                 "FROM sessions s JOIN users u ON u.id = s.user_id "
                 "WHERE s.token_hash = ? AND s.expires_at > ?",
                 (hashlib.sha256(token.encode()).hexdigest(), time.time())).fetchone()
-        return dict(row) if row else None
+        if not row:
+            return None
+        if row["is_operator"] and self.mfa_required() and not (
+                row["mfa_at"] and time.time() - row["mfa_at"] < self._mfa_window_s()):
+            access.set_locked_operator(row["id"])
+        return {"id": row["id"], "email": row["email"]}
+
+    # ----------------------------------------------------------------- authenticator (operator step-up)
+    # The password gets you a session. The authenticator code unlocks operator powers on that
+    # session for MFA_WINDOW_S, then the operator is asked again. Logging out ends it immediately.
+    @staticmethod
+    def mfa_required() -> bool:
+        return os.environ.get("CORTEXMODS_REQUIRE_OPERATOR_MFA", "1") != "0"
+
+    @staticmethod
+    def _mfa_window_s() -> int:
+        return int(os.environ.get("CORTEXMODS_MFA_WINDOW_S") or 4 * 3600)
+
+    MFA_MAX_FAILURES = 5
+    MFA_LOCK_S = 15 * 60
+
+    def _mfa_audit(self, user_id: int, action: str, details: dict | None = None) -> None:
+        """Audit rows need a workspace; use the person's own, so the entry sits in their history."""
+        self.log_audit(user_id, self.workspace_id_for_user(user_id) or 0, action, "user", str(user_id), details)
+
+    def mfa_status(self, user_id: int) -> dict:
+        with self._conn() as c:
+            row = c.execute("SELECT confirmed_at, locked_until FROM mfa_secrets WHERE user_id = ?", (user_id,)).fetchone()
+            left = c.execute("SELECT COUNT(*) FROM mfa_recovery_codes WHERE user_id = ? AND used_at IS NULL",
+                             (user_id,)).fetchone()[0]
+        enrolled = bool(row and row["confirmed_at"])
+        return {"enrolled": enrolled, "pending": bool(row and not row["confirmed_at"]),
+                "recovery_codes_left": left if enrolled else 0,
+                "locked_for_s": max(0, int(row["locked_until"] - time.time())) if row else 0}
+
+    def mfa_begin(self, user_id: int, email: str) -> dict:
+        """Start enrollment: make a fresh secret (replacing an unfinished one). The caller has already
+        re-checked the password, so a stolen session alone can't enroll the thief's own phone."""
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT confirmed_at FROM mfa_secrets WHERE user_id = ?", (user_id,)).fetchone()
+            if row and row["confirmed_at"]:
+                c.execute("COMMIT")
+                raise AccountError("An authenticator is already set up on this account.")
+            secret = mfa.new_secret()
+            c.execute("INSERT OR REPLACE INTO mfa_secrets (user_id, secret_enc, created_at) VALUES (?, ?, ?)",
+                      (user_id, self.cipher.encrypt(secret), time.time()))
+            c.execute("COMMIT")
+        return {"secret": secret, "otpauth_uri": mfa.provisioning_uri(secret, email)}
+
+    def _mfa_attempt(self, user_id: int, token: str | None, code: str, *, enrolling: bool) -> list[str]:
+        """Check a code. Success unlocks this session (and, when enrolling, returns the recovery codes).
+        Raises AccountError for anything the person can fix; wrong guesses are counted and lock the
+        account for MFA_LOCK_S after MFA_MAX_FAILURES in a row."""
+        now = time.time()
+        problem, recovery, used_recovery = None, [], False
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT * FROM mfa_secrets WHERE user_id = ?", (user_id,)).fetchone()
+            if not row or bool(row["confirmed_at"]) == enrolling:
+                problem = ("Start the authenticator setup first." if enrolling
+                           else "Set up your authenticator first.")
+            elif row["locked_until"] > now:
+                problem = f"Too many wrong codes. Try again in {int((row['locked_until'] - now) // 60) + 1} minutes."
+            else:
+                secret = self.cipher.decrypt(row["secret_enc"])
+                step = mfa.match(secret, code, now, row["last_step"])
+                if step is None and not enrolling:
+                    digest = mfa.hash_recovery(code)
+                    if digest and c.execute("UPDATE mfa_recovery_codes SET used_at = ? "
+                                            "WHERE user_id = ? AND code_hash = ? AND used_at IS NULL",
+                                            (now, user_id, digest)).rowcount:
+                        used_recovery = True
+                if step is None and not used_recovery:
+                    failures = row["failures"] + 1
+                    locked = now + self.MFA_LOCK_S if failures >= self.MFA_MAX_FAILURES else 0
+                    c.execute("UPDATE mfa_secrets SET failures = ?, locked_until = ? WHERE user_id = ?",
+                              (0 if locked else failures, locked, user_id))
+                    problem = "That code isn't right. Check the time on your phone and try the newest code."
+                else:
+                    c.execute("UPDATE mfa_secrets SET failures = 0, locked_until = 0, last_step = ?, "
+                              "confirmed_at = COALESCE(confirmed_at, ?) WHERE user_id = ?",
+                              (step if step is not None else row["last_step"], now, user_id))
+                    if enrolling:
+                        recovery = mfa.new_recovery_codes()
+                        c.execute("DELETE FROM mfa_recovery_codes WHERE user_id = ?", (user_id,))
+                        c.executemany("INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES (?, ?)",
+                                      [(user_id, mfa.hash_recovery(r)) for r in recovery])
+                    if token:
+                        c.execute("UPDATE sessions SET mfa_at = ? WHERE token_hash = ?",
+                                  (now, hashlib.sha256(token.encode()).hexdigest()))
+            c.execute("COMMIT")      # committed before raising, so a wrong guess still counts
+        if problem:
+            self._mfa_audit(user_id, "mfa.failed" if "isn't right" in problem else "mfa.refused")
+            raise AccountError(problem)
+        self._mfa_audit(user_id, "mfa.enrolled" if enrolling else
+                        ("mfa.recovery_code_used" if used_recovery else "mfa.unlocked"))
+        return recovery
+
+    def mfa_confirm(self, user_id: int, token: str | None, code: str) -> list[str]:
+        """Finish enrollment with the first code from the app. Returns the recovery codes, shown once."""
+        return self._mfa_attempt(user_id, token, code, enrolling=True)
+
+    def mfa_verify(self, user_id: int, token: str | None, code: str) -> None:
+        """Unlock operator powers on this session with an authenticator code or a recovery code."""
+        self._mfa_attempt(user_id, token, code, enrolling=False)
+
+    def operator_unlocked(self, token: str | None) -> bool:
+        """True when this session may use operator powers: it entered a code recently (or the
+        requirement is switched off with CORTEXMODS_REQUIRE_OPERATOR_MFA=0, for local development)."""
+        if not self.mfa_required():
+            return True
+        if not token:
+            return False
+        with self._conn() as c:
+            row = c.execute("SELECT mfa_at FROM sessions WHERE token_hash = ? AND expires_at > ?",
+                            (hashlib.sha256(token.encode()).hexdigest(), time.time())).fetchone()
+        return bool(row and row["mfa_at"] and time.time() - row["mfa_at"] < self._mfa_window_s())
 
     @staticmethod
     def _utc_day(now: float | None = None) -> str:
@@ -612,7 +758,7 @@ class Store:
                 return "duplicate"
             if workspace_id is not None:
                 member = c.execute(
-                    "SELECT 1 FROM memberships WHERE workspace_id = ? AND user_id = ? LIMIT 1",
+                    "SELECT 1 FROM active_memberships WHERE workspace_id = ? AND user_id = ? LIMIT 1",
                     (workspace_id, user_id),
                 ).fetchone()
                 if not member:
@@ -658,7 +804,7 @@ class Store:
             c.execute("BEGIN IMMEDIATE")
             workspace = c.execute(
                 "SELECT message_credits_remaining, managed_by_operator FROM workspaces WHERE id = ? "
-                "AND EXISTS (SELECT 1 FROM memberships m WHERE m.workspace_id = workspaces.id "
+                "AND EXISTS (SELECT 1 FROM active_memberships m WHERE m.workspace_id = workspaces.id "
                 "AND m.user_id = ?)",
                 (workspace_id, user_id),
             ).fetchone()
@@ -846,7 +992,7 @@ class Store:
                 "SELECT a.*, COALESCE(b.status, 'inactive') AS billing_status, "
                 "b.amount_cents AS billing_amount_cents FROM assistants a "
                 "LEFT JOIN assistant_billing b ON b.assistant_id = a.id "
-                "WHERE EXISTS (SELECT 1 FROM memberships m "
+                "WHERE EXISTS (SELECT 1 FROM active_memberships m "
                 "WHERE m.workspace_id = a.workspace_id AND m.user_id = ?) "
                 "ORDER BY a.updated_at DESC", (user_id,)).fetchall()
         return [self._row(r) for r in rows]
@@ -857,7 +1003,7 @@ class Store:
                 "SELECT a.*, COALESCE(b.status, 'inactive') AS billing_status, "
                 "b.amount_cents AS billing_amount_cents FROM assistants a "
                 "LEFT JOIN assistant_billing b ON b.assistant_id = a.id "
-                "WHERE a.id = ? AND EXISTS (SELECT 1 FROM memberships m "
+                "WHERE a.id = ? AND EXISTS (SELECT 1 FROM active_memberships m "
                 "WHERE m.workspace_id = a.workspace_id AND m.user_id = ?)", (aid, user_id)).fetchone()
         return self._row(r) if r else None
 
@@ -892,9 +1038,9 @@ class Store:
             row = c.execute(
                 "SELECT a.build_json, a.workspace_id, b.status, b.amount_cents FROM assistants a "
                 "LEFT JOIN assistant_billing b ON b.assistant_id = a.id "
-                "WHERE a.id = ? AND EXISTS (SELECT 1 FROM memberships m "
+                "WHERE a.id = ? AND EXISTS (SELECT 1 FROM active_memberships m "
                 "WHERE m.workspace_id = a.workspace_id AND m.user_id = ?) "
-                "AND EXISTS (SELECT 1 FROM memberships m WHERE m.workspace_id = a.workspace_id "
+                "AND EXISTS (SELECT 1 FROM active_memberships m WHERE m.workspace_id = a.workspace_id "
                 "AND m.user_id = ? AND m.role IN ('client_owner', 'operator'))",
                 (aid, user_id, user_id)).fetchone()
         if not row:
@@ -946,7 +1092,7 @@ class Store:
                 "SELECT a.workspace_id, b.status, b.checkout_expires_at, b.stripe_subscription_id "
                 "FROM assistants a "
                 "LEFT JOIN assistant_billing b ON b.assistant_id = a.id "
-                "WHERE a.id = ? AND EXISTS (SELECT 1 FROM memberships m "
+                "WHERE a.id = ? AND EXISTS (SELECT 1 FROM active_memberships m "
                 "WHERE m.workspace_id = a.workspace_id AND m.user_id = ? "
                 "AND m.role IN ('client_owner', 'operator'))", (aid, user_id)).fetchone()
             if not row:
