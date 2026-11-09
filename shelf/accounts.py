@@ -705,6 +705,13 @@ class Store:
           * anything unexpected (no user, no session, another user's session) is False."""
         if user_id is None or not self.mfa_required():
             return False
+        token = access.API_TOKEN.get()
+        if token and token[0] == user_id:
+            # A bearer-token request. It is exempt only through the token's own explicit billing:exempt scope,
+            # re-read from the database now (revoked, expired, or a lost operator role all mean False).
+            # Holding an unlocked cookie session elsewhere never matters here: this request has none.
+            from .tokens import grants_billing_exemption
+            return grants_billing_exemption(self, user_id, token[1], time.time() if now is None else now)
         session = access.SESSION.get()
         if not session or session[0] != user_id:
             return False
@@ -890,7 +897,8 @@ class Store:
                 self._write_audit(c, workspace_id, user_id, "billing.exempt_run", "assistant", assistant_id,
                                   {"request_id": request_id, "kind": kind, "amount_credits": 1,
                                    "balance": workspace["message_credits_remaining"],
-                                   "basis": "operator session unlocked by authenticator"})
+                                   "basis": ("operator API token with billing:exempt" if access.API_TOKEN.get()
+                                             else "operator session unlocked by authenticator")})
                 c.execute("COMMIT")
                 return "exempt"
             if workspace["message_credits_remaining"] <= 0:

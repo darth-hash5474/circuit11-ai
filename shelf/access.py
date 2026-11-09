@@ -21,6 +21,16 @@ LOCKED_OPERATOR: ContextVar[int | None] = ContextVar("locked_operator", default=
 SESSION: ContextVar[tuple[int, str] | None] = ContextVar("session", default=None)
 
 
+# The API token behind this request as (user_id, token_id), else None. Set only by the bearer-token door
+# (web/api_v1.py), never by a cookie session. Like SESSION it only says WHICH token to look up: whether it
+# may skip customer credits is always re-read from the database (Store.billing_exempt).
+API_TOKEN: ContextVar[tuple[int, str] | None] = ContextVar("api_token", default=None)
+
+
+def set_api_token(user_id: int | None, token_id: str | None = None) -> None:
+    API_TOKEN.set((user_id, token_id) if user_id is not None and token_id else None)
+
+
 def set_locked_operator(user_id: int | None) -> None:
     LOCKED_OPERATOR.set(user_id)
 

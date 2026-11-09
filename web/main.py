@@ -607,11 +607,19 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         operator_unlocked=lambda request: db.operator_unlocked(request.cookies.get(SESSION_COOKIE)),
     ))
 
+    from web import api_v1
+    api_v1.register(app, SimpleNamespace(
+        db=db, inbox=inbox, require_user=require_user, make_llm=make_llm, ai_available=ai_available,
+        user_daily_budget_usd=user_daily_budget_usd, request_reserve_usd=request_reserve_usd, alerts=alerts,
+        operator_unlocked=lambda request: db.operator_unlocked(request.cookies.get(SESSION_COOKIE)),
+    ))
+
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         if (request.url.path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH", "DELETE")
                 and request.url.path != "/api/stripe/webhook"
                 and not request.url.path.startswith("/api/public/")
+                and not request.url.path.startswith("/api/v1/")      # bearer-token API: never reads cookies
                 and request.headers.get("x-cortexmods") != "1"):
             return JSONResponse({"error": "missing x-cortexmods header"}, status_code=403)
         started = time.monotonic()
