@@ -20,7 +20,7 @@ SCENARIOS = {
             ("prices", "Shipping", "Standard shipping is free on orders over $75 and usually takes 3–5 business days."),
         ],
         "questions": ["What time do you close?", "Can I return a rain jacket?", "How long does shipping take?"],
-        "skills": ["answer_questions"],
+        "skills": ["answer_questions", "orders"],
     },
     "sales": {
         "business": "Northstar Studio",

@@ -94,3 +94,11 @@ def test_old_skill_names_map_to_the_merged_skills():
     assert c.can_hand_off(["handoff"]) and c.can_hand_off(["custom_request"]) and c.can_hand_off(["answer_faq"])
     assert not c.can_hand_off(["bookings"])
     assert all(new in {s.id for s in c.SKILLS} for new in c.LEGACY_SKILLS.values())
+
+
+def test_bookings_and_orders_stay_separate():
+    from shelf.demo import SKILL_RULES
+    assert "reminder" not in SKILL_RULES["bookings"] and "payment" not in SKILL_RULES["bookings"]
+    assert "booking" not in SKILL_RULES["orders"]
+    assert "appointment reminder" in SKILL_RULES["drafting"]
+    assert "orders" in next(b for b in c.BASES if b.id == "support").suggested_skills

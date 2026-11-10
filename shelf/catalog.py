@@ -86,7 +86,7 @@ BASES = (
     Base("support", "Website FAQ & Lead Handoff",
          "Answers from the business info you provide and lets customers leave a message for follow-up.",
          "#2F6FED", "headset", 29,
-         ("answer_questions",), "Hi! How can I help you today?",
+         ("answer_questions", "orders"), "Hi! How can I help you today?",
          ("What are your hours?", "My order arrived damaged. What now?", "Can I talk to a real person?")),
     Base("sales", "Inbound Sales Qualification Assistant",
          "Answers product questions and asks qualifying questions of visitors who contact your business.",
@@ -141,16 +141,16 @@ SKILLS = (
     Skill("answer_questions", "Answer questions and pass to a person",
           "Answers from the info you give it. When it can't, when the customer wants a person, or when they ask for "
           "something custom (like connecting another app), it passes the chat to you with a summary.", "chat"),
-    Skill("bookings", "Bookings and reminders",
-          "Takes appointment requests, sends customers to your own booking page (add the link under Info), and writes "
-          "appointment reminders for you to review. It doesn't check a calendar, book, or send anything itself.", "calendar"),
+    Skill("bookings", "Bookings",
+          "Takes appointment requests and sends customers to your own booking page (add the link under Info). "
+          "It doesn't check a calendar or book anything itself.", "calendar"),
     Skill("orders", "Orders, payments, and renewals",
           "Takes order requests, sends customers to your own payment page (add the link under Info), and writes "
           "payment reminders and renewal notices for you to review. It never places orders or takes card details in the chat.", "cart"),
     Skill("leads", "Qualify leads and plan projects",
           "Asks visitors a few questions about what they need. For a new site, app, or assistant it runs a short "
           "interview and hands you a clear project brief with their contact details.", "filter"),
-    Skill("drafting", "Draft emails and replies", "Writes email text in the chat for you to review and send.", "mail"),
+    Skill("drafting", "Draft emails and replies", "Writes emails, replies, and appointment reminders in the chat for you to review and send. It never sends them.", "mail"),
     Skill("summaries", "Summarize info and meeting notes",
           "Summarizes text, documents, and meeting notes you add or paste in, with action items when the notes name them.", "lines"),
     Skill("teaching", "Explain things and practice", "Explains ideas with hints and examples, then asks practice questions to check understanding.", "bulb"),

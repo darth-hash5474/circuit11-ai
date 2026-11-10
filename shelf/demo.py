@@ -44,8 +44,7 @@ SKILL_RULES = {
                         "reason custom_request and tell them a person will follow up (use the reply time in the business info if there is one).",
     "bookings": "for an appointment request, collect what it's for, the day and time they'd like, and their contact; say the "
                 "team will confirm, never that it's booked. If the business info has a booking page link, give it exactly as "
-                "written and never invent or alter a link. When asked, write a short appointment reminder for the owner to review; "
-                "you can't send it.",
+                "written and never invent or alter a link.",
     "orders": "for an order request, collect what they want, how many, and their contact; never say it's placed. If the business "
               "info has a payment link, give it exactly as written, never invent one, and never ask for or accept card numbers, "
               "bank details, or passwords in the chat. When asked, write a payment reminder or renewal notice for the owner to "
@@ -58,6 +57,8 @@ SKILL_RULES = {
              "right. Then ask for their name and email so a person can reply. Once you have them, set escalate_to_human with "
              "reason custom_request and a summary that contains: what, why, who for, must-haves, timeline, budget, contact. "
              "Never invent prices, timelines or promises that aren't in the business info.",
+    "drafting": "write the email, reply, or appointment reminder in the chat for the owner to review and send; you can't send "
+                "it. Use only details from the business info or the conversation, and leave a clear blank for anything missing.",
     "summaries": "summarize only what was provided. For meeting notes, give a short summary and a bulleted list of action items "
                  "with owners and dates only if the notes name them. Don't add anything the text doesn't say.",
 }
