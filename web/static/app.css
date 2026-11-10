@@ -562,3 +562,7 @@ body.no-scroll { overflow: hidden; }
 .q-reply { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .q-item .btn { margin-top: 6px; }
 @media (prefers-color-scheme: dark) { .q-tag.missed { color: #F2C14E; } }
+
+/* The one action that turns an assistant on: a real button, not a text link, so it's the first thing the eye finds. */
+.upgrade-btn { order: -1; padding: 9px 22px; font-size: 14px; margin-right: 6px; box-shadow: var(--glow), 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+@media (max-width: 600px) { .upgrade-btn { width: 100%; margin: 0 0 6px; } }

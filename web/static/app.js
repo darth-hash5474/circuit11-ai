@@ -418,7 +418,7 @@ function renderShelf() {
     actionsList.forEach(([label, action]) => {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "text-action";
+      button.className = label === "Upgrade" || label === "Continue checkout" ? "btn upgrade-btn" : "text-action";
       button.textContent = label;
       button.addEventListener("click", async () => {
         try { await action(); } catch (err) { toast(err.message); }
