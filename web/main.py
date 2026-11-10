@@ -1007,6 +1007,14 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             raise HTTPException(404, "That assistant isn't on your shelf.")
         return {"ok": True}
 
+    @app.get("/api/assistants/{assistant_id}/payment")
+    def assistant_payment(request: Request, assistant_id: str):
+        """Whether this assistant is paid for, how, and whether either way of paying is still open."""
+        user = require_user(request)
+        if not db.owns_assistant(user["id"], assistant_id):
+            raise HTTPException(404, "That assistant isn't on your shelf.")
+        return db.payment_state(user["id"], assistant_id)
+
     @app.post("/api/checkout")
     def create_checkout(request: Request, body: CheckoutIn):
         """Create a subscription checkout for the signed-in user's saved assistant."""
@@ -1018,8 +1026,10 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         assistant = found(db.get_assistant(user["id"], body.assistant_id))
         if not db.owns_assistant(user["id"], body.assistant_id):
             raise HTTPException(404, "That assistant isn't on your shelf.")
-        if assistant["active"]:
-            raise HTTPException(409, "This assistant already has an active subscription.")
+        flags = db.payment_state(user["id"], body.assistant_id)
+        if assistant["active"] or not flags["can_pay_web"]:
+            raise HTTPException(409, "This assistant is already paid for"
+                                + (" through a payment link." if flags["paid_link"] else "."))
         billing = db.billing_for(user["id"], body.assistant_id)
         if billing and billing["status"] == "checkout_pending" and billing["checkout_url"] \
                 and billing["checkout_expires_at"] and billing["checkout_expires_at"] > time.time():
@@ -1236,9 +1246,98 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             sub = object_id(field(invoice, "subscription")) or object_id(field(details, "subscription"))
             return sub, (field(details, "metadata") or {})
 
+        def cancel_and_refund(subscription_id, customer_id) -> str:
+            """A second payment for something already paid for: stop it renewing and give the money back.
+            Returns plain words for the alert. Never raises: money handling must not fail the webhook."""
+            done = []
+            try:
+                client = make_stripe_client()
+            except Exception:   # Stripe isn't configured here; the owner has to do it by hand
+                return "Stripe isn't available from here, so cancel and refund it by hand in the Stripe dashboard."
+            try:
+                client.v1.subscriptions.cancel(subscription_id)
+                done.append("subscription cancelled")
+            except Exception as exc:
+                done.append(f"could NOT cancel the subscription ({type(exc).__name__})")
+            try:
+                charges = client.v1.charges.list({"customer": customer_id, "limit": 1}) if customer_id else None
+                latest = (getattr(charges, "data", None) or [None])[0] if charges else None
+                if latest is None:
+                    done.append("found no charge to refund")
+                else:
+                    client.v1.refunds.create({"charge": getattr(latest, "id", None) or latest["id"]})
+                    done.append("payment refunded")
+            except Exception as exc:
+                done.append(f"could NOT refund it ({type(exc).__name__})")
+            return "; ".join(done) + "."
+
+        def paid_assistant(aid, user_id, customer_id, subscription_id, via, amount_cents):
+            """Mark it paid (once). A second payment for the same assistant is cancelled and refunded."""
+            result = db.claim_payment(aid, user_id, customer_id, subscription_id, event_created, via, amount_cents)
+            if result["outcome"] == "duplicate":
+                what = cancel_and_refund(subscription_id, customer_id)
+                alerts.notify(f"duplicate:{subscription_id}", "A second payment was blocked",
+                              f"Assistant {aid} was already paid for, and a second payment arrived ({via}). {what}\n"
+                              f"Subscription: {subscription_id}\nCustomer: {customer_id}")
+            elif result["outcome"] == "activated" and result.get("expire_checkout"):
+                try:   # the other way of paying must not stay open once this one went through
+                    make_stripe_client().v1.checkout.sessions.expire(result["expire_checkout"])
+                except Exception:
+                    pass   # it expires by itself, and the duplicate guard covers it if it is completed
+            return result["outcome"]
+
+        def payment_link_session(session):
+            """A purchase made through one of the Stripe payment links. Agent plans switch the assistant on."""
+            metadata = field(session, "metadata", {}) or {}
+            slug = str(field(metadata, "slug", "") or "")
+            session_id = object_id(session)
+            details = field(session, "customer_details")
+            email = str(field(details, "email") or field(session, "customer_email") or "").strip().lower()
+            customer, subscription = object_id(field(session, "customer")), object_id(field(session, "subscription"))
+            amount = int(field(session, "amount_total", 0) or 0)
+            known = db.link_payment(session_id)
+            if known and known["outcome"] in ("activated", "duplicate", "other"):
+                return
+            if not slug.startswith("agent-"):
+                db.record_link_payment(session_id, slug, email, customer, subscription, None, amount, "other",
+                                       "Not a self-serve agent plan, so nothing is switched on automatically.")
+                if slug == "managed-agent":
+                    alerts.notify(f"managed:{session_id}", "New custom agent purchase",
+                                  f"{email or 'Someone'} bought the managed custom agent plan. Reach out within 24 hours.")
+                return
+            if field(session, "payment_status") != "paid" or not subscription:
+                db.record_link_payment(session_id, slug, email, customer, subscription, None, amount, "waiting",
+                                       "Not paid yet.")
+                return
+            base = slug[len("agent-"):]
+            match = db.match_link_payment(email, base, field(session, "client_reference_id"))
+            if isinstance(match, str):
+                db.record_link_payment(session_id, slug, email, customer, subscription, None, amount, "unmatched", match)
+                alerts.notify(f"unmatched:{session_id}", "A payment link purchase needs matching",
+                              f"{email or 'A buyer'} paid for '{slug}' but {match}, so nothing was switched on. "
+                              f"Stripe session {session_id}, subscription {subscription}. Switch the assistant on "
+                              "by hand, or refund them.")
+                return
+            aid, user_id = match
+            outcome = paid_assistant(aid, user_id, customer, subscription, "link", amount)
+            db.record_link_payment(session_id, slug, email, customer, subscription, aid, amount,
+                                   "duplicate" if outcome == "duplicate" else "activated",
+                                   "Already paid for; this payment was cancelled and refunded." if outcome == "duplicate" else "")
+            wid = db.workspace_id_for_assistant(user_id, aid)
+            if outcome == "activated" and wid is not None:
+                notifier.owner_notice(wid, "Your DeskFlyAI assistant is active",
+                                      "We received your payment and switched your assistant on. You can put it on your "
+                                      f"website from your shelf: {public_url() or ''}/app#/shelf",
+                                      f"link-active:{session_id}")
+
         if event_type in ("checkout.session.completed", "checkout.session.async_payment_succeeded",
                           "checkout.session.async_payment_failed"):
-            if field(data, "mode") != "subscription":
+            if field(data, "mode") != "subscription" and not field(data, "payment_link"):
+                inbox.record_stripe_event(event_id, event_type)
+                return {"received": True}
+            if field(data, "payment_link"):
+                if event_type != "checkout.session.async_payment_failed":
+                    payment_link_session(data)
                 inbox.record_stripe_event(event_id, event_type)
                 return {"received": True}
             metadata = field(data, "metadata", {}) or {}
@@ -1260,8 +1359,12 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                 except (TypeError, ValueError):
                     user_id = None
                 if aid and user_id and subscription_id:
-                    db.apply_subscription_event(aid, user_id, object_id(field(data, "customer")),
-                                                subscription_id, status, event_created)
+                    if status == "active":
+                        paid_assistant(aid, user_id, object_id(field(data, "customer")), subscription_id, "web",
+                                       int(field(data, "amount_total", 0) or 0) or None)
+                    else:
+                        db.apply_subscription_event(aid, user_id, object_id(field(data, "customer")),
+                                                    subscription_id, status, event_created)
         elif event_type in ("customer.subscription.created", "customer.subscription.updated",
                             "customer.subscription.deleted"):
             metadata = field(data, "metadata", {}) or {}
@@ -1281,6 +1384,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                 if aid and user_id and subscription_id:
                     db.apply_subscription_event(aid, user_id, object_id(field(data, "customer")),
                                                 subscription_id, status, event_created)
+                elif subscription_id:   # bought through a payment link: found by its subscription id
+                    db.update_subscription_status(subscription_id, status, event_created)
         elif event_type in ("invoice.paid", "invoice.payment_failed"):
             subscription_id, metadata = invoice_subscription(data)
             wid = managed_workspace(metadata) or (inbox.workspace_by_subscription(subscription_id)

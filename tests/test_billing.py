@@ -46,9 +46,15 @@ def billing_app(tmp_path, monkeypatch):
         portal_calls.append(params)
         return SimpleNamespace(url="https://billing.stripe.test/portal")
 
+    money_calls = []     # what the app asked Stripe to cancel, refund, or expire
+
     stripe_client = SimpleNamespace(v1=SimpleNamespace(
-        checkout=SimpleNamespace(sessions=SimpleNamespace(create=create_checkout)),
+        checkout=SimpleNamespace(sessions=SimpleNamespace(
+            create=create_checkout, expire=lambda sid: money_calls.append(("expire", sid)))),
         billing_portal=SimpleNamespace(sessions=SimpleNamespace(create=create_portal)),
+        subscriptions=SimpleNamespace(cancel=lambda sid: money_calls.append(("cancel", sid))),
+        charges=SimpleNamespace(list=lambda params: SimpleNamespace(data=[SimpleNamespace(id="ch_dup")])),
+        refunds=SimpleNamespace(create=lambda params: money_calls.append(("refund", params["charge"]))),
     ))
     store = Store(tmp_path / "shelf.db")
     app = create_app(
@@ -64,15 +70,15 @@ def billing_app(tmp_path, monkeypatch):
     assert response.status_code == 201
     return SimpleNamespace(
         client=client, emails=emails, checkout_calls=checkout_calls, checkout_options=checkout_options,
-        portal_calls=portal_calls,
+        portal_calls=portal_calls, money_calls=money_calls, app=app,
         assistant_id=response.json()["id"], store=store,
     )
 
 
-def signed_event(client, event_type, obj, created=None, secret=WEBHOOK_SECRET):
+def signed_event(client, event_type, obj, created=None, secret=WEBHOOK_SECRET, event_id=None):
     timestamp = int(time.time())
     payload = json.dumps({
-        "id": f"evt_{event_type.replace('.', '_')}",
+        "id": event_id or f"evt_{event_type.replace('.', '_')}",
         "type": event_type,
         "created": created or timestamp,
         "data": {"object": obj},
@@ -283,3 +289,103 @@ def test_resend_email_payload_and_errors_are_safe(monkeypatch):
     monkeypatch.setattr(emailer, "urlopen", failed_urlopen)
     with pytest.raises(EmailDeliveryError, match="couldn't send"):
         send_go_live_code("owner@example.com", "Snip", "random-one-time-key")
+
+
+# --------------------------------------------------------------------------- payment links
+def link_session(sid, slug="agent-scheduler", email="owner@example.com", sub="sub_link_1", cus="cus_link_1", **extra):
+    """What Stripe sends when someone pays through one of the payment links."""
+    return {"id": sid, "mode": "subscription", "payment_status": "paid", "payment_link": "plink_x",
+            "subscription": sub, "customer": cus, "amount_total": 3900, "metadata": {"slug": slug},
+            "customer_details": {"email": email}, **extra}
+
+
+def pay_link(c, sid, created=None, **kw):
+    return signed_event(c, "checkout.session.completed", link_session(sid, **kw), created=created, event_id=f"evt_{sid}")
+
+
+def test_paying_through_a_link_switches_the_matching_assistant_on(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    assert c.get(f"/api/assistants/{aid}/payment").json() == {
+        "paid": False, "paid_web": False, "paid_link": False, "can_pay_web": True, "can_pay_link": True}
+    assert pay_link(c, "cs_link_1").status_code == 200
+    item = c.get(f"/api/assistants/{aid}").json()
+    assert item["active"] is True and item["billing_status"] == "active"
+    assert c.get(f"/api/assistants/{aid}/payment").json() == {
+        "paid": True, "paid_web": False, "paid_link": True, "can_pay_web": False, "can_pay_link": False}
+    assert billing_app.store.link_payment("cs_link_1")["outcome"] == "activated"
+    assert billing_app.money_calls == []
+
+
+def test_a_paid_assistant_cannot_be_paid_for_again_on_the_website(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    pay_link(c, "cs_link_1")
+    again = c.post("/api/checkout", json={"assistant_id": aid}, headers=H)
+    assert again.status_code == 409 and "payment link" in again.json()["detail"]
+
+
+def test_a_second_payment_by_link_after_the_website_is_cancelled_and_refunded(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    signed_event(c, "checkout.session.completed", {
+        "mode": "subscription", "payment_status": "paid", "subscription": "sub_web_1", "customer": "cus_web_1",
+        "metadata": {"assistant_id": aid, "user_id": "1"}}, event_id="evt_web_paid")
+    flags = c.get(f"/api/assistants/{aid}/payment").json()
+    assert flags["paid_web"] and not flags["paid_link"] and not flags["can_pay_link"]
+    pay_link(c, "cs_link_2", sub="sub_link_2", cus="cus_link_2")
+    assert billing_app.money_calls == [("cancel", "sub_link_2"), ("refund", "ch_dup")]
+    assert billing_app.store.link_payment("cs_link_2")["outcome"] == "duplicate"
+    stored = billing_app.store.billing_for(1, aid)
+    assert stored["stripe_subscription_id"] == "sub_web_1" and stored["paid_via"] == "web"
+
+
+def test_a_second_payment_by_website_after_a_link_is_cancelled_and_refunded(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    pay_link(c, "cs_link_1")
+    signed_event(c, "checkout.session.completed", {
+        "mode": "subscription", "payment_status": "paid", "subscription": "sub_web_2", "customer": "cus_web_2",
+        "metadata": {"assistant_id": aid, "user_id": "1"}}, event_id="evt_web_second")
+    assert billing_app.money_calls == [("cancel", "sub_web_2"), ("refund", "ch_dup")]
+    assert billing_app.store.billing_for(1, aid)["stripe_subscription_id"] == "sub_link_1"
+
+
+def test_renewals_are_not_duplicates_and_the_guard_lifts_when_the_subscription_ends(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    pay_link(c, "cs_link_1")
+    signed_event(c, "invoice.paid", {"id": "in_2", "subscription": "sub_link_1", "customer": "cus_link_1"},
+                 event_id="evt_renewal")
+    assert billing_app.money_calls == []                       # a renewal is the same subscription, never blocked
+    assert c.get(f"/api/assistants/{aid}/payment").json()["paid"] is True
+    signed_event(c, "customer.subscription.deleted", {"id": "sub_link_1", "customer": "cus_link_1",
+                                                      "status": "canceled", "metadata": {}},
+                 created=int(time.time()) + 60, event_id="evt_ended")
+    flags = c.get(f"/api/assistants/{aid}/payment").json()
+    assert flags["paid"] is False and flags["can_pay_web"] and flags["can_pay_link"]
+    pay_link(c, "cs_link_3", created=int(time.time()) + 120, sub="sub_link_3", cus="cus_link_3")   # allowed again
+    assert c.get(f"/api/assistants/{aid}").json()["active"] is True and billing_app.money_calls == []
+
+
+def test_a_link_payment_that_cannot_be_matched_switches_nothing_on_and_alerts(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    pay_link(c, "cs_nobody", email="stranger@example.com")
+    pay_link(c, "cs_wrongplan", slug="agent-tutor")                 # owner has no unpaid 'tutor' assistant
+    assert c.get(f"/api/assistants/{aid}").json()["active"] is False
+    assert billing_app.store.link_payment("cs_nobody")["outcome"] == "unmatched"
+    assert "no DeskFlyAI account" in billing_app.store.link_payment("cs_nobody")["note"]
+    assert "no 'tutor' assistant" in billing_app.store.link_payment("cs_wrongplan")["note"]
+
+
+def test_other_link_products_are_recorded_and_never_switch_agents_on(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    signed_event(c, "checkout.session.completed", {
+        "id": "cs_site", "mode": "payment", "payment_status": "paid", "payment_link": "plink_site",
+        "amount_total": 50000, "metadata": {"slug": "static-site-payment"},
+        "customer_details": {"email": "owner@example.com"}}, event_id="evt_site")
+    assert billing_app.store.link_payment("cs_site")["outcome"] == "other"
+    assert c.get(f"/api/assistants/{aid}").json()["active"] is False
+
+
+def test_the_same_link_event_twice_changes_nothing(billing_app):
+    c = billing_app.client
+    pay_link(c, "cs_link_1")
+    assert pay_link(c, "cs_link_1").json() == {"received": True, "duplicate": True}
+    signed_event(c, "checkout.session.async_payment_succeeded", link_session("cs_link_1"), event_id="evt_async_again")
+    assert billing_app.money_calls == []

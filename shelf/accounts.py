@@ -66,7 +66,20 @@ CREATE TABLE IF NOT EXISTS assistant_billing (
     amount_cents INTEGER,
     status TEXT NOT NULL DEFAULT 'inactive',
     event_created INTEGER NOT NULL DEFAULT 0,
-    updated_at REAL NOT NULL
+    updated_at REAL NOT NULL,
+    paid_via TEXT
+);
+CREATE TABLE IF NOT EXISTS link_payments (
+    session_id TEXT PRIMARY KEY,
+    created_at REAL NOT NULL,
+    slug TEXT NOT NULL,
+    email TEXT,
+    customer_id TEXT,
+    subscription_id TEXT,
+    assistant_id TEXT,
+    amount_cents INTEGER,
+    outcome TEXT NOT NULL,
+    note TEXT
 );
 CREATE TABLE IF NOT EXISTS password_resets (
     token_hash TEXT PRIMARY KEY,
@@ -111,7 +124,7 @@ CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
 # Columns added after the first release. CREATE TABLE IF NOT EXISTS never changes a table that
 # already exists, so older databases get these added on startup. Add new columns here too.
 ADDED_COLUMNS = {
-    "assistant_billing": {"amount_cents": "INTEGER"},
+    "assistant_billing": {"amount_cents": "INTEGER", "paid_via": "TEXT"},   # paid_via: 'web' or 'link' 
     "sessions": {"mfa_at": "REAL"},      # when this login last entered an authenticator code
 }
 
@@ -122,6 +135,19 @@ def upgrade_old_tables(c) -> None:
         for name, kind in columns.items():
             if name not in have:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+
+
+def payment_flags(status: str | None, paid_via: str | None) -> dict:
+    """Where an assistant was paid for, and whether either way of paying is still open.
+
+    One assistant is paid for once. After it is paid (by the website checkout or by a payment link), the
+    other way is closed too: `can_pay_web` and `can_pay_link` both go false."""
+    paid = status == "active"
+    return {"paid": paid,
+            "paid_web": paid and paid_via != "link",       # older rows without paid_via were website checkouts
+            "paid_link": paid and paid_via == "link",
+            "can_pay_web": not paid,
+            "can_pay_link": not paid}
 
 
 class AccountError(ValueError):
@@ -1297,6 +1323,99 @@ class Store:
             c.execute("COMMIT")
         return True
 
+    def payment_state(self, user_id: int, aid: str) -> dict:
+        """paid / paid_web / paid_link / can_pay_web / can_pay_link for one assistant."""
+        billing = self.billing_for(user_id, aid)
+        return payment_flags(billing["status"] if billing else None, billing["paid_via"] if billing else None)
+
+    def claim_payment(self, aid: str, user_id: int, customer_id: str | None, subscription_id: str,
+                      event_created: int, via: str, amount_cents: int | None = None) -> dict:
+        """Mark an assistant paid. One assistant is paid for once: if it already has a different active
+        subscription this changes nothing and says "duplicate", so the caller can cancel and refund the new one.
+
+        Returns {"outcome": "activated" | "duplicate" | "stale" | "missing", "expire_checkout": session id or None}."""
+        if via not in ("web", "link"):
+            raise ValueError("via must be 'web' or 'link'")
+        now = time.time()
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            owned = c.execute("SELECT workspace_id FROM assistants WHERE id = ? AND user_id = ?",
+                              (aid, user_id)).fetchone()
+            if not owned:
+                c.execute("ROLLBACK")
+                return {"outcome": "missing", "expire_checkout": None}
+            old = c.execute("SELECT * FROM assistant_billing WHERE assistant_id = ?", (aid,)).fetchone()
+            if old and old["status"] == "active" and old["stripe_subscription_id"] \
+                    and old["stripe_subscription_id"] != subscription_id:
+                self._write_audit(c, owned["workspace_id"], user_id, "billing.duplicate_payment_blocked",
+                                  "assistant", aid, {"via": via, "already": old["paid_via"] or "web"})
+                c.execute("COMMIT")
+                return {"outcome": "duplicate", "expire_checkout": None}
+            if old and event_created < old["event_created"]:
+                c.execute("COMMIT")
+                return {"outcome": "stale", "expire_checkout": None}
+            pending = old["checkout_session_id"] if old and old["status"] != "active" else None
+            c.execute(
+                "INSERT INTO assistant_billing (assistant_id, user_id, stripe_customer_id, stripe_subscription_id, "
+                "status, event_created, updated_at, paid_via, amount_cents) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?) "
+                "ON CONFLICT(assistant_id) DO UPDATE SET stripe_customer_id = COALESCE(excluded.stripe_customer_id, "
+                "assistant_billing.stripe_customer_id), stripe_subscription_id = excluded.stripe_subscription_id, "
+                "checkout_session_id = NULL, checkout_url = NULL, checkout_expires_at = NULL, status = 'active', "
+                "event_created = excluded.event_created, updated_at = excluded.updated_at, "
+                "paid_via = excluded.paid_via, amount_cents = COALESCE(excluded.amount_cents, assistant_billing.amount_cents)",
+                (aid, user_id, customer_id, subscription_id, event_created, now, via, amount_cents))
+            c.execute("UPDATE assistants SET active = 1, updated_at = ? WHERE id = ? AND user_id = ?", (now, aid, user_id))
+            c.execute("DELETE FROM go_live_codes WHERE assistant_id = ? AND user_id = ?", (aid, user_id))
+            self._write_audit(c, owned["workspace_id"], user_id, "billing.subscription_updated",
+                              "assistant", aid, {"status": "active", "via": via})
+            c.execute("COMMIT")
+        return {"outcome": "activated", "expire_checkout": pending}
+
+    def match_link_payment(self, email: str, base: str, reference: str | None = None) -> tuple[str, int] | str:
+        """The (assistant id, user id) a payment-link purchase is for, or a plain-words reason it can't be told.
+
+        Matches on the buyer's email to a DeskFlyAI account. A `client_reference_id` (the assistant id, when a link
+        was built for one assistant) picks which assistant if the account has several."""
+        email = normalize_email(email or "")
+        if not email:
+            return "the payment has no email address"
+        with self._conn() as c:
+            user = c.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+            if not user:
+                return "no DeskFlyAI account uses that email"
+            rows = c.execute(
+                "SELECT a.id, a.build_json, (b.status = 'active') AS paid FROM assistants a "
+                "LEFT JOIN assistant_billing b ON b.assistant_id = a.id WHERE a.user_id = ?",
+                (user["id"],)).fetchall()
+        mine = [r for r in rows if json.loads(r["build_json"] or "{}").get("base") == base]
+        unpaid = [r["id"] for r in mine if not r["paid"]]
+        paid = [r["id"] for r in mine if r["paid"]]
+        if reference and reference in unpaid + paid:
+            return reference, int(user["id"])
+        if len(unpaid) == 1:
+            return unpaid[0], int(user["id"])
+        if len(unpaid) > 1:
+            return f"that account has {len(unpaid)} unpaid '{base}' assistants and the link didn't say which"
+        if len(paid) == 1:      # nothing new to pay for: claiming it will see it is already paid (a duplicate)
+            return paid[0], int(user["id"])
+        if paid:
+            return f"that account has {len(paid)} paid '{base}' assistants and nothing unpaid to attach this to"
+        return f"that account has no '{base}' assistant"
+
+    def link_payment(self, session_id: str) -> dict | None:
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM link_payments WHERE session_id = ?", (session_id,)).fetchone()
+        return dict(row) if row else None
+
+    def record_link_payment(self, session_id: str, slug: str, email: str | None, customer_id: str | None,
+                            subscription_id: str | None, assistant_id: str | None, amount_cents: int | None,
+                            outcome: str, note: str = "") -> None:
+        with self._conn() as c:
+            c.execute("INSERT OR REPLACE INTO link_payments (session_id, created_at, slug, email, customer_id, "
+                      "subscription_id, assistant_id, amount_cents, outcome, note) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                      (session_id, time.time(), slug[:60], email, customer_id, subscription_id, assistant_id,
+                       amount_cents, outcome, note[:500]))
+
     def update_subscription_status(self, subscription_id: str, status: str, event_created: int) -> bool:
         now = time.time()
         active = status == "active"
@@ -1312,8 +1431,9 @@ class Store:
             if event_created < row["event_created"]:
                 c.execute("COMMIT")
                 return True
-            c.execute("UPDATE assistant_billing SET status = ?, event_created = ?, updated_at = ? "
-                      "WHERE stripe_subscription_id = ?", (status, event_created, now, subscription_id))
+            c.execute("UPDATE assistant_billing SET status = ?, event_created = ?, updated_at = ?, "
+                      "paid_via = CASE WHEN ? THEN COALESCE(paid_via, 'web') ELSE paid_via END "
+                      "WHERE stripe_subscription_id = ?", (status, event_created, now, int(active), subscription_id))
             c.execute("UPDATE assistants SET active = ?, updated_at = ? WHERE id = ? AND user_id = ?",
                       (int(active), now, row["assistant_id"], row["user_id"]))
             self._write_audit(c, row["workspace_id"], row["user_id"], "billing.subscription_updated",
