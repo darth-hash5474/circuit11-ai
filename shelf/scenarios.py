@@ -41,7 +41,7 @@ SCENARIOS = {
             ("faq", "Getting started", "New clients can start with any beginner-friendly group class. Please arrive 10 minutes early."),
         ],
         "questions": ["What does it cost to get started?", "Do you have beginner classes?", "Can I talk to someone about private sessions?"],
-        "skills": ["leads", "bookings"],
+        "skills": ["leads", "bookings", "orders"],
     },
     "scheduler": {
         "business": "Moss & Maple Pet Care",

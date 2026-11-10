@@ -91,7 +91,7 @@ BASES = (
     Base("sales", "Inbound Sales Qualification Assistant",
          "Answers product questions and asks qualifying questions of visitors who contact your business.",
          "#E8553D", "chart", 49,
-         ("leads", "bookings"), "Hey there! What brings you in today?",
+         ("leads", "bookings", "orders"), "Hey there! What brings you in today?",
          ("How much does it cost?", "We're a team of 12. Is this a fit?", "Can I see a demo this week?")),
     Base("scheduler", "Appointment Request Assistant",
          "Collects appointment requests; it can't check a calendar, book, or send confirmations.",
