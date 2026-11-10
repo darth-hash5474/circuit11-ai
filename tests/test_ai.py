@@ -31,7 +31,7 @@ def tech_says(reply="What kind of business do you run?", suggestion=None):
 
 # --------------------------------------------------------------------------- the Tech
 def test_tech_prompt_knows_every_part():
-    for part in ("support", "book_meetings", "no_advice", "share_booking_link", "custom_request",
+    for part in ("support", "bookings", "no_advice", "answer_questions", "leads",
                  "NOT technical", '"rules" (not guardrails)'):
         assert part in tech.SYSTEM
 
@@ -42,7 +42,8 @@ def test_tech_cleans_suggestions_to_real_parts():
                         guardrails=["on_topic", "made_up"], integrations=["calendar", "fax"], name="  Snip  ", why="Fits a salon.")
     out = tech.clean_suggestion(s)
     assert out["base"] == "scheduler" and out["personality"] is None
-    assert out["skills"][:3] == ["book_meetings", "send_reminders", "handoff"] and len(out["skills"]) == 6
+    # old skill names map to what replaced them, and repeats collapse
+    assert out["skills"] == ["bookings", "answer_questions", "summaries", "teaching", "drafting", "orders"]
     assert out["guardrails"][:2] == LOCKED and "made_up" not in out["guardrails"]
     assert out["integrations"] == [] and out["name"] == "Snip"   # the Connections step is retired
 
@@ -66,7 +67,7 @@ def test_demo_prompt_built_from_the_build():
     p = demo.system_prompt(SALON)
     assert "You are Snip" in p and "appointment request assistant" in p.lower()
     assert "can't check a calendar" in p
-    assert "warm person at the front counter" in p and "book_meetings" in p
+    assert "warm person at the front counter" in p and "bookings" in p
     # Sound human: no stock opener to parrot, and explicit guidance against canned phrases and repetition.
     assert "Typical opener" not in p and "Here's what I found:" not in p.split("How to sound")[0]
     assert "How to sound like a real person" in p and "don't start, phrase, or end two replies the same way" in p
@@ -78,10 +79,10 @@ def test_demo_prompt_built_from_the_build():
 
 
 def test_demo_signals_only_name_parts_the_build_has():
-    out = demo.DemoReply(reply="We're open 9-6.", used_knowledge=[1, 7, 1], skills_used=["book_meetings", "quiz"],
+    out = demo.DemoReply(reply="We're open 9-6.", used_knowledge=[1, 7, 1], skills_used=["bookings", "teaching"],
                          guardrails_triggered=["on_topic", "approval"])
     sig = demo.clean_signals(out, SALON)
-    assert sig == {"used_knowledge": [1], "skills_used": ["book_meetings"], "guardrails_triggered": ["on_topic"]}
+    assert sig == {"used_knowledge": [1], "skills_used": ["bookings"], "guardrails_triggered": ["on_topic"]}
 
 
 def test_demo_with_no_knowledge_says_so():

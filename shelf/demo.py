@@ -7,7 +7,7 @@ tiles can light them up. Those signals are filtered in code to parts the build a
 """
 from pydantic import BaseModel, Field
 
-from .catalog import BASES, GUARDRAILS, PERSONALITIES, SKILLS, can_hand_off
+from .catalog import BASES, GUARDRAILS, PERSONALITIES, SKILLS, can_hand_off, current_skills
 from .llm import LLM
 
 
@@ -38,23 +38,28 @@ GUARDRAIL_RULES = {
 
 
 SKILL_RULES = {
-    "share_booking_link": "give the customer the booking page link from the business info, exactly as written. "
-                          "Never invent or alter a link; if there isn't one in the info, say you'll pass the request to the team.",
-    "share_payment_link": "give the customer the payment link from the business info, exactly as written. Never ask for "
-                          "or accept card numbers, bank details, or passwords in the chat, and never invent a link.",
-    "meeting_notes": "when the customer pastes meeting notes, reply with a short summary and a bulleted list of action "
-                     "items with owners and dates only if the notes name them. Don't add anything the notes don't say.",
-    "project_discovery": "run a friendly interview, ONE short question per message, and acknowledge each answer in a few words "
-                         "before the next question. Cover, in roughly this order: what they want built and the problem it "
-                         "solves; who it's for; what success looks like; must-have features; tools or a site they already "
-                         "have; timeline; budget range (offer ranges, never press). After about 5 to 7 answers, sum the project up "
-                         "in 3 to 4 plain lines and ask if you got it right. Then ask for their name and email so a person can "
-                         "reply. Once you have them, set escalate_to_human with reason custom_request and a summary that "
-                         "contains: what, why, who for, must-haves, timeline, budget, contact. Never invent prices, timelines "
-                         "or promises that aren't in the business info.",
-    "custom_request": "when someone asks for something you can't do (connecting another app, a custom feature, a "
-                      "project), ask 2 or 3 short questions about what they need, then set escalate_to_human with "
-                      "reason custom_request and tell them a person will follow up (use the reply time in the business info if there is one).",
+    "answer_questions": "answer from the business info. If you can't, or the customer asks for a person, set "
+                        "escalate_to_human. When someone asks for something you can't do (connecting another app, a custom "
+                        "feature, a project), ask 2 or 3 short questions about what they need, then set escalate_to_human with "
+                        "reason custom_request and tell them a person will follow up (use the reply time in the business info if there is one).",
+    "bookings": "for an appointment request, collect what it's for, the day and time they'd like, and their contact; say the "
+                "team will confirm, never that it's booked. If the business info has a booking page link, give it exactly as "
+                "written and never invent or alter a link. When asked, write a short appointment reminder for the owner to review; "
+                "you can't send it.",
+    "orders": "for an order request, collect what they want, how many, and their contact; never say it's placed. If the business "
+              "info has a payment link, give it exactly as written, never invent one, and never ask for or accept card numbers, "
+              "bank details, or passwords in the chat. When asked, write a payment reminder or renewal notice for the owner to "
+              "review; you can't send it.",
+    "leads": "ask a few short questions about what the visitor needs, one at a time. If they want something built (a site, an "
+             "app, an assistant), run a friendly interview, ONE short question per message, and acknowledge each answer in a few "
+             "words before the next. Cover, in roughly this order: what they want built and the problem it solves; who it's for; "
+             "what success looks like; must-have features; tools or a site they already have; timeline; budget range (offer "
+             "ranges, never press). After about 5 to 7 answers, sum the project up in 3 to 4 plain lines and ask if you got it "
+             "right. Then ask for their name and email so a person can reply. Once you have them, set escalate_to_human with "
+             "reason custom_request and a summary that contains: what, why, who for, must-haves, timeline, budget, contact. "
+             "Never invent prices, timelines or promises that aren't in the business info.",
+    "summaries": "summarize only what was provided. For meeting notes, give a short summary and a bulleted list of action items "
+                 "with owners and dates only if the notes name them. Don't add anything the text doesn't say.",
 }
 
 
@@ -64,7 +69,7 @@ def system_prompt(build: dict, live: bool = False, restricted_topics: list[str] 
     base = next(b for b in BASES if b.id == build["base"])
     persona = next((p for p in PERSONALITIES if p.id == build.get("personality")), None)
     name = (build.get("name") or "").strip() or f"the {base.name}"
-    skills = [s for s in SKILLS if s.id in build.get("skills", [])]
+    skills = [s for s in SKILLS if s.id in current_skills(build.get("skills", []))]
     rails = [g for g in GUARDRAILS if g.id in build.get("guardrails", [])]
     knowledge = build.get("knowledge", [])
 
@@ -77,7 +82,7 @@ def system_prompt(build: dict, live: bool = False, restricted_topics: list[str] 
         ("Skills you have (you can't take actions yet: explain the next step instead, never claim it's done):" if live
          else "Skills you have (actions are simulated in this demo: say what you would do, never claim it's done):"),
         *([f"- {s.id}: {s.name}, {s.description}" for s in skills] or ["- (none yet: answer questions only)"]),
-        *[f"  How to use {sid}: {SKILL_RULES[sid]}" for sid in build.get("skills", []) if sid in SKILL_RULES],
+        *[f"  How to use {sid}: {SKILL_RULES[sid]}" for sid in current_skills(build.get("skills", [])) if sid in SKILL_RULES],
         "Rules you never break:",
         *[f"- {g.id}: {GUARDRAIL_RULES.get(g.id, g.description)}" for g in rails],
         *[f"- owner rule: {str(rule)[:300]}" for rule in build.get("custom_rules", [])],
@@ -140,7 +145,7 @@ def clean_signals(out: DemoReply, build: dict) -> dict:
     n = len(build.get("knowledge", []))
     return {
         "used_knowledge": sorted({i for i in out.used_knowledge if 1 <= i <= n}),
-        "skills_used": [s for s in dict.fromkeys(out.skills_used) if s in build.get("skills", [])],
+        "skills_used": [s for s in dict.fromkeys(out.skills_used) if s in current_skills(build.get("skills", []))],
         "guardrails_triggered": [g for g in dict.fromkeys(out.guardrails_triggered) if g in build.get("guardrails", [])],
     }
 

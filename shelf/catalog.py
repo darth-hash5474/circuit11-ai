@@ -86,32 +86,32 @@ BASES = (
     Base("support", "Website FAQ & Lead Handoff",
          "Answers from the business info you provide and lets customers leave a message for follow-up.",
          "#2F6FED", "headset", 29,
-         ("answer_faq", "handoff"), "Hi! How can I help you today?",
+         ("answer_questions",), "Hi! How can I help you today?",
          ("What are your hours?", "My order arrived damaged. What now?", "Can I talk to a real person?")),
     Base("sales", "Inbound Sales Qualification Assistant",
          "Answers product questions and asks qualifying questions of visitors who contact your business.",
          "#E8553D", "chart", 49,
-         ("qualify_leads", "book_meetings"), "Hey there! What brings you in today?",
+         ("leads", "bookings"), "Hey there! What brings you in today?",
          ("How much does it cost?", "We're a team of 12. Is this a fit?", "Can I see a demo this week?")),
     Base("scheduler", "Appointment Request Assistant",
          "Collects appointment requests; it can't check a calendar, book, or send confirmations.",
          "#1AAE7A", "calendar", 39,
-         ("book_meetings", "send_reminders"), "Hi! Want to book a time?",
+         ("bookings", "answer_questions"), "Hi! Want to book a time?",
          ("Can I book something for Tuesday afternoon?", "I need to move my appointment.", "Do you take walk-ins?")),
     Base("tutor", "Guided Learning Assistant",
          "Explains information you provide and offers practice questions; no course platform is connected.",
          "#8B5CF6", "book", 39,
-         ("explain_concepts", "quiz"), "Hi! What are you working on?",
+         ("teaching",), "Hi! What are you working on?",
          ("Just give me the answer to number 3.", "I don't get fractions at all.", "Can you quiz me before my test?")),
     Base("ops", "Internal Onboarding & Knowledge Assistant",
          "Answers team questions from documents you provide; it doesn't sync with other workspaces.",
          "#F2A900", "gear", 79,
-         ("summarize", "draft_emails"), "Ready to help. What needs doing?",
+         ("summaries", "drafting"), "Ready to help. What needs doing?",
          ("Summarize this week's customer emails.", "Draft a reply to a late-payment email.", "What's on my plate today?")),
     Base("researcher", "Business Information Summary Assistant",
          "Summarizes information you provide; it can't browse the web or search a vector database.",
          "#0EA5B7", "magnifier", 79,
-         ("summarize", "answer_faq"), "Hi! What should I look into?",
+         ("summaries", "answer_questions"), "Hi! What should I look into?",
          ("What do our customers complain about most?", "Find me three competitors.", "Summarize our refund policy.")),
 )
 
@@ -138,27 +138,44 @@ PERSONALITIES = (
 )
 
 SKILLS = (
-    Skill("answer_faq", "Answer common questions", "Uses the info you give it to answer customers", "chat"),
-    Skill("handoff", "Pass to a person", "Sends tricky questions to you or your staff", "hand"),
-    Skill("book_meetings", "Collect booking requests", "Helps a customer describe a request; it doesn't check a calendar or book.", "calendar"),
-    Skill("share_booking_link", "Share your booking page", "Sends customers to your own booking page (Calendly, Google Calendar, and so on) so they pick a time themselves. Add the link under Info.", "calendar"),
-    Skill("share_payment_link", "Share your payment link", "Sends customers to your own payment page (Stripe, Square, PayPal) to pay. It never takes card details in the chat. Add the link under Info.", "card"),
-    Skill("send_reminders", "Draft reminders and renewal notices", "Writes reminders, subscription renewals, and follow-ups for you to review; it doesn't send them.", "bell"),
-    Skill("meeting_notes", "Summarize meeting notes", "Turns notes pasted into the chat into a short summary with action items.", "lines"),
-    Skill("project_discovery", "Run a project discovery chat", "Interviews a visitor, one question at a time, about what they want built (a site, an app, an assistant) and why, then hands you a clear project brief with their contact details.", "filter"),
-    Skill("custom_request", "Take custom requests", "For anything it can't do yet, like connecting another app, it asks what the customer needs and passes the request to you with a summary of the chat.", "plug"),
-    Skill("qualify_leads", "Ask qualifying questions", "Asks visitors who contact your business a few questions about what they need.", "filter"),
-    Skill("draft_emails", "Draft email replies", "Writes email text in the chat for you to review and send.", "mail"),
-    Skill("summarize", "Summarize provided info", "Summarizes text and documents you add to the assistant.", "lines"),
-    Skill("take_orders", "Discuss order requests", "Helps a customer describe an order; it doesn't place orders or take payment.", "cart"),
-    Skill("explain_concepts", "Explain things", "Explains ideas with hints and examples", "bulb"),
-    Skill("quiz", "Practice questions", "Asks practice questions to check understanding", "check"),
+    Skill("answer_questions", "Answer questions and pass to a person",
+          "Answers from the info you give it. When it can't, when the customer wants a person, or when they ask for "
+          "something custom (like connecting another app), it passes the chat to you with a summary.", "chat"),
+    Skill("bookings", "Bookings and reminders",
+          "Takes appointment requests, sends customers to your own booking page (add the link under Info), and writes "
+          "appointment reminders for you to review. It doesn't check a calendar, book, or send anything itself.", "calendar"),
+    Skill("orders", "Orders, payments, and renewals",
+          "Takes order requests, sends customers to your own payment page (add the link under Info), and writes "
+          "payment reminders and renewal notices for you to review. It never places orders or takes card details in the chat.", "cart"),
+    Skill("leads", "Qualify leads and plan projects",
+          "Asks visitors a few questions about what they need. For a new site, app, or assistant it runs a short "
+          "interview and hands you a clear project brief with their contact details.", "filter"),
+    Skill("drafting", "Draft emails and replies", "Writes email text in the chat for you to review and send.", "mail"),
+    Skill("summaries", "Summarize info and meeting notes",
+          "Summarizes text, documents, and meeting notes you add or paste in, with action items when the notes name them.", "lines"),
+    Skill("teaching", "Explain things and practice", "Explains ideas with hints and examples, then asks practice questions to check understanding.", "bulb"),
 )
 
+# Skills used to be finer-grained. Saved builds, drafts, and API calls may still use the old ids; they mean these.
+LEGACY_SKILLS = {
+    "answer_faq": "answer_questions", "handoff": "answer_questions", "custom_request": "answer_questions",
+    "book_meetings": "bookings", "share_booking_link": "bookings", "send_reminders": "bookings",
+    "take_orders": "orders", "share_payment_link": "orders",
+    "qualify_leads": "leads", "project_discovery": "leads",
+    "draft_emails": "drafting", "summarize": "summaries", "meeting_notes": "summaries",
+    "explain_concepts": "teaching", "quiz": "teaching",
+}
+
+
+def current_skills(skills) -> list[str]:
+    """Skill ids with the retired ones mapped to what replaced them, no repeats, order kept."""
+    return list(dict.fromkeys(LEGACY_SKILLS.get(s, s) for s in (skills or [])))
+
+
 def can_hand_off(skills) -> bool:
-    """True when the assistant may pass a customer to a person. "Take custom requests" is that same path,
-    so it counts too: the request lands in the owner's inbox with the chat summary."""
-    return bool({"handoff", "custom_request"} & set(skills or []))
+    """True when the assistant may pass a customer to a person. The question-answering skill includes that
+    (handoffs and custom requests both land in the owner's inbox with the chat summary)."""
+    return "answer_questions" in current_skills(skills)
 
 
 KNOWLEDGE_TYPES = (
@@ -191,6 +208,7 @@ def catalog() -> dict:
         "bases": [asdict(b) for b in BASES],
         "personalities": [asdict(p) for p in PERSONALITIES],
         "skills": [asdict(s) for s in SKILLS],
+        "legacy_skills": LEGACY_SKILLS,
         "knowledge_types": [asdict(k) for k in KNOWLEDGE_TYPES],
         "guardrails": [asdict(g) for g in GUARDRAILS],
         "integrations": [asdict(i) for i in INTEGRATIONS],
@@ -209,6 +227,9 @@ class Build:
     guardrails: list[str] = field(default_factory=list)
     integrations: list[str] = field(default_factory=list)
     custom_rules: list[str] = field(default_factory=list)   # accepted corrections; stored outside the build
+
+    def __post_init__(self):
+        self.skills = current_skills(self.skills)
 
 
 _IDS = {

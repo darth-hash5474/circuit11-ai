@@ -9,7 +9,7 @@ import json
 
 from pydantic import BaseModel, Field
 
-from .catalog import BASES, GUARDRAILS, LOCKED_GUARDRAILS, PERSONALITIES, PRICING, SKILLS
+from .catalog import BASES, GUARDRAILS, LOCKED_GUARDRAILS, PERSONALITIES, PRICING, SKILLS, current_skills
 from .llm import LLM
 
 
@@ -87,7 +87,7 @@ def clean_suggestion(s: Suggestion | None) -> dict | None:
     return {
         "base": base,
         "personality": s.personality if s.personality in ids(PERSONALITIES) else None,
-        "skills": keep(s.skills, SKILLS)[: PRICING["max_skills"]],
+        "skills": keep(current_skills(s.skills), SKILLS)[: PRICING["max_skills"]],
         "guardrails": list(dict.fromkeys([*LOCKED_GUARDRAILS, *keep(s.guardrails, GUARDRAILS)])),
         "integrations": [],
         "name": (s.name or "").strip()[:40] or None,

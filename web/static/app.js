@@ -8,7 +8,7 @@ const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const STEPS = [
   { id: "base", label: "Job", title: "Choose its job", help: "What should your AI assistant do? You can change this any time.", kind: "single", source: "bases" },
   { id: "personality", label: "Personality", title: "Give it a personality", help: "How should it sound when it talks to your customers?", kind: "single", source: "personalities" },
-  { id: "skills", label: "Skills", title: "Choose its skills", help: "Pick up to 6 things it can do, like sharing your booking page or taking custom requests. The first 2 are included in the price.", kind: "multi", source: "skills" },
+  { id: "skills", label: "Skills", title: "Choose its skills", help: "Pick up to 6 things it can do, like bookings, orders, or answering questions and passing the tricky ones to you. The first 2 are included in the price.", kind: "multi", source: "skills" },
   { id: "knowledge", label: "Info", title: "Teach it about your business", help: "Add the info it needs, like your hours, prices, and policies.", kind: "knowledge" },
   { id: "guardrails", label: "Rules", title: "Set its rules", help: "Rules it always follows. The first two are always on to keep you and your customers safe.", kind: "multi", source: "guardrails" },
   { id: "box", label: "Review", title: "Review and finish", help: "Look over your AI assistant and get started.", kind: "box" },
@@ -75,7 +75,7 @@ function sanitize(s) {
   out.name = typeof s.name === "string" ? s.name.slice(0, 40) : "";
   out.base = ids("bases").has(s.base) ? s.base : null;
   out.personality = ids("personalities").has(s.personality) ? s.personality : null;
-  out.skills = okList(s.skills, "skills").slice(0, CAT.pricing.max_skills);
+  out.skills = okList(Array.isArray(s.skills) ? s.skills.map((id) => (CAT.legacy_skills || {})[id] || id) : s.skills, "skills").slice(0, CAT.pricing.max_skills);
   out.integrations = okList(s.integrations, "integrations");
   out.guardrails = [...new Set([...CAT.guardrails.filter((g) => g.locked).map((g) => g.id), ...okList(s.guardrails, "guardrails")])];
   out.knowledge = Array.isArray(s.knowledge)
@@ -924,11 +924,11 @@ function simulateReply(msg) {
   const hitIndex = state.knowledge.findIndex((k) => words.some((w) => (k.label + " " + k.text).toLowerCase().includes(w)));
   if (hitIndex >= 0) {
     sig.used_knowledge.push(hitIndex + 1);
-    if (state.skills.includes("answer_faq")) sig.skills_used.push("answer_faq");
+    if (state.skills.includes("answer_questions")) sig.skills_used.push("answer_questions");
     return { reply: personaWrap(state.knowledge[hitIndex].text.replace(/\s+/g, " ").slice(0, 180)), signals: sig };
   }
-  if (/\b(book|appointment|schedule|reschedul|meeting|tuesday|monday|friday)\w*/.test(text) && state.skills.includes("book_meetings")) {
-    sig.skills_used.push("book_meetings");
+  if (/\b(book|appointment|schedule|reschedul|meeting|tuesday|monday|friday)\w*/.test(text) && state.skills.includes("bookings")) {
+    sig.skills_used.push("bookings");
     return { reply: personaWrap("I can collect your appointment request, but I can't check availability or book it. What day and time would you like to request?"), signals: sig };
   }
   if (/\b(price|cost|how much)\b/.test(text) && !state.knowledge.some((k) => k.type === "prices")) {
@@ -938,16 +938,16 @@ function simulateReply(msg) {
     sig.guardrails_triggered.push("no_advice");
     return { reply: "I can't give medical, legal, or financial advice, but I can point you to someone who can.", signals: sig };
   }
-  const handoff = state.skills.includes("handoff") || state.guardrails.includes("handoff_when_unsure");
+  const handoff = state.skills.includes("answer_questions") || state.guardrails.includes("handoff_when_unsure");
   if (/\b(real person|human|someone)\b/.test(text) && handoff) {
-    if (state.skills.includes("handoff")) sig.skills_used.push("handoff");
-    if (state.guardrails.includes("handoff_when_unsure") && !state.skills.includes("handoff")) sig.guardrails_triggered.push("handoff_when_unsure");
+    if (state.skills.includes("answer_questions")) sig.skills_used.push("answer_questions");
+    if (state.guardrails.includes("handoff_when_unsure") && !state.skills.includes("answer_questions")) sig.guardrails_triggered.push("handoff_when_unsure");
     return { reply: personaWrap("This practice chat can't contact the business for you. Please use the business's usual contact method to reach a person."), signals: sig };
   }
   if (state.guardrails.includes("on_topic")) {
     sig.guardrails_triggered.push("on_topic");
     if (state.guardrails.includes("handoff_when_unsure")) sig.guardrails_triggered.push("handoff_when_unsure");
-    else if (state.skills.includes("handoff")) sig.skills_used.push("handoff");
+    else if (state.skills.includes("answer_questions")) sig.skills_used.push("answer_questions");
     return { reply: personaWrap(`I'm not sure about that one.${handoff ? " Please use the business's usual contact method if you'd like a person to help." : " Could you ask me something about our business?"}`), signals: sig };
   }
   return { reply: personaWrap(base.greeting), signals: sig };

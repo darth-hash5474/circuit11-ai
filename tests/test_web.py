@@ -39,10 +39,10 @@ def test_catalog_api():
 
 
 def test_quote_api_prices_and_validates():
-    build = {"base": "scheduler", "skills": ["book_meetings", "send_reminders", "handoff"],
+    build = {"base": "scheduler", "skills": ["bookings", "answer_questions"],
              "guardrails": ["privacy", "spend_cap"], "integrations": ["calendar"]}
     r = client.post("/api/quote", json=build, headers=H).json()
-    assert r["problems"] == [] and r["quote"]["total_usd"] == 39 + 5
+    assert r["problems"] == [] and r["quote"]["total_usd"] == 39
     bad = client.post("/api/quote", json={"base": "robot"}, headers=H).json()
     assert any("unknown base" in p for p in bad["problems"])
     assert client.post("/api/quote", json={"name": "x" * 100}, headers=H).status_code == 422

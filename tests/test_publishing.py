@@ -857,14 +857,15 @@ def test_install_detect_is_rate_limited(tmp_path, monkeypatch):
 def test_custom_requests_use_the_same_path_as_pass_to_a_person(tmp_path):
     from shelf.catalog import can_hand_off
     from shelf.demo import system_prompt
-    assert can_hand_off(["custom_request"]) and can_hand_off(["handoff"]) and not can_hand_off(["answer_faq"])
-    build = {**READY, "skills": ["custom_request", "share_booking_link", "share_payment_link"],
+    assert can_hand_off(["custom_request"]) and can_hand_off(["handoff"]) and can_hand_off(["answer_questions"])
+    assert not can_hand_off(["bookings", "orders"])
+    build = {**READY, "skills": ["answer_questions", "bookings", "orders"],
              "knowledge": [{"type": "booking_link", "label": "Book", "text": "https://cal.example/snip"}]}
     prompt = system_prompt(build, live=True)
-    assert "How to use share_booking_link" in prompt and "Never invent or alter a link" in prompt
-    assert "never ask for or accept card numbers" in prompt.lower() or "Never ask for" in prompt
+    assert "How to use bookings" in prompt and "never invent or alter a link" in prompt
+    assert "How to use orders" in prompt and "never ask for or accept card numbers" in prompt
     assert "custom_request" in prompt and "escalate_to_human" in prompt
-    discovery = system_prompt({**build, "skills": ["project_discovery"]}, live=True)
+    discovery = system_prompt({**build, "skills": ["project_discovery"]}, live=True)   # the old name still works
     assert "ONE short question per message" in discovery and "name and email" in discovery
     assert "Never invent prices" in discovery
     env = Env(tmp_path)

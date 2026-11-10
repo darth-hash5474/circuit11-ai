@@ -20,7 +20,7 @@ SCENARIOS = {
             ("prices", "Shipping", "Standard shipping is free on orders over $75 and usually takes 3–5 business days."),
         ],
         "questions": ["What time do you close?", "Can I return a rain jacket?", "How long does shipping take?"],
-        "skills": ["answer_faq", "handoff"],
+        "skills": ["answer_questions"],
     },
     "sales": {
         "business": "Northstar Studio",
@@ -41,7 +41,7 @@ SCENARIOS = {
             ("faq", "Getting started", "New clients can start with any beginner-friendly group class. Please arrive 10 minutes early."),
         ],
         "questions": ["What does it cost to get started?", "Do you have beginner classes?", "Can I talk to someone about private sessions?"],
-        "skills": ["qualify_leads", "book_meetings"],
+        "skills": ["leads", "bookings"],
     },
     "scheduler": {
         "business": "Moss & Maple Pet Care",
@@ -62,7 +62,7 @@ SCENARIOS = {
             ("faq", "Booking", "To request an appointment, tell us your dog's name, size, and a preferred day. A staff member will confirm availability."),
         ],
         "questions": ["Can I book for Saturday?", "How much is a full groom?", "What do you need to make an appointment?"],
-        "skills": ["book_meetings", "send_reminders"],
+        "skills": ["bookings", "answer_questions"],
     },
     "tutor": {
         "business": "Number Nest",
@@ -83,7 +83,7 @@ SCENARIOS = {
             ("faq", "Sessions", "Sessions are online Monday through Thursday, 3pm–7pm. Students should bring their current assignment or a topic they find tricky."),
         ],
         "questions": ["Can you help me understand fractions?", "How much is a tutoring session?", "Do you tutor on weekends?"],
-        "skills": ["explain_concepts", "quiz"],
+        "skills": ["teaching"],
     },
     "ops": {
         "business": "Juniper Home Care",
@@ -104,7 +104,7 @@ SCENARIOS = {
             ("faq", "Scheduling", "Visits are available Monday through Friday, 8am–4pm. We do not offer emergency repairs."),
         ],
         "questions": ["Do you cover Middleton?", "What does a visit cost?", "Can you come out tonight for an emergency?"],
-        "skills": ["summarize", "draft_emails"],
+        "skills": ["summaries", "drafting"],
     },
     "researcher": {
         "business": "Fieldnote Research",
@@ -125,7 +125,7 @@ SCENARIOS = {
             ("faq", "First conversation", "The first 30-minute scoping call is free. We ask about your audience, your decision, and what you have already learned."),
         ],
         "questions": ["How long does a research project take?", "What's the starting price?", "What happens on the first call?"],
-        "skills": ["summarize", "answer_faq"],
+        "skills": ["summaries", "answer_questions"],
     },
 }
 
