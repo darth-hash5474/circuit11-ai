@@ -13,6 +13,7 @@ Order for each website-chat message:
 """
 from collections.abc import Callable
 
+from .catalog import can_hand_off
 from .execution import CreditsExhausted, DuplicateUsageRequest, ExecutionLimitReached, WorkspaceBudgetExceeded
 from .handoff import (LOW_CONFIDENCE_LIMIT, fallback_summary, match_rules, rule_phrases, summarize,
                       wants_a_person)
@@ -167,7 +168,7 @@ class ChatRuntime:
         if not result["answered"] and self.inbox.unanswered_streak(cid) >= LOW_CONFIDENCE_LIMIT:
             self.escalate(pub, cid, "low_confidence")
             return self._with_note(base, reply, pub, cid, has_contact)
-        offer = "handoff" in pub["build"].get("skills", []) and not result["answered"]
+        offer = can_hand_off(pub["build"].get("skills", [])) and not result["answered"]
         return 200, {**base, "reply": reply, "offer_message": offer, "handoff": False}
 
     def _with_note(self, base, reply, pub, cid, has_contact) -> tuple[int, dict]:

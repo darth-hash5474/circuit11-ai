@@ -27,7 +27,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from shelf.accounts import MFA_REQUIRED_MESSAGE, AccountError, Store
-from shelf.catalog import Build, PRICING, catalog, quote, readiness, validate
+from shelf.catalog import Build, PRICING, can_hand_off, catalog, quote, readiness, validate
 from shelf.demo import demo_reply
 from shelf.emailer import EmailDeliveryError, resend_configured, send_email, send_go_live_code
 from shelf.execution import (
@@ -145,7 +145,7 @@ class CheckoutIn(BaseModel):
 
 class WaitlistIn(BaseModel):
     email: str = Field(min_length=3, max_length=254)
-    integration_id: Literal["sms", "calendar", "payments", "other"]
+    integration_id: Literal["calendar", "payments", "other"]
 
 
 class AssistantIn(BaseModel):
@@ -1575,8 +1575,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         item = found(db.get_assistant(user["id"], aid))
         live = pubs.by_key(pubs.get(user["id"], aid)["site_key"]) if pubs.get(user["id"], aid) else None
         return {"days": 30, "items": pubs.customer_messages(aid),
-                "enabled": bool(live and "handoff" in live["build"].get("skills", [])),
-                "skill_in_workshop": "handoff" in item["build"].get("skills", [])}
+                "enabled": bool(live and can_hand_off(live["build"].get("skills", []))),
+                "skill_in_workshop": can_hand_off(item["build"].get("skills", []))}
 
     @app.delete("/api/assistants/{aid}/messages")
     def clear_customer_messages(request: Request, aid: str):
@@ -1648,7 +1648,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             "greeting": base["greeting"] if base else "Hi! How can I help?",
             "color": base["color"] if base else "#2F6FED",
             "status": pub["status"],
-            "messages": "handoff" in build.get("skills", []),
+            "messages": can_hand_off(build.get("skills", [])),
             **visitor_settings(pub),
         }
 
@@ -1835,7 +1835,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             return live_error("This assistant isn't available.", 404, origin)
         if not allowed_origin(request, pub):
             return JSONResponse({"error": "This assistant isn't set up for this website."}, status_code=403)
-        if pub["status"] != "live" or "handoff" not in pub["build"].get("skills", []):
+        if pub["status"] != "live" or not can_hand_off(pub["build"].get("skills", [])):
             return live_error("Messages aren't available here. Please contact the business directly.", 423, origin)
         name, contact, note = body.name.strip(), body.contact.strip(), body.message.strip()
         digits = sum(ch.isdigit() for ch in contact)

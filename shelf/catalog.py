@@ -18,7 +18,6 @@ PRICING = {
     "currency": "USD",
     "included_skills": 2,        # skills included in the base price
     "extra_skill_usd": 5,        # per skill beyond that
-    "integration_usd": 4,        # per integration
     "included_knowledge": 3,     # knowledge sources included
     "extra_knowledge_usd": 2,    # per source beyond that
     "max_skills": 6,
@@ -142,7 +141,11 @@ SKILLS = (
     Skill("answer_faq", "Answer common questions", "Uses the info you give it to answer customers", "chat"),
     Skill("handoff", "Pass to a person", "Sends tricky questions to you or your staff", "hand"),
     Skill("book_meetings", "Collect booking requests", "Helps a customer describe a request; it doesn't check a calendar or book.", "calendar"),
-    Skill("send_reminders", "Draft reminder text", "Writes a reminder for you to review; it doesn't send it.", "bell"),
+    Skill("share_booking_link", "Share your booking page", "Sends customers to your own booking page (Calendly, Google Calendar, and so on) so they pick a time themselves. Add the link under Info.", "calendar"),
+    Skill("share_payment_link", "Share your payment link", "Sends customers to your own payment page (Stripe, Square, PayPal) to pay. It never takes card details in the chat. Add the link under Info.", "card"),
+    Skill("send_reminders", "Draft reminders and renewal notices", "Writes reminders, subscription renewals, and follow-ups for you to review; it doesn't send them.", "bell"),
+    Skill("meeting_notes", "Summarize meeting notes", "Turns notes pasted into the chat into a short summary with action items.", "lines"),
+    Skill("custom_request", "Take custom requests", "For anything it can't do yet, like connecting another app, it asks what the customer needs and passes the request to you with a summary of the chat.", "plug"),
     Skill("qualify_leads", "Ask qualifying questions", "Asks visitors who contact your business a few questions about what they need.", "filter"),
     Skill("draft_emails", "Draft email replies", "Writes email text in the chat for you to review and send.", "mail"),
     Skill("summarize", "Summarize provided info", "Summarizes text and documents you add to the assistant.", "lines"),
@@ -151,10 +154,18 @@ SKILLS = (
     Skill("quiz", "Practice questions", "Asks practice questions to check understanding", "check"),
 )
 
+def can_hand_off(skills) -> bool:
+    """True when the assistant may pass a customer to a person. "Take custom requests" is that same path,
+    so it counts too: the request lands in the owner's inbox with the chat summary."""
+    return bool({"handoff", "custom_request"} & set(skills or []))
+
+
 KNOWLEDGE_TYPES = (
     KnowledgeType("faq", "Common questions", "Questions customers ask, with your answers", "Q: What are your hours?\nA: 9 to 5, Monday to Friday."),
     KnowledgeType("policy", "Policies", "Returns, refunds, shipping, and other rules", "Refunds within 30 days with a receipt."),
     KnowledgeType("prices", "Price list", "What you sell and what it costs", "Haircut: $30\nColor: $80"),
+    KnowledgeType("booking_link", "Booking page link", "Where customers book a time with you", "https://calendly.com/yourname/30min"),
+    KnowledgeType("payment_link", "Payment link", "Where customers pay you", "https://buy.stripe.com/your-payment-link"),
     KnowledgeType("website", "Web page", "A link to a page on your website", "https://example.com/about"),
     KnowledgeType("notes", "Notes", "Anything else it should know about your business", "We're closed on public holidays."),
 )
@@ -170,12 +181,6 @@ GUARDRAILS = (
 
 INTEGRATIONS = (
     Integration("website_chat", "Website chat", "A chat box on your website", "bubble"),
-    Integration("email", "Email", "Not available yet. Join the waitlist.", "mail", "waitlist"),
-    Integration("calendar", "Calendar", "Not available yet. Join the waitlist.", "calendar", "waitlist"),
-    Integration("team_chat", "Team chat", "Not available yet. Join the waitlist.", "team", "waitlist"),
-    Integration("sms", "Text messages", "Not available yet. Join the waitlist.", "phone", "waitlist"),
-    Integration("payments", "Payments", "Not available yet. Join the waitlist.", "card", "waitlist"),
-    Integration("webhooks", "Other apps", "Not available yet. Join the waitlist.", "plug", "waitlist"),
 )
 
 
@@ -224,7 +229,8 @@ def validate(build: Build) -> list[str]:
         problems.append(f"unknown base {build.base!r}")
     if build.personality is not None and build.personality not in _IDS["personality"]:
         problems.append(f"unknown personality {build.personality!r}")
-    for kind in ("skills", "guardrails", "integrations"):
+    # `integrations` is a retired field (the old "Connections" step). Old builds may still carry it; it's ignored.
+    for kind in ("skills", "guardrails"):
         values = getattr(build, kind)
         bad = [v for v in values if v not in _IDS[kind]]
         if bad:
@@ -262,10 +268,6 @@ def quote(build: Build) -> dict:
     if extra_knowledge:
         lines.append({"label": f"{extra_knowledge} extra piece(s) of info",
                       "usd": extra_knowledge * p["extra_knowledge_usd"]})
-    paid_integrations = [item for item in build.integrations if item == "website_chat"]
-    if paid_integrations:
-        lines.append({"label": "Website chat connection",
-                      "usd": len(paid_integrations) * p["integration_usd"]})
     return {"lines": lines, "total_usd": sum(line["usd"] for line in lines)}
 
 
@@ -277,6 +279,5 @@ def readiness(build: Build) -> dict:
         "skills": len(build.skills) > 0,
         "knowledge": len(build.knowledge) > 0,
         "guardrails": all(g in build.guardrails for g in LOCKED_GUARDRAILS),
-        "integrations": len(build.integrations) > 0,
     }
     return {"steps": steps, "percent": round(100 * sum(steps.values()) / len(steps))}

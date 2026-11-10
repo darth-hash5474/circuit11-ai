@@ -31,7 +31,7 @@ def tech_says(reply="What kind of business do you run?", suggestion=None):
 
 # --------------------------------------------------------------------------- the Tech
 def test_tech_prompt_knows_every_part():
-    for part in ("support", "book_meetings", "no_advice", "website_chat", "waitlist-only",
+    for part in ("support", "book_meetings", "no_advice", "share_booking_link", "custom_request",
                  "NOT technical", '"rules" (not guardrails)'):
         assert part in tech.SYSTEM
 
@@ -44,7 +44,7 @@ def test_tech_cleans_suggestions_to_real_parts():
     assert out["base"] == "scheduler" and out["personality"] is None
     assert out["skills"][:3] == ["book_meetings", "send_reminders", "handoff"] and len(out["skills"]) == 6
     assert out["guardrails"][:2] == LOCKED and "made_up" not in out["guardrails"]
-    assert out["integrations"] == ["calendar"] and out["name"] == "Snip"
+    assert out["integrations"] == [] and out["name"] == "Snip"   # the Connections step is retired
 
 
 def test_tech_drops_suggestion_without_a_real_base():

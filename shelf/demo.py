@@ -7,7 +7,7 @@ tiles can light them up. Those signals are filtered in code to parts the build a
 """
 from pydantic import BaseModel, Field
 
-from .catalog import BASES, GUARDRAILS, PERSONALITIES, SKILLS
+from .catalog import BASES, GUARDRAILS, PERSONALITIES, SKILLS, can_hand_off
 from .llm import LLM
 
 
@@ -22,7 +22,7 @@ class DemoReply(BaseModel):
                                     "the team (the customer asked for one, the topic is on the never-answer list, "
                                     "or you can't help safely)")
     escalation_reason: str = Field(default="", description="when escalating: customer_request, restricted_topic, "
-                                   "low_confidence, or policy_rule; otherwise empty")
+                                   "low_confidence, policy_rule, or custom_request; otherwise empty")
     escalation_summary: str = Field(default="", description="when escalating: one sentence for staff about what "
                                     "the customer needs; otherwise empty")
 
@@ -34,6 +34,19 @@ GUARDRAIL_RULES = {
     "handoff_when_unsure": "If you're not sure, say so and offer to connect them with a person instead of guessing.",
     "approval": "Never say an email or message was sent; say you've drafted it for the owner's approval.",
     "no_advice": "Never give medical, legal, or financial advice; suggest a qualified professional.",
+}
+
+
+SKILL_RULES = {
+    "share_booking_link": "give the customer the booking page link from the business info, exactly as written. "
+                          "Never invent or alter a link; if there isn't one in the info, say you'll pass the request to the team.",
+    "share_payment_link": "give the customer the payment link from the business info, exactly as written. Never ask for "
+                          "or accept card numbers, bank details, or passwords in the chat, and never invent a link.",
+    "meeting_notes": "when the customer pastes meeting notes, reply with a short summary and a bulleted list of action "
+                     "items with owners and dates only if the notes name them. Don't add anything the notes don't say.",
+    "custom_request": "when someone asks for something you can't do (connecting another app, a custom feature, a "
+                      "project), ask 2 or 3 short questions about what they need, then set escalate_to_human with "
+                      "reason custom_request and tell them a person will follow up (use the reply time in the business info if there is one).",
 }
 
 
@@ -49,13 +62,14 @@ def system_prompt(build: dict, live: bool = False, restricted_topics: list[str] 
 
     parts = [
         f"You are {name}, an AI {base.name.lower()} for a small business ({base.tagline.lower()}).",
-        *((LIVE_RULES + (LIVE_HANDOFF if "handoff" in build.get("skills", []) else LIVE_NO_HANDOFF)) if live else
+        *((LIVE_RULES + (LIVE_HANDOFF if can_hand_off(build.get("skills", [])) else LIVE_NO_HANDOFF)) if live else
           ["This is a test drive in DeskFlyAI: the business owner is playing the role of a customer."]),
         (f"Personality: {persona.name.lower()}. {persona.voice or persona.description}" if persona
          else "Personality: clear, warm, and helpful."),
         ("Skills you have (you can't take actions yet: explain the next step instead, never claim it's done):" if live
          else "Skills you have (actions are simulated in this demo: say what you would do, never claim it's done):"),
         *([f"- {s.id}: {s.name}, {s.description}" for s in skills] or ["- (none yet: answer questions only)"]),
+        *[f"  How to use {sid}: {SKILL_RULES[sid]}" for sid in build.get("skills", []) if sid in SKILL_RULES],
         "Rules you never break:",
         *[f"- {g.id}: {GUARDRAIL_RULES.get(g.id, g.description)}" for g in rails],
         *[f"- owner rule: {str(rule)[:300]}" for rule in build.get("custom_rules", [])],
@@ -128,7 +142,7 @@ ESCALATE_TOOL = (
     "summary) when the customer asks for a person, the topic is on the never-answer list, the question needs "
     "legal, medical, or financial judgment, or you can't help safely. Never pretend to be a person."
 )
-ESCALATION_REASONS = ("customer_request", "restricted_topic", "low_confidence", "policy_rule")
+ESCALATION_REASONS = ("customer_request", "restricted_topic", "low_confidence", "policy_rule", "custom_request")
 
 
 def demo_reply(build: dict, messages: list[dict], llm: LLM, live: bool = False,

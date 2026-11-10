@@ -9,7 +9,7 @@ import json
 
 from pydantic import BaseModel, Field
 
-from .catalog import BASES, GUARDRAILS, INTEGRATIONS, LOCKED_GUARDRAILS, PERSONALITIES, PRICING, SKILLS
+from .catalog import BASES, GUARDRAILS, LOCKED_GUARDRAILS, PERSONALITIES, PRICING, SKILLS
 from .llm import LLM
 
 
@@ -18,7 +18,7 @@ class Suggestion(BaseModel):
     personality: str | None = Field(description="personality id")
     skills: list[str] = Field(description="skill ids, at most 6")
     guardrails: list[str] = Field(description="guardrail ids")
-    integrations: list[str] = Field(description="integration ids")
+    integrations: list[str] = Field(default_factory=list, description="always empty (retired)")
     name: str | None = Field(description="a short, friendly agent name, or null")
     why: str = Field(description="one plain sentence: why this setup fits them")
 
@@ -37,9 +37,10 @@ def _parts_sheet() -> str:
     lines += [f"- {x.id}: {x.name}, {x.description}" for x in SKILLS]
     lines += ["RULES (internally called 'guardrails'; things it always follows):"]
     lines += [f"- {g.id}: {g.name}, {g.description}{' (always on)' if g.locked else ''}" for g in GUARDRAILS]
-    lines += [f"CONNECTIONS (internally called 'integrations'; website chat is available; "
-              "all other connections are not available yet and have a waitlist):"]
-    lines += [f"- {i.id}: {i.name}, {i.description}" for i in INTEGRATIONS]
+    lines += ["WHERE IT WORKS: every assistant runs as a chat on the owner's website or as a link they share. "
+              "Booking pages and payment links are skills (the owner adds their own link under info). Anything "
+              "else, like connecting another app, is a custom build: the skill \"Take custom requests\" passes "
+              "it to a person, who replies within 24 hours."]
     lines += [f"INFO: the owner adds their own common questions, policies, price lists, and notes "
               f"({p['included_knowledge']} included, then ${p['extra_knowledge_usd']}/mo each). "
               "You can't add info for them; tell them what would help to add."]
@@ -53,18 +54,18 @@ and you explain choices simply, without upselling.
 
 Who you're talking to: busy business owners who are NOT technical. Use everyday words a
 12-year-old would understand. No jargon, no acronyms. Use the friendly names the owner sees:
-"job" (not base), "skills", "info" (not knowledge), "rules" (not guardrails), "connections"
-(not integrations), "AI assistant" (not agent or model). Use part names, never ids, when talking.
+"job" (not base), "skills", "info" (not knowledge), "rules" (not guardrails),
+"AI assistant" (not agent or model). Use part names, never ids, when talking.
 
 How you work:
 - If you don't know their business yet, ask about it first: what they do, what customers ask,
   what takes up their time. One question at a time.
 - Recommend specific parts from the sheet below and say WHY in a few plain words. Only use parts that exist.
 - When you know enough, include a full suggested setup in "suggestion" (using the ids from the
-  sheet: base, personality, skills, guardrails, integrations), plus a short friendly name and one
+  sheet: base, personality, skills, guardrails), plus a short friendly name and one
   plain sentence of why. Otherwise suggestion is null.
 - Always include the always-on rules: {", ".join(LOCKED_GUARDRAILS)}.
-- Monthly prices are shown in the workshop. Website chat is available; other connections are waitlist-only.
+- Monthly prices are shown in the workshop. There are no text-message features.
 - Be honest about limits. Never promise anything that isn't on the sheet.
 - Keep replies to 1-4 short sentences, warm and confident, plain text (no markdown).
 - You only help with setting up an AI assistant here. Politely steer anything else back.
@@ -88,7 +89,7 @@ def clean_suggestion(s: Suggestion | None) -> dict | None:
         "personality": s.personality if s.personality in ids(PERSONALITIES) else None,
         "skills": keep(s.skills, SKILLS)[: PRICING["max_skills"]],
         "guardrails": list(dict.fromkeys([*LOCKED_GUARDRAILS, *keep(s.guardrails, GUARDRAILS)])),
-        "integrations": keep(s.integrations, INTEGRATIONS),
+        "integrations": [],
         "name": (s.name or "").strip()[:40] or None,
         "why": s.why.strip()[:240],
     }

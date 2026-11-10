@@ -58,15 +58,20 @@ def test_catalog_uses_business_tier_pricing():
     }
 
 
-def test_unavailable_connections_are_waitlist_only_and_not_charged():
-    b = Build(base="support", integrations=["calendar", "sms", "payments"], guardrails=LOCKED)
-    assert quote(b)["total_usd"] == 29
-    assert quote(Build(base="support", integrations=["website_chat"], guardrails=LOCKED))["total_usd"] == 33
-    statuses = {item.id: item.status for item in c.INTEGRATIONS}
-    assert statuses["website_chat"] == "available"
-    assert all(statuses[item] == "waitlist" for item in ("email", "calendar", "team_chat", "sms", "payments", "webhooks"))
-    assert all("waitlist" in item.description.lower() for item in c.INTEGRATIONS if item.status == "waitlist")
+def test_retired_connections_are_ignored_and_never_charged():
+    """The old "Connections" step is gone. Stored builds may still carry the field; it changes nothing."""
+    for old in (["calendar", "sms", "payments"], ["website_chat"], ["anything"]):
+        b = Build(base="support", integrations=old, guardrails=LOCKED)
+        assert quote(b)["total_usd"] == 29 and validate(b) == []
+    assert "integrations" not in readiness(Build())["steps"]
+    assert not any(item.id == "sms" for item in c.INTEGRATIONS)
 
+
+def test_agent_actions_are_skills_and_links_are_info():
+    skills = {s.id for s in c.SKILLS}
+    assert {"share_booking_link", "share_payment_link", "meeting_notes", "custom_request"} <= skills
+    assert {"booking_link", "payment_link"} <= {k.id for k in c.KNOWLEDGE_TYPES}
+    assert not any("text message" in s.name.lower() or "sms" in s.id for s in c.SKILLS)
 
 def test_empty_build_costs_nothing():
     assert quote(Build()) == {"lines": [], "total_usd": 0}

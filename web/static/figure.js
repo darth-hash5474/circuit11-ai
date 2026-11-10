@@ -62,7 +62,7 @@
     add("stand", `<ellipse cx="130" cy="302" rx="104" ry="22" class="fig-stand"/>
       <ellipse cx="130" cy="296" rx="104" ry="22" class="fig-stand-top"/>`);
     STUDS.forEach((x, i) => {
-      const conn = state.integrations[i];
+      const conn = state.skills[i];
       const c = STUD_COLORS[i % STUD_COLORS.length];
       add(conn ? `stud:${conn}` : `stud-empty:${i}`, conn
         ? `<g><ellipse cx="${x}" cy="296" rx="8" ry="4.5" fill="${c}" class="fig-light"/><ellipse cx="${x}" cy="295" rx="4" ry="2" fill="#fff" opacity=".55"/></g>`

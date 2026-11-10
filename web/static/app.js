@@ -8,10 +8,9 @@ const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const STEPS = [
   { id: "base", label: "Job", title: "Choose its job", help: "What should your AI assistant do? You can change this any time.", kind: "single", source: "bases" },
   { id: "personality", label: "Personality", title: "Give it a personality", help: "How should it sound when it talks to your customers?", kind: "single", source: "personalities" },
-  { id: "skills", label: "Skills", title: "Choose its skills", help: "Pick up to 6 things it can do. The first 2 are included in the price.", kind: "multi", source: "skills" },
+  { id: "skills", label: "Skills", title: "Choose its skills", help: "Pick up to 6 things it can do, like sharing your booking page or taking custom requests. The first 2 are included in the price.", kind: "multi", source: "skills" },
   { id: "knowledge", label: "Info", title: "Teach it about your business", help: "Add the info it needs, like your hours, prices, and policies.", kind: "knowledge" },
   { id: "guardrails", label: "Rules", title: "Set its rules", help: "Rules it always follows. The first two are always on to keep you and your customers safe.", kind: "multi", source: "guardrails" },
-  { id: "integrations", label: "Connections", title: "Choose where it works", help: "Website chat is available now. Join the waitlist for other connections.", kind: "multi", source: "integrations" },
   { id: "box", label: "Review", title: "Review and finish", help: "Look over your AI assistant and get started.", kind: "box" },
 ];
 
@@ -289,8 +288,6 @@ function quote(buildState = state) {
   if (xs) lines.push([`${xs} extra skill${xs > 1 ? "s" : ""}`, xs * p.extra_skill_usd]);
   const xk = Math.max(0, buildState.knowledge.length - p.included_knowledge);
   if (xk) lines.push([`${xk} extra piece${xk > 1 ? "s" : ""} of info`, xk * p.extra_knowledge_usd]);
-  const n = buildState.integrations.filter((id) => id === "website_chat").length;
-  if (n) lines.push([`${n} connection${n > 1 ? "s" : ""}`, n * p.integration_usd]);
   return { lines, total: lines.reduce((sum, [, usd]) => sum + usd, 0) };
 }
 
@@ -299,7 +296,6 @@ function readiness(buildState = state) {
   const steps = {
     base: !!buildState.base, personality: !!buildState.personality, skills: buildState.skills.length > 0,
     knowledge: buildState.knowledge.length > 0, guardrails: locked.every((g) => buildState.guardrails.includes(g)),
-    integrations: buildState.integrations.length > 0,
   };
   const done = Object.values(steps).filter(Boolean).length;
   return { steps, percent: Math.round((100 * done) / Object.keys(steps).length) };
@@ -605,12 +601,6 @@ function renderBin() {
         card = partCard({ id: item.id, name: item.name, description: item.description, iconName: "shield",
           color: "#1AAE7A", pressed: state.guardrails.includes(item.id), disabled: item.locked,
           meta: item.locked ? "Always on" : "" });
-      } else {
-        const websiteChat = item.id === "website_chat";
-        card = partCard({ id: item.id, name: item.name, description: item.description, iconName: item.icon,
-          color: base && base.color, pressed: state.integrations.includes(item.id),
-          meta: websiteChat ? `Available · +$${CAT.pricing.integration_usd}/mo` : "Join the waitlist",
-          metaClass: websiteChat ? "tag-available" : "tag-waitlist" });
       }
       card.addEventListener("click", () => choose(step.source, item));
       box.append(card);
@@ -745,14 +735,6 @@ function choose(source, item) {
     const on = state.guardrails.includes(item.id);
     set({ guardrails: on ? state.guardrails.filter((g) => g !== item.id) : [...state.guardrails, item.id] },
       on ? `Rule off: ${item.name}` : `Rule on: ${item.name}`);
-  } else {
-    if (item.id !== "website_chat") {
-      openWaitlistDialog(item);
-      return;
-    }
-    const on = state.integrations.includes(item.id);
-    set({ integrations: on ? state.integrations.filter((i) => i !== item.id) : [...state.integrations, item.id] },
-      on ? `Removed: ${item.name}` : `Added: ${item.name}`);
   }
 }
 
@@ -844,7 +826,6 @@ function workOrder(sg) {
   row("Personality", names("personalities", sg.personality ? [sg.personality] : []));
   row("Skills", names("skills", sg.skills));
   row("Rules", names("guardrails", sg.guardrails));
-  row("Connections", names("integrations", sg.integrations));
   if (sg.name) row("Name", [sg.name]);
   const apply = document.createElement("button");
   apply.type = "button";
@@ -858,7 +839,7 @@ function workOrder(sg) {
 function applySuggestion(sg) {
   set({
     base: sg.base, personality: sg.personality || state.personality, skills: sg.skills,
-    guardrails: sg.guardrails, integrations: sg.integrations, name: state.name || sg.name || "",
+    guardrails: sg.guardrails, name: state.name || sg.name || "",
   }, "Done! Your assistant is set up. Take a look.");
   if (window.matchMedia("(max-width: 720px)").matches) closeTech();
 }
@@ -1125,7 +1106,7 @@ async function submitWaitlistRequest() {
   try {
     await postJSON("/api/waitlist", {
       email,
-      integration_id: ["sms", "calendar", "payments"].includes(waitlistIntegration.id)
+      integration_id: ["calendar", "payments"].includes(waitlistIntegration.id)
         ? waitlistIntegration.id : "other",
     });
     $("waitlist-dialog").close();
@@ -1148,7 +1129,6 @@ function openBox() {
     ...state.skills.map((id) => find("skills", id).name),
     state.knowledge.length && `${state.knowledge.length} piece${state.knowledge.length > 1 ? "s" : ""} of info`,
     `${state.guardrails.length} rules`,
-    ...state.integrations.map((id) => find("integrations", id).name),
   ].filter(Boolean);
   $("box-includes").replaceChildren(...inc.map((t) => {
     const li = document.createElement("li");

@@ -851,3 +851,20 @@ def test_install_detect_is_rate_limited(tmp_path, monkeypatch):
     monkeypatch.setattr(sitecheck, "fetch_homepage", lambda host: None)
     codes = [env.owner.post("/api/install/detect", json={"url": "mysalon.com"}, headers=H).status_code for _ in range(12)]
     assert codes[:10] == [200] * 10 and codes[10:] == [429, 429]
+
+
+# --------------------------------------------------------------------------- agent actions (skills) and custom requests
+def test_custom_requests_use_the_same_path_as_pass_to_a_person(tmp_path):
+    from shelf.catalog import can_hand_off
+    from shelf.demo import system_prompt
+    assert can_hand_off(["custom_request"]) and can_hand_off(["handoff"]) and not can_hand_off(["answer_faq"])
+    build = {**READY, "skills": ["custom_request", "share_booking_link", "share_payment_link"],
+             "knowledge": [{"type": "booking_link", "label": "Book", "text": "https://cal.example/snip"}]}
+    prompt = system_prompt(build, live=True)
+    assert "How to use share_booking_link" in prompt and "Never invent or alter a link" in prompt
+    assert "never ask for or accept card numbers" in prompt.lower() or "Never ask for" in prompt
+    assert "custom_request" in prompt and "escalate_to_human" in prompt
+    env = Env(tmp_path)
+    key = env.live(env.assistant(build))
+    profile = TestClient(env.app).get(f"/api/public/assistant?key={key}", headers={"origin": SITE}).json()
+    assert profile["messages"] is True            # customers can leave a request, which lands in the owner's inbox
