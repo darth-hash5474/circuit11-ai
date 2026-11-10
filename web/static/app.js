@@ -99,6 +99,11 @@ function showView(view) {
   $("to-shelf").hidden = view !== "workshop";
   $("save-state").hidden = view !== "workshop";
   $("tech-open").hidden = view !== "workshop";
+  if (view !== "workshop") {   // leaving the workshop closes the review card and test drive, so they don't cover the next page
+    $("box-overlay").hidden = true;
+    $("booth").hidden = true;
+    document.body.classList.remove("no-scroll");
+  }
   $("account").hidden = !currentUser || view === "auth";
   $("account-email").textContent = currentUser ? currentUser.email : "";
 }
