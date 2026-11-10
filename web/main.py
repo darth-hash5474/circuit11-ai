@@ -383,6 +383,20 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         live_mode = key.startswith("sk_live_") and os.environ.get("DESKFLYAI_ENABLE_LIVE_BILLING") == "1"
         return bool((test_mode or live_mode) and os.environ.get("STRIPE_WEBHOOK_SECRET") and public_url())
 
+    AGENT_TAX_CODE = "txcd_10105002"   # AI as a service, business use: what a DeskFlyAI assistant is
+
+    def agent_checkout_extras() -> tuple[dict, dict]:
+        """(product_data extras, session extras) for an assistant subscription. Stripe Managed Payments needs a tax
+        code on the product; set DESKFLYAI_MANAGED_PAYMENTS=0 to opt out on an account that doesn't have it."""
+        if os.environ.get("DESKFLYAI_MANAGED_PAYMENTS", "1") == "0":
+            return {}, {"managed_payments": {"enabled": False}}
+        return {"tax_code": AGENT_TAX_CODE}, {"managed_payments": {"enabled": True}}
+
+    def log_stripe_error(where: str, exc: Exception) -> None:
+        """Say why Stripe refused (its own message describes the request, never card or chat data)."""
+        access_log.error("STRIPE CALL FAILED where=%s %s status=%s %s", where, type(exc).__name__,
+                         getattr(exc, "http_status", "-"), str(getattr(exc, "user_message", None) or exc)[:300])
+
     def billing_configured() -> bool:
         return stripe_configured() and (email_sender is not None or resend_configured())
 
@@ -629,8 +643,10 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                 "line_items": items, "metadata": metadata, "subscription_data": {"metadata": metadata},
                 "success_url": f"{public_url()}/console#/w/{wid}/billing?checkout=success",
                 "cancel_url": f"{public_url()}/console#/w/{wid}/billing?checkout=cancelled",
+                "managed_payments": {"enabled": False},   # a hand-built managed assistant isn't an automated product
             })
-        except stripe.StripeError:
+        except stripe.StripeError as exc:
+            log_stripe_error("managed_checkout", exc)
             raise HTTPException(502, "Stripe couldn't start checkout. Please try again later.") from None
         if not getattr(session, "url", None):
             raise HTTPException(502, "Stripe returned an incomplete checkout session.")
@@ -1086,6 +1102,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                         "product_data": {
                             "name": f"DeskFlyAI: {name}",
                             "description": base["tagline"] if base else "Custom AI assistant",
+                            **agent_checkout_extras()[0],
                         },
                     },
                 }],
@@ -1093,8 +1110,10 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                 "subscription_data": {"metadata": metadata},
                 "success_url": f"{public}/app#/shelf?checkout=success",
                 "cancel_url": f"{public}/app#/shelf?checkout=cancelled",
+                **agent_checkout_extras()[1],
             })
-        except stripe.StripeError:
+        except stripe.StripeError as exc:
+            log_stripe_error("assistant_checkout", exc)
             raise HTTPException(502, "Stripe couldn't start checkout. Please try again later.") from None
         session_id = getattr(session, "id", None)
         checkout_url = getattr(session, "url", None)
@@ -1188,6 +1207,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                         "product_data": {
                             "name": f"DeskFlyAI: {name}",
                             "description": base["tagline"] if base else "Custom AI assistant",
+                            **agent_checkout_extras()[0],
                         },
                     },
                 }],
@@ -1195,8 +1215,10 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                 "subscription_data": {"metadata": metadata},
                 "success_url": f"{public}/app#/shelf?checkout=success",
                 "cancel_url": f"{public}/app#/shelf?checkout=cancelled",
+                **agent_checkout_extras()[1],
             }, {"idempotency_key": idempotency_key})
-        except stripe.StripeError:
+        except stripe.StripeError as exc:
+            log_stripe_error("go_live_checkout", exc)
             raise HTTPException(502, "Stripe couldn't start checkout. Please try again later.") from None
         session_id = getattr(session, "id", None)
         checkout_url = getattr(session, "url", None)
