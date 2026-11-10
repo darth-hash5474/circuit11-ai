@@ -380,8 +380,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
 
     def stripe_configured() -> bool:
         key = os.environ.get("STRIPE_SECRET_KEY", "")
-        test_mode = key.startswith("sk_test_")
-        live_mode = key.startswith("sk_live_") and os.environ.get("DESKFLYAI_ENABLE_LIVE_BILLING") == "1"
+        test_mode = key.startswith(("sk_test_", "rk_test_"))     # rk_ = a restricted key, which is the safer choice
+        live_mode = key.startswith(("sk_live_", "rk_live_")) and os.environ.get("DESKFLYAI_ENABLE_LIVE_BILLING") == "1"
         return bool((test_mode or live_mode) and os.environ.get("STRIPE_WEBHOOK_SECRET") and public_url())
 
     AGENT_TAX_CODE = "txcd_10105002"   # AI as a service, business use: what a DeskFlyAI assistant is
@@ -404,7 +404,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         secret = os.environ.get("STRIPE_SECRET_KEY", "")
         if not key.startswith(("pk_test_", "pk_live_")):
             return ""
-        return key if key.startswith("pk_test_") == secret.startswith("sk_test_") else ""   # modes must match
+        return key if key.startswith("pk_test_") == secret.startswith(("sk_test_", "rk_test_")) else ""   # modes must match
 
     def checkout_session_urls(public: str) -> dict:
         """Embedded form on our own /pay page when a publishable key is set; otherwise Stripe's hosted page."""

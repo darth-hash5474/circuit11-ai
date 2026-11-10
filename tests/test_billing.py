@@ -475,3 +475,11 @@ def test_billing_panel_shows_plan_card_and_invoices(billing_app):
                               "url": "https://invoice.stripe.test/i/1"}]
     stranger = TestClient(billing_app.app, base_url="https://testserver")
     assert stranger.get(f"/api/assistants/{aid}/billing-details").status_code == 401
+
+
+@pytest.mark.parametrize("key,expected", [("rk_test_abc", True), ("sk_test_abc", True), ("rk_live_abc", False), ("whsec_x", False)])
+def test_restricted_stripe_keys_are_accepted_like_secret_keys(billing_app, monkeypatch, key, expected):
+    monkeypatch.setenv("STRIPE_SECRET_KEY", key)
+    monkeypatch.setenv("DESKFLYAI_ENABLE_LIVE_BILLING", "0")       # live keys stay off unless this is "1"
+    sent = billing_app.client.post(f"/api/assistants/{billing_app.assistant_id}/go-live", headers=H)
+    assert (sent.status_code == 200) is expected
