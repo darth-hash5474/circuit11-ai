@@ -142,7 +142,7 @@ def test_stripe_webhooks_control_activation_and_billing_portal(billing_app):
     portal = c.post(f"/api/assistants/{aid}/billing-portal", headers=H)
     assert portal.status_code == 200 and portal.json()["url"] == "https://billing.stripe.test/portal"
     assert billing_app.portal_calls == [{
-        "customer": "cus_test_123", "return_url": "https://deskflyai.example/#/shelf",
+        "customer": "cus_test_123", "return_url": "https://deskflyai.example/app#/shelf",
     }]
 
     canceled = signed_event(c, "customer.subscription.deleted", {
