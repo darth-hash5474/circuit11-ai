@@ -38,8 +38,10 @@ def billing_app(tmp_path, monkeypatch):
     def create_checkout(params, options=None):
         checkout_calls.append(params)
         checkout_options.append(options)
+        embedded = params.get("ui_mode") == "embedded_page"     # Stripe gives an embedded session no url
         return SimpleNamespace(
-            id="cs_test_123", url="https://checkout.stripe.test/session", expires_at=int(time.time()) + 3600,
+            id="cs_test_123", url=None if embedded else "https://checkout.stripe.test/session",
+            expires_at=int(time.time()) + 3600,
         )
 
     def create_portal(params):
@@ -50,7 +52,8 @@ def billing_app(tmp_path, monkeypatch):
 
     stripe_client = SimpleNamespace(v1=SimpleNamespace(
         checkout=SimpleNamespace(sessions=SimpleNamespace(
-            create=create_checkout, expire=lambda sid: money_calls.append(("expire", sid)))),
+            create=create_checkout, expire=lambda sid: money_calls.append(("expire", sid)),
+            retrieve=lambda sid: SimpleNamespace(client_secret="cs_test_123_secret_abc", status="open"))),
         billing_portal=SimpleNamespace(sessions=SimpleNamespace(create=create_portal)),
         subscriptions=SimpleNamespace(cancel=lambda sid: money_calls.append(("cancel", sid))),
         charges=SimpleNamespace(list=lambda params: SimpleNamespace(data=[SimpleNamespace(id="ch_dup")])),
@@ -389,3 +392,57 @@ def test_the_same_link_event_twice_changes_nothing(billing_app):
     assert pay_link(c, "cs_link_1").json() == {"received": True, "duplicate": True}
     signed_event(c, "checkout.session.async_payment_succeeded", link_session("cs_link_1"), event_id="evt_async_again")
     assert billing_app.money_calls == []
+
+
+# --------------------------------------------------------------------------- embedded checkout page
+def start_checkout(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    c.post(f"/api/assistants/{aid}/go-live", headers=H)
+    code = billing_app.emails[-1][2]
+    return c.post(f"/api/assistants/{aid}/go-live/verify", json={"code": code}, headers=H)
+
+
+def test_without_a_publishable_key_checkout_stays_on_the_hosted_page(billing_app, monkeypatch):
+    monkeypatch.delenv("STRIPE_PUBLISHABLE_KEY", raising=False)
+    started = start_checkout(billing_app)
+    assert started.json()["checkout_url"] == "https://checkout.stripe.test/session"
+    params = billing_app.checkout_calls[0]
+    assert "ui_mode" not in params and params["success_url"].endswith("checkout=success")
+
+
+def test_embedded_checkout_uses_our_own_pay_page(billing_app, monkeypatch):
+    monkeypatch.setenv("STRIPE_PUBLISHABLE_KEY", "pk_test_abc123")
+    c, aid = billing_app.client, billing_app.assistant_id
+    started = start_checkout(billing_app)
+    assert started.status_code == 200 and started.json()["checkout_url"] == f"/pay/{aid}"
+    params = billing_app.checkout_calls[0]
+    assert params["ui_mode"] == "embedded_page" and params["return_url"].endswith("checkout=success")
+    assert "success_url" not in params and params["managed_payments"] == {"enabled": True}
+    assert params["line_items"][0]["price_data"]["product_data"]["tax_code"] == "txcd_10105002"
+
+    page = c.get(f"/pay/{aid}")
+    assert page.status_code == 200 and "Snip" in page.text and 'data-key="pk_test_abc123"' in page.text
+    csp = page.headers["content-security-policy"]
+    assert "https://js.stripe.com" in csp and "frame-src" in csp and "unsafe-eval" not in csp
+
+    secret = c.post(f"/api/assistants/{aid}/checkout-secret", headers=H)
+    assert secret.status_code == 200 and secret.json() == {"client_secret": "cs_test_123_secret_abc"}
+    # a reload during the open checkout reuses the same session
+    again = c.post(f"/api/assistants/{aid}/go-live/verify",
+                   json={"code": billing_app.emails[-1][2]}, headers=H)
+    assert again.json()["checkout_url"] == f"/pay/{aid}" and len(billing_app.checkout_calls) == 1
+
+
+def test_pay_page_needs_a_login_and_an_open_checkout(billing_app, monkeypatch):
+    monkeypatch.setenv("STRIPE_PUBLISHABLE_KEY", "pk_test_abc123")
+    c, aid = billing_app.client, billing_app.assistant_id
+    assert c.get(f"/pay/{aid}").status_code == 410                      # nothing started yet
+    assert c.post(f"/api/assistants/{aid}/checkout-secret", headers=H).status_code == 409
+    stranger = TestClient(billing_app.app, base_url="https://testserver")
+    assert stranger.get(f"/pay/{aid}", follow_redirects=False).status_code == 303
+    assert stranger.post(f"/api/assistants/{aid}/checkout-secret", headers=H).status_code == 401
+
+
+def test_a_publishable_key_from_the_wrong_mode_is_ignored(billing_app, monkeypatch):
+    monkeypatch.setenv("STRIPE_PUBLISHABLE_KEY", "pk_live_abc123")     # secret key is sk_test_
+    assert start_checkout(billing_app).json()["checkout_url"] == "https://checkout.stripe.test/session"

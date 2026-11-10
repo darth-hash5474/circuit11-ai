@@ -295,6 +295,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     install_email_limits = RateLimiter(per_window=5, window_s=600, per_day=20)   # instruction emails per account
     install_detect_limits = RateLimiter(per_window=10, window_s=600, per_day=60)  # website look-ups per account
     checkout_limits = RateLimiter(per_window=5, window_s=600, per_day=20)
+    secret_limits = RateLimiter(per_window=30, window_s=600, per_day=300)
     waitlist_limits = RateLimiter(per_window=5, window_s=3600, per_day=15)
     go_live_verify_limits = RateLimiter(per_window=10, window_s=600, per_day=30)
     demo_site_limits = RateLimiter(per_window=12, window_s=600, per_day=60)
@@ -396,6 +397,21 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         """Say why Stripe refused (its own message describes the request, never card or chat data)."""
         access_log.error("STRIPE CALL FAILED where=%s %s status=%s %s", where, type(exc).__name__,
                          getattr(exc, "http_status", "-"), str(getattr(exc, "user_message", None) or exc)[:300])
+
+    def publishable_key() -> str:
+        """The pk_ key for the embedded payment form. Empty means: use Stripe's own hosted page instead."""
+        key = os.environ.get("STRIPE_PUBLISHABLE_KEY", "").strip()
+        secret = os.environ.get("STRIPE_SECRET_KEY", "")
+        if not key.startswith(("pk_test_", "pk_live_")):
+            return ""
+        return key if key.startswith("pk_test_") == secret.startswith("sk_test_") else ""   # modes must match
+
+    def checkout_session_urls(public: str) -> dict:
+        """Embedded form on our own /pay page when a publishable key is set; otherwise Stripe's hosted page."""
+        if publishable_key():
+            return {"ui_mode": "embedded_page", "return_url": f"{public}/app#/shelf?checkout=success"}
+        return {"success_url": f"{public}/app#/shelf?checkout=success",
+                "cancel_url": f"{public}/app#/shelf?checkout=cancelled"}
 
     def billing_configured() -> bool:
         return stripe_configured() and (email_sender is not None or resend_configured())
@@ -690,10 +706,11 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["Referrer-Policy"] = "same-origin"
-        resp.headers["Content-Security-Policy"] = (
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-            "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-        )
+        if "Content-Security-Policy" not in resp.headers:   # the /pay page sets its own (it embeds Stripe)
+            resp.headers["Content-Security-Policy"] = (
+                "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+                "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+            )
         return resp
 
     def home_context() -> dict:
@@ -1108,15 +1125,14 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                 }],
                 "metadata": metadata,
                 "subscription_data": {"metadata": metadata},
-                "success_url": f"{public}/app#/shelf?checkout=success",
-                "cancel_url": f"{public}/app#/shelf?checkout=cancelled",
+                **checkout_session_urls(public),
                 **agent_checkout_extras()[1],
             })
         except stripe.StripeError as exc:
             log_stripe_error("assistant_checkout", exc)
             raise HTTPException(502, "Stripe couldn't start checkout. Please try again later.") from None
         session_id = getattr(session, "id", None)
-        checkout_url = getattr(session, "url", None)
+        checkout_url = getattr(session, "url", None) or (f"/pay/{body.assistant_id}" if publishable_key() else None)
         expires_at = getattr(session, "expires_at", None) or (time.time() + 3600)
         if not session_id or not checkout_url:
             raise HTTPException(502, "Stripe returned an incomplete checkout session.")
@@ -1213,20 +1229,115 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                 }],
                 "metadata": metadata,
                 "subscription_data": {"metadata": metadata},
-                "success_url": f"{public}/app#/shelf?checkout=success",
-                "cancel_url": f"{public}/app#/shelf?checkout=cancelled",
+                **checkout_session_urls(public),
                 **agent_checkout_extras()[1],
             }, {"idempotency_key": idempotency_key})
         except stripe.StripeError as exc:
             log_stripe_error("go_live_checkout", exc)
             raise HTTPException(502, "Stripe couldn't start checkout. Please try again later.") from None
         session_id = getattr(session, "id", None)
-        checkout_url = getattr(session, "url", None)
+        checkout_url = getattr(session, "url", None) or (f"/pay/{aid}" if publishable_key() else None)
         expires_at = getattr(session, "expires_at", None) or (time.time() + 3600)
         if not session_id or not checkout_url:
             raise HTTPException(502, "Stripe returned an incomplete checkout session.")
         db.save_checkout(user["id"], aid, session_id, checkout_url, float(expires_at), amount_cents)
         return {"checkout_url": checkout_url}
+
+    PAY_CSP = ("default-src 'self'; script-src 'self' https://js.stripe.com; "
+               "style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.stripe.com; "
+               "connect-src 'self' https://api.stripe.com https://checkout.stripe.com https://merchant-ui-api.stripe.com; "
+               "frame-src https://js.stripe.com https://checkout.stripe.com https://hooks.stripe.com; "
+               "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+    @app.get("/pay/{aid}", response_class=HTMLResponse)
+    def pay_page(request: Request, aid: str):
+        """Our own checkout page. Stripe's payment form is embedded in it; card details never touch this server."""
+        user = current_user(request)
+        if user is None:
+            return Response(status_code=303, headers={"Location": "/app#/login"})
+        item = db.get_assistant(user["id"], aid)
+        billing = db.billing_for(user["id"], aid) if item else None
+        ready = bool(item and publishable_key() and billing and billing["status"] == "checkout_pending"
+                     and billing["checkout_expires_at"] and billing["checkout_expires_at"] > time.time())
+        build = Build(**item["build"]) if item else None
+        base = next((b for b in catalog()["bases"] if build and b["id"] == build.base), None)
+        resp = templates.TemplateResponse(request, "pay.html", {
+            "ready": ready, "aid": aid, "key": publishable_key(),
+            "name": (build.name.strip() if build else "") or "Your assistant",
+            "tagline": base["tagline"] if base else "",
+            "amount": f"{(billing['amount_cents'] or 0) / 100:,.0f}" if billing else "",
+            "email": user["email"],
+            "lines": [line for line in quote(build).get("lines", [])] if build else [],
+        }, status_code=200 if ready else 410)
+        resp.headers["Content-Security-Policy"] = PAY_CSP
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.post("/api/assistants/{aid}/checkout-secret")
+    def checkout_secret(request: Request, aid: str):
+        user = require_user(request)
+        managed_item(user, aid)
+        if not publishable_key():
+            raise HTTPException(503, "Embedded checkout isn't configured.")
+        if not secret_limits.allow(f"user:{user['id']}"):
+            raise HTTPException(429, "Too many attempts. Please wait a few minutes.")
+        billing = db.billing_for(user["id"], aid)
+        if not billing or billing["status"] != "checkout_pending" or not billing["checkout_session_id"] \
+                or not billing["checkout_expires_at"] or billing["checkout_expires_at"] <= time.time():
+            raise HTTPException(409, "This checkout has expired. Go back to your shelf and start again.")
+        import stripe
+        try:
+            session = make_stripe_client().v1.checkout.sessions.retrieve(billing["checkout_session_id"])
+        except stripe.StripeError as exc:
+            log_stripe_error("checkout_secret", exc)
+            raise HTTPException(502, "Stripe couldn't load the payment form. Please try again.") from None
+        secret = getattr(session, "client_secret", None)
+        if getattr(session, "status", None) != "open" or not secret:
+            raise HTTPException(409, "This checkout is no longer open. Go back to your shelf and start again.")
+        return {"client_secret": secret}
+
+    @app.get("/api/assistants/{aid}/billing-details")
+    def billing_details(request: Request, aid: str):
+        """What the billing panel shows: plan, next charge, card on file, recent invoices. Best effort from Stripe."""
+        user = require_user(request)
+        item = managed_item(user, aid)
+        billing = db.billing_for(user["id"], aid) or {}
+        out = {"name": item["build"].get("name") or "Assistant", "status": billing.get("status") or "inactive",
+               "amount_cents": billing.get("amount_cents"), "paid_via": billing.get("paid_via"),
+               "next_charge": None, "cancel_at_period_end": False, "card": None, "invoices": [],
+               "can_manage": bool(billing.get("stripe_customer_id")), "stripe_ok": True}
+        if not (stripe_configured() and billing.get("stripe_subscription_id")):
+            out["stripe_ok"] = bool(not billing.get("stripe_subscription_id"))
+            return out
+
+        def field(obj, key, default=None):
+            if isinstance(obj, dict):
+                return obj.get(key, default)
+            return getattr(obj, key, default)
+
+        client = make_stripe_client()
+        try:
+            sub = client.v1.subscriptions.retrieve(
+                billing["stripe_subscription_id"], {"expand": ["default_payment_method"]})
+            end = field(sub, "current_period_end")
+            if end is None:
+                items = field(field(sub, "items"), "data") or []
+                end = field(items[0], "current_period_end") if items else None
+            out["next_charge"] = end
+            out["cancel_at_period_end"] = bool(field(sub, "cancel_at_period_end"))
+            card = field(field(sub, "default_payment_method"), "card")
+            if card:
+                out["card"] = {"brand": field(card, "brand"), "last4": field(card, "last4"),
+                               "exp_month": field(card, "exp_month"), "exp_year": field(card, "exp_year")}
+            listed = client.v1.invoices.list({"subscription": billing["stripe_subscription_id"], "limit": 6})
+            out["invoices"] = [
+                {"date": field(inv, "created"), "amount_cents": field(inv, "amount_paid") or field(inv, "total"),
+                 "status": field(inv, "status"), "url": field(inv, "hosted_invoice_url")}
+                for inv in (field(listed, "data") or [])]
+        except Exception as exc:    # the panel still opens with what we know; Stripe's own page is one click away
+            log_stripe_error("billing_details", exc)
+            out["stripe_ok"] = False
+        return out
 
     @app.post("/api/assistants/{aid}/billing-portal")
     def billing_portal(request: Request, aid: str):
@@ -1241,7 +1352,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         try:
             session = make_stripe_client().v1.billing_portal.sessions.create({
                 "customer": billing["stripe_customer_id"],
-                "return_url": f"{public_url()}/#/shelf",
+                "return_url": f"{public_url()}/app#/shelf",
             })
         except stripe.StripeError:
             raise HTTPException(502, "Stripe couldn't open billing management. Please try again later.") from None
