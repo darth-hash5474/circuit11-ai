@@ -104,3 +104,8 @@ def test_bookings_and_orders_stay_separate():
     assert "booking" not in SKILL_RULES["orders"]
     assert "appointment reminder" in SKILL_RULES["drafting"]
     assert "orders" in next(b for b in c.BASES if b.id == "support").suggested_skills
+
+
+def test_orders_rule_picks_the_payment_link_by_label():
+    from shelf.demo import SKILL_RULES
+    assert "whose label matches" in SKILL_RULES["orders"] and "ask which one" in SKILL_RULES["orders"]
