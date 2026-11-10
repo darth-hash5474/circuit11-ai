@@ -312,7 +312,10 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 
-    def ai_available(task: str = "test_drive") -> bool:
+    from shelf.publishing import exempt_daily_usd
+    exempt_ledger = SpendLedger(ledger.path.with_name("spend-exempt.db"), exempt_daily_usd())   # its own allowance
+
+    def ai_available(task: str = "test_drive", exempt: bool = False) -> bool:
         if llm_factory is None and not os.environ.get("ANTHROPIC_API_KEY"):
             return False
         if llm_factory is None:
@@ -321,6 +324,16 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                 alerts.notify(f"AI model configuration:{env_name}", "An AI model isn't configured",
                               f"Set {env_name} or the legacy DESKFLYAI_MODEL.")
                 return False
+        if exempt:   # an exempt assistant only answers to its own allowance, never the shared one
+            try:
+                exempt_ledger.check(request_reserve_usd())
+            except BudgetExceeded:
+                alerts.notify(f"exempt-budget:{exempt_ledger.today()}", "An exempt assistant hit its daily allowance",
+                              f"An assistant listed in DESKFLYAI_EXEMPT_AGENTS reached its daily limit "
+                              f"(${exempt_ledger.limit:.2f}, DESKFLYAI_EXEMPT_DAILY_USD). It resumes at midnight UTC. "
+                              "If this much traffic is expected, raise the allowance.")
+                return False
+            return True
         try:
             ledger.check(request_reserve_usd())
         except BudgetExceeded:
@@ -344,13 +357,13 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             raise LLMError("the account AI budget must be a non-negative amount")
         return limit
 
-    def make_llm() -> LLM:
+    def make_llm(exempt: bool = False) -> LLM:
         if llm_factory:
             return llm_factory()
         if "client" not in shared:
             import anthropic
             shared["client"] = anthropic.Anthropic(timeout=60.0, max_retries=0)
-        return ClaudeLLM(budget=ledger, client=shared["client"])
+        return ClaudeLLM(budget=exempt_ledger if exempt else ledger, client=shared["client"])
 
     def public_url() -> str | None:
         value = os.environ.get("DESKFLYAI_PUBLIC_URL", "").strip().rstrip("/")
@@ -475,7 +488,17 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     app.state.inbox, app.state.evals, app.state.notifier = inbox, evals, notifier
 
     def run_customer(pub: dict, kind: str, operation):
-        """A customer-facing AI reply: reserves a workspace credit, applies limits and spend ceilings."""
+        """A customer-facing AI reply: reserves a workspace credit, applies limits and spend ceilings.
+
+        An assistant the operator exempted (DESKFLYAI_EXEMPT_AGENTS) skips the credit and the shared budgets, so
+        other use of the account can't stop it. It keeps its own daily allowance, and its spend is still logged."""
+        if pubs.exempt(pub["assistant_id"]):
+            return execute_logged(
+                db, None, pub["assistant_id"], f"{kind}:{pub['assistant_id']}:{secrets.token_urlsafe(18)}", kind,
+                user_daily_budget_usd(), lambda: make_llm(exempt=True), operation, request_reserve_usd(),
+                on_usage=lambda cost: pubs.add_spend(pub["assistant_id"], cost), workspace_id=None,
+                meter_credits=False,
+            )
         return execute_logged(
             db, pub["user_id"], pub["assistant_id"],
             f"{kind}:{pub['assistant_id']}:{secrets.token_urlsafe(18)}", kind, user_daily_budget_usd(), make_llm,

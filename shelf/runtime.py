@@ -122,7 +122,7 @@ class ChatRuntime:
                 return status, payload
             return status, {**payload, **base, "handoff": True, "ask_contact": not has_contact, "handoff_note": note}
 
-        if not self.ai_ready("live_chat"):
+        if not (self.ai_ready("live_chat", True) if self.pubs.exempt(aid) else self.ai_ready("live_chat")):
             return fail(503, {"error": UNAVAILABLE})
         if self.pubs.over_daily_cap(aid):
             return fail(429, {"error": "The assistant has answered a lot of questions today. Please try again "
@@ -217,7 +217,7 @@ class ChatRuntime:
         """Draft an email reply for a customer who left a message. approve_first (or any risk) holds it."""
         wid, aid = pub["workspace_id"], pub["assistant_id"]
         agent = self.inbox.agent(wid, aid)
-        if not agent or not self.ai_ready("live_chat"):
+        if not agent or not (self.ai_ready("live_chat", True) if self.pubs.exempt(aid) else self.ai_ready("live_chat")):
             return None
         rules = self.inbox.risk_rules_for_agent(aid)
         restricted = [", ".join(rule_phrases(r)) for r in rules if r["mode"] == "escalate" and rule_phrases(r)]

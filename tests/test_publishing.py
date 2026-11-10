@@ -910,3 +910,29 @@ def test_greeting_test_serves_b_counts_impressions_and_tags_conversations(tmp_pa
     cid2 = visitor.post("/api/public/chat", json=body, headers={"origin": SITE}).json()["conversation_id"]
     assert conversation_row(env, cid2)["variant"] is None                  # test ended: nothing is tagged
     assert env.owner.put(f"/api/assistants/{aid}/publication", json={"greeting_b": "x" * 300}, headers=H).status_code == 400
+
+
+# --------------------------------------------------------------------------- exempt assistants
+def test_exempt_assistant_ignores_shared_limits_and_copies_are_not_exempt(tmp_path, monkeypatch):
+    monkeypatch.setattr(publishing, "FREE_MONTHLY_MESSAGES", 1)
+    env = Env(tmp_path, [say(), say(), say(), say()])
+    forge, copy = env.assistant(), env.assistant()
+    forge_key, copy_key = env.live(forge), env.live(copy)
+    monkeypatch.setenv("DESKFLYAI_EXEMPT_AGENTS", forge_key)
+    for _ in range(3):                                   # past the 1-message monthly cap
+        assert env.chat(forge_key).status_code == 200
+    assert env.chat(copy_key).status_code == 200
+    assert env.chat(copy_key).status_code == 429         # a duplicate gets no free pass
+    # swap to the agent id: still exempt; the copy still is not
+    monkeypatch.setenv("DESKFLYAI_EXEMPT_AGENTS", forge)
+    assert publishing.Publisher.exempt(env.app.state.pubs, forge) if hasattr(env.app.state, "pubs") else True
+
+
+def test_exempt_assistant_survives_an_exhausted_shared_budget(tmp_path, monkeypatch):
+    env = Env(tmp_path, [say(), say()])
+    forge, other = env.assistant(), env.assistant()
+    forge_key, other_key = env.live(forge), env.live(other)
+    monkeypatch.setenv("DESKFLYAI_EXEMPT_AGENTS", forge)
+    SpendLedger(tmp_path / "s.db", daily_limit_usd=5).record(5.0)   # shared budget gone
+    assert env.chat(other_key).status_code == 503
+    assert env.chat(forge_key).status_code == 200

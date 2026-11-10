@@ -20,6 +20,7 @@ protection against abuse. Customer questions and replies are kept for 30 days so
 see what people ask (QUESTION_LOG_DAYS), then deleted.
 """
 import json
+import math
 import os
 import re
 import secrets
@@ -37,6 +38,24 @@ MAX_SITE_RULES = 25         # whole sites, *.wildcards, and single pages togethe
 CONSENT_WINDOW_S = 30 * 60       # an email confirmation is good for 30 minutes
 # Each live assistant's own daily AI spending limit, so one busy (or abused) website can't use up the
 # whole service's daily budget. Roughly 20 replies a day on free, 150 on paid, at current prices.
+EXEMPT_MONTHLY_MESSAGES = 10_000_000   # "no monthly limit" for assistants the operator exempts
+
+
+def exempt_agents() -> set[str]:
+    """Assistants the operator keeps free and always on (DESKFLYAI_EXEMPT_AGENTS): a comma list of agent ids or site keys."""
+    return {part.strip() for part in os.environ.get("DESKFLYAI_EXEMPT_AGENTS", "").split(",") if part.strip()}
+
+
+def exempt_daily_usd() -> float:
+    """The most one exempt assistant may spend a day. It has its own allowance, so other people's use can't
+    take it down, and a runaway visitor can't empty the account."""
+    try:
+        amount = float(os.environ.get("DESKFLYAI_EXEMPT_DAILY_USD") or 5.0)
+    except ValueError:
+        return 5.0
+    return amount if math.isfinite(amount) and amount > 0 else 5.0
+
+
 FREE_DAILY_USD = float(os.environ.get("DESKFLYAI_ASSISTANT_DAILY_USD_FREE") or 0.25)
 PAID_DAILY_USD = float(os.environ.get("DESKFLYAI_ASSISTANT_DAILY_USD_PAID") or 2.00)
 QUESTION_LOG_DAYS = 30           # customer questions are kept this long, then deleted
@@ -381,7 +400,20 @@ class Publisher:
             self.store.log_audit(user_id, workspace_id, "assistant.unpublished", "assistant", aid)
         return cur.rowcount == 1
 
+    def exempt(self, aid: str) -> bool:
+        """True for an assistant listed in DESKFLYAI_EXEMPT_AGENTS (by agent id or by its site key)."""
+        listed = exempt_agents()
+        if not listed:
+            return False
+        if aid in listed:
+            return True
+        with self._conn() as c:
+            row = c.execute("SELECT site_key FROM publications WHERE assistant_id = ?", (aid,)).fetchone()
+        return bool(row and row["site_key"] in listed)
+
     def monthly_limit(self, aid: str) -> int:
+        if self.exempt(aid):
+            return EXEMPT_MONTHLY_MESSAGES
         with self._conn() as c:
             paid = c.execute("SELECT 1 FROM assistant_billing WHERE assistant_id = ? AND status = 'active'", (aid,)).fetchone()
         return PAID_MONTHLY_MESSAGES if paid else FREE_MONTHLY_MESSAGES
@@ -525,6 +557,8 @@ class Publisher:
 
     # ----------------------------------------------------------------- per-assistant daily spending
     def daily_cap_usd(self, aid: str) -> float:
+        if self.exempt(aid):
+            return exempt_daily_usd()
         return PAID_DAILY_USD if self.monthly_limit(aid) == PAID_MONTHLY_MESSAGES else FREE_DAILY_USD
 
     def spent_today(self, aid: str, now: float | None = None) -> float:
