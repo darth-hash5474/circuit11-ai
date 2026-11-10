@@ -46,7 +46,7 @@ SKILL_RULES = {
                 "team will confirm, never that it's booked. If the business info has a booking page link, give it exactly as "
                 "written and never invent or alter a link.",
     "orders": "for an order request, collect what they want, how many, and their contact; never say it's placed. If the business "
-              "info has payment links, give the one whose label matches what they are paying for, exactly as written (if several could "
+              "info has payment links (one item may list several, one per line), give the one that matches what they are paying for, exactly as written (if several could "
               "fit, ask which one they mean), never invent one, and never ask for or accept card numbers, "
               "bank details, or passwords in the chat. When asked, write a payment reminder or renewal notice for the owner to "
               "review; you can't send it.",
