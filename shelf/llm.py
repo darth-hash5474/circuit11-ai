@@ -15,6 +15,7 @@ Config (environment):
   DESKFLYAI_DAILY_BUDGET_USD   default 3.00
   DESKFLYAI_DATA_DIR           where spend.db lives (default ./data)
 """
+import logging
 import os
 import math
 import secrets
@@ -28,6 +29,14 @@ from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parent.parent
 T = TypeVar("T", bound=BaseModel)
+
+ai_log = logging.getLogger("deskflyai.access")   # same stream as the request log, so `fly logs` shows why a reply failed
+
+
+def _why(exc: Exception) -> str:
+    """The provider's own explanation of a failure (status + its message). It describes the request, not the chat."""
+    return f"{type(exc).__name__} status={getattr(exc, 'status_code', '-')} {str(getattr(exc, 'message', exc))[:300]}"
+
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # USD per million tokens. Unknown models use the highest known rate so cost is not understated.
@@ -260,15 +269,20 @@ class ClaudeLLM:
             self.last_cost = call_cost(self.last_model, resp.usage)
             self.budget.settle(reservation_id, self.last_cost)
             settled = True
-        except a.AuthenticationError:
+        except a.AuthenticationError as exc:
+            ai_log.error("AI CALL FAILED model=%s %s", model, _why(exc))
             raise LLMError("the AI key is missing or invalid") from None
-        except a.RateLimitError:
+        except a.RateLimitError as exc:
+            ai_log.error("AI CALL FAILED model=%s %s", model, _why(exc))
             raise LLMError("the AI is busy; try again in a minute") from None
         except a.APIStatusError as exc:
+            ai_log.error("AI CALL FAILED model=%s %s", model, _why(exc))
             raise LLMError(f"AI error {exc.status_code}") from None
-        except a.APITimeoutError:
+        except a.APITimeoutError as exc:
+            ai_log.error("AI CALL FAILED model=%s %s", model, _why(exc))
             raise LLMTimeout("the AI request exceeded its time limit") from None
-        except a.APIConnectionError:
+        except a.APIConnectionError as exc:
+            ai_log.error("AI CALL FAILED model=%s %s", model, _why(exc))
             raise LLMError("couldn't reach the AI") from None
         finally:
             if not settled:
