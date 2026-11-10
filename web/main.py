@@ -528,6 +528,11 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             notifier.held_reminder(item["workspace_id"], item["id"], item["name"])
             inbox.mark_sla_notified(item["id"])
 
+    def ticket_reminders() -> None:
+        for ticket in inbox.overdue_tickets():
+            notifier.ticket_overdue(ticket["workspace_id"], ticket, inbox.settings(ticket["workspace_id"])["name"])
+            inbox.mark_ticket_notified(ticket["id"])
+
     def billing_grace() -> None:
         for wid in inbox.downgrade_after_grace():
             notifier.owner_notice(wid, "Your managed plan was downgraded",
@@ -538,6 +543,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     maintenance = Maintenance(notifier, {
         "retention": (3600, inbox.purge_expired),
         "held_reminders": (300, held_reminders),
+        "ticket_reminders": (900, ticket_reminders),
         "billing_grace": (3600, billing_grace),
         "eval_reruns": (300, rerun_stale_evals),
     })

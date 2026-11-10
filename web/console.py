@@ -39,6 +39,12 @@ class SettingsIn(BaseModel):
     held_sla_minutes: int | None = None
 
 
+class TicketIn(BaseModel):
+    stage: Literal["new", "contacted", "quoted", "won", "lost"] | None = None
+    value_usd: float | None = Field(default=None, ge=0, le=10_000_000)
+    clear_value: bool = False
+
+
 class TextIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
@@ -196,7 +202,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         return {"workspace": settings, "roles": sorted(roles),
                 "operating_as_operator": "operator" in roles and "client_owner" not in roles,
                 "counts": {"open": len(conversations), "held": len(inbox.held(wid)),
-                           "proposed_corrections": len(inbox.corrections(wid, "proposed"))},
+                           "proposed_corrections": len(inbox.corrections(wid, "proposed")),
+                           "tickets_overdue": inbox.ticket_summary(wid)["overdue"]},
                 "agents": agents}
 
     @app.put("/api/workspaces/{wid}/settings")
@@ -231,6 +238,26 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             raise HTTPException(422, "Unknown status filter.")
         return {"conversations": inbox.list_conversations(wid, status or None, escalated, rating or None,
                                                           agent or None, since, until)}
+
+    # ------------------------------------------------------------------ tickets
+    @app.get("/api/workspaces/{wid}/tickets")
+    def list_tickets(request: Request, wid: int, stage: str = "", kind: str = ""):
+        access(request, wid)
+        try:
+            return {"tickets": inbox.tickets(wid, stage or None, kind or None), "summary": inbox.ticket_summary(wid)}
+        except InboxError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @app.patch("/api/workspaces/{wid}/tickets/{ticket_id}")
+    def update_ticket(request: Request, wid: int, ticket_id: int, body: TicketIn):
+        user, _ = access(request, wid)
+        try:
+            ticket = inbox.update_ticket(user["id"], wid, ticket_id, body.stage, body.value_usd, body.clear_value)
+        except InboxError as exc:
+            raise HTTPException(422, str(exc)) from None
+        if ticket is None:
+            raise HTTPException(404, "That ticket isn't in this workspace.")
+        return {"ticket": ticket, "summary": inbox.ticket_summary(wid)}
 
     @app.get("/api/workspaces/{wid}/conversations/{cid}")
     def get_conversation(request: Request, wid: int, cid: str):

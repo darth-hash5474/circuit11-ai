@@ -53,6 +53,13 @@ h3 { font-size: 15px; margin: 14px 0 6px; }
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .stats { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 16px; }
 .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; text-decoration: none; color: var(--ink); }
+.ticket .row { align-items: center; gap: 8px; flex-wrap: wrap; }
+.ticket.overdue { border-left: 3px solid var(--amber, #fbbf24); padding-left: 10px; }
+.ticket .tsum { margin: 8px 0; }
+.ticket .tools input { width: 130px; }
+.ticket .tools select { width: auto; }
+.ticket .due { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted, #6b7a90); }
+.ticket .due.late { color: #d97706; font-weight: 600; }
 .stat b { display: block; font-size: 26px; letter-spacing: -.03em; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .row.between { justify-content: space-between; }

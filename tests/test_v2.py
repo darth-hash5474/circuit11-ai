@@ -430,3 +430,71 @@ def test_managed_plan_switch(monkeypatch):
     monkeypatch.setenv("DESKFLYAI_MANAGED_ENABLED", "1")
     monkeypatch.setenv("DESKFLYAI_MANAGED_MONTHLY_USD", "")
     assert managed_plan()["available"] is False
+
+
+# --------------------------------------------------------------------------- tickets
+def make_custom_request(env, text="Can you build me a booking app that talks to my CRM?"):
+    build = {**READY, "skills": ["custom_request", "answer_faq"]}
+    key = env.live(env.assistant(build))
+    return env.chat(key, text)
+
+
+def custom_ticket_env(tmp_path):
+    summary = {"wants": "A booking app connected to their CRM.", "tried": "Asked the assistant."}
+    env = Env(tmp_path, [say("Let me get you to a person.", escalate_to_human=True,
+                            escalation_reason="custom_request", escalation_summary="Wants a CRM booking app."), summary])
+    make_custom_request(env)
+    return env
+
+
+def test_custom_request_becomes_a_ticket_due_in_24_hours_and_the_owner_is_emailed(tmp_path):
+    env = custom_ticket_env(tmp_path)
+    data = env.owner.get(f"/api/workspaces/{env.wid}/tickets").json()
+    (t,) = data["tickets"]
+    assert t["kind"] == "custom_request" and t["stage"] == "new" and t["number"] == f"T-{t['id']}"
+    assert abs((t["due_at"] - t["created_at"]) - 24 * 3600) < 5 and t["overdue"] is False
+    assert data["summary"]["stages"]["new"]["count"] == 1 and data["summary"]["overdue"] == 0
+    subject = next(m[1] for m in env.mail if m[0] == "owner@example.com")
+    assert subject.startswith(f"New custom request {t['number']}")
+
+
+def test_ticket_stages_and_values_move_the_pipeline(tmp_path):
+    env = custom_ticket_env(tmp_path)
+    (t,) = env.owner.get(f"/api/workspaces/{env.wid}/tickets").json()["tickets"]
+    url = f"/api/workspaces/{env.wid}/tickets/{t['id']}"
+    r = env.owner.patch(url, json={"stage": "quoted", "value_usd": 1500}, headers=H)
+    assert r.status_code == 200 and r.json()["ticket"]["stage"] == "quoted"
+    assert r.json()["summary"]["open_value_usd"] == 1500 and r.json()["summary"]["won_value_usd"] == 0
+    r = env.owner.patch(url, json={"stage": "won"}, headers=H)
+    assert r.json()["summary"]["won_value_usd"] == 1500 and r.json()["summary"]["open_value_usd"] == 0
+    assert env.owner.patch(url, json={"clear_value": True}, headers=H).json()["ticket"]["value_usd"] is None
+    assert env.owner.patch(url, json={"stage": "bogus"}, headers=H).status_code == 422
+    assert env.owner.patch(url, json={"value_usd": -5}, headers=H).status_code == 422
+    assert env.owner.get(f"/api/workspaces/{env.wid}/tickets?stage=won").json()["tickets"][0]["id"] == t["id"]
+    assert env.owner.get(f"/api/workspaces/{env.wid}/tickets?stage=nope").status_code == 422
+
+
+def test_tickets_stay_inside_their_workspace(tmp_path):
+    env = custom_ticket_env(tmp_path)
+    (t,) = env.owner.get(f"/api/workspaces/{env.wid}/tickets").json()["tickets"]
+    bob = env.signup("bob@example.com")
+    assert bob.get(f"/api/workspaces/{env.wid}/tickets").status_code in (403, 404)
+    assert bob.patch(f"/api/workspaces/{env.wid}/tickets/{t['id']}", json={"stage": "won"}, headers=H).status_code in (403, 404)
+    bob_wid = env.store.workspace_id_for_user(bob.get("/api/me").json()["user"]["id"])
+    assert bob.patch(f"/api/workspaces/{bob_wid}/tickets/{t['id']}", json={"stage": "won"}, headers=H).status_code == 404
+
+
+def test_untouched_tickets_turn_overdue_and_get_one_reminder(tmp_path):
+    env = custom_ticket_env(tmp_path)
+    (t,) = env.owner.get(f"/api/workspaces/{env.wid}/tickets").json()["tickets"]
+    assert env.inbox.overdue_tickets() == []
+    with env.store._conn() as c:
+        c.execute("UPDATE escalations SET due_at = ? WHERE id = ?", (time.time() - 60, t["id"]))
+    assert env.owner.get(f"/api/workspaces/{env.wid}/tickets").json()["tickets"][0]["overdue"] is True
+    (late,) = env.inbox.overdue_tickets()
+    sent = env.app.state.notifier.ticket_overdue(late["workspace_id"], late, "Snip's shop")
+    env.inbox.mark_ticket_notified(late["id"])
+    assert sent == 1 and env.inbox.overdue_tickets() == []
+    assert any("past its 24-hour reply time" in m[1] for m in env.mail)
+    env.owner.patch(f"/api/workspaces/{env.wid}/tickets/{t['id']}", json={"stage": "contacted"}, headers=H)
+    assert env.owner.get(f"/api/workspaces/{env.wid}/tickets").json()["tickets"][0]["overdue"] is False

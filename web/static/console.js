@@ -79,6 +79,7 @@
     active: "AI handling", needs_human: "Needs a person", human_active: "Person replying", resolved: "Resolved",
     held_for_review: "Waiting for approval", held: "Held", approved: "Approved", edited: "Edited", rejected: "Rejected",
     web_chat: "Website chat", offline: "Left a message", email: "Email", sms: "Text",
+    custom_request: "Custom request", support: "Support", new: "New", contacted: "Contacted", quoted: "Quoted", won: "Won", lost: "Lost",
     low_confidence: "AI unsure", restricted_topic: "Restricted topic", customer_request: "Asked for a person",
     policy_rule: "Rule matched", error: "AI unavailable", passed: "Passed", failed: "Failed", running: "Running",
     client_owner: "Owner", client_reviewer: "Reviewer", operator: "Operator",
@@ -103,6 +104,7 @@
     var items = [];
     if (wid) {
       items.push(["Inbox", "#/w/" + wid, "inbox", ov ? ov.counts.open : 0]);
+      items.push(["Tickets", "#/w/" + wid + "/tickets", "tickets", ov ? ov.counts.tickets_overdue : 0]);
       items.push(["Approvals", "#/w/" + wid + "/held", "held", ov ? ov.counts.held : 0]);
       items.push(["Corrections", "#/w/" + wid + "/corrections", "corrections", ov ? ov.counts.proposed_corrections : 0]);
       if (ov && canManage(ov)) {
@@ -158,6 +160,7 @@
         setNav(wid, ov, section === "c" ? "inbox" : section === "a" ? "inbox" : section);
         if (section === "c" && parts[3]) return viewConversation(wid, ov, decodeURIComponent(parts[3]));
         if (section === "a" && parts[3]) return viewAgent(wid, ov, decodeURIComponent(parts[3]));
+        if (section === "tickets") return viewTickets(wid, ov, version);
         if (section === "held") return viewHeld(wid, ov);
         if (section === "corrections") return viewCorrections(wid, ov);
         if (section === "settings") return viewSettings(wid, ov);
@@ -258,6 +261,66 @@
   }
 
   // ------------------------------------------------------------------ conversation
+  // ------------------------------------------------------------------ tickets
+  // Every handoff is a ticket. Custom requests (someone asking for something built) are the ones worth money, so
+  // this page is a small pipeline: stage, deal value, and a reply-by clock.
+  var ticketFilter = "";
+  var STAGES = ["new", "contacted", "quoted", "won", "lost"];
+  function usd(n) { return "$" + Math.round(n || 0).toLocaleString(); }
+  function dueText(t) {
+    if (t.stage !== "new" || t.status === "resolved") return null;
+    var mins = Math.round((t.due_at * 1000 - Date.now()) / 60000);
+    if (mins < 0) return "Overdue by " + (-mins >= 120 ? Math.round(-mins / 60) + " h" : -mins + " min");
+    return "Reply within " + (mins >= 120 ? Math.round(mins / 60) + " h" : mins + " min");
+  }
+  function viewTickets(wid, ov, version) {
+    var box = h("div");
+    var stats = h("div", { class: "stats" });
+    function ticketCard(t) {
+      var due = dueText(t);
+      var stage = h("select", { "aria-label": "Stage for " + t.number }, STAGES.map(function (s) {
+        var o = h("option", { value: s, text: label(s) }); if (s === t.stage) o.selected = true; return o;
+      }));
+      var value = h("input", { type: "number", min: "0", step: "50", placeholder: "Deal value $", "aria-label": "Deal value for " + t.number,
+        value: t.value_usd == null ? "" : String(t.value_usd) });
+      function save() {
+        var body = { stage: stage.value };
+        if (value.value === "") body.clear_value = true; else body.value_usd = parseFloat(value.value);
+        act(api("/api/workspaces/" + wid + "/tickets/" + t.id, { method: "PATCH", body: body }), "Saved").then(load).catch(function () {});
+      }
+      stage.addEventListener("change", save);
+      value.addEventListener("change", save);
+      return h("li", { class: "ticket" + (t.overdue ? " overdue" : "") },
+        h("div", { class: "row" }, h("b", { text: t.number }), pill(t.kind, t.kind === "custom_request" ? "role" : null),
+          pill(t.stage, "stage-" + t.stage), due ? h("span", { class: "due" + (t.overdue ? " late" : ""), text: due }) : null,
+          h("span", { class: "c-muted small", text: t.agent_name + " · " + when(t.created_at) })),
+        h("p", { class: "tsum", text: t.summary }),
+        t.contact ? h("p", { class: "small" }, "Contact: ", h("b", { text: t.contact })) : h("p", { class: "c-muted small", text: "No contact details left yet." }),
+        h("div", { class: "row tools" }, stage, value,
+          h("a", { class: "c-btn small", href: "#/w/" + wid + "/c/" + encodeURIComponent(t.conversation_id), text: "Open chat and reply" })));
+    }
+    function load() {
+      api("/api/workspaces/" + wid + "/tickets" + (ticketFilter ? "?stage=" + ticketFilter : "")).then(function (data) {
+        if (version !== routeVersion) return;
+        var s = data.summary;
+        clear(stats);
+        add(stats, [
+          h("div", { class: "stat" }, h("b", { text: String(s.overdue) }), "overdue (past 24 h)"),
+          h("div", { class: "stat" }, h("b", { text: usd(s.open_value_usd) }), "open pipeline"),
+          h("div", { class: "stat" }, h("b", { text: usd(s.won_value_usd) }), "won"),
+          h("div", { class: "stat" }, h("b", { text: String(s.stages.new.count) }), "new")]);
+        clear(box);
+        add(box, data.tickets.length ? h("ul", { class: "list" }, data.tickets.map(ticketCard))
+          : h("p", { class: "c-muted", text: "No tickets yet. When a customer asks for a person or for something custom, it shows up here with a 24-hour reply clock." }));
+      }).catch(function (err) { toast(err.message, true); });
+    }
+    var filters = h("div", { class: "row" }, [["", "All"]].concat(STAGES.map(function (s) { return [s, label(s)]; })).map(function (f) {
+      return h("button", { class: "c-btn small" + (ticketFilter === f[0] ? " on" : ""), type: "button", text: f[1], onclick: function () { ticketFilter = f[0]; route(); } });
+    }));
+    render(h("h1", { text: "Tickets" }), stats, filters, box);
+    load();
+  }
+
   function viewConversation(wid, ov, cid) {
     api("/api/workspaces/" + wid + "/conversations/" + encodeURIComponent(cid)).then(function (c) {
       var who = { end_customer: "Customer", ai: "AI assistant", human: "Team member" };

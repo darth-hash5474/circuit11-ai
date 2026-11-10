@@ -6,7 +6,7 @@ import re
 
 from pydantic import BaseModel, Field
 
-ESCALATION_REASONS = ("low_confidence", "restricted_topic", "customer_request", "policy_rule", "error")
+ESCALATION_REASONS = ("low_confidence", "restricted_topic", "customer_request", "policy_rule", "custom_request", "error")
 RISK_CATEGORIES = ("pricing", "refunds", "legal", "medical", "commitments", "custom")
 RISK_MODES = ("escalate", "hold_for_approval")
 LOW_CONFIDENCE_LIMIT = 2      # this many unanswered AI replies in a row hands the chat to a person

@@ -15,6 +15,7 @@ import time
 from .catalog import Build, quote
 from .crypto import Cipher
 from .handoff import ESCALATION_REASONS, RISK_CATEGORIES, RISK_MODES
+from .migrations import REPLY_WITHIN_S, TICKET_STAGES
 from .hours import clean_hours, parse as parse_hours
 
 OPEN_STATUSES = ("needs_human", "human_active", "held_for_review")
@@ -394,12 +395,94 @@ class Inbox:
                 self.set_status(cid, "needs_human")
             return existing["id"], False
         now = time.time()
+        # A custom request is a ticket of its own kind; the stored reason stays one the table already allows.
+        kind = "custom_request" if reason == "custom_request" else "support"
+        stored = "customer_request" if kind == "custom_request" else reason
         with self._conn() as c:
-            eid = c.execute("INSERT INTO escalations (conversation_id, reason, summary, status, created_at) "
-                            "VALUES (?, ?, ?, 'open', ?)", (cid, reason, self._enc(summary), now)).lastrowid
+            eid = c.execute("INSERT INTO escalations (conversation_id, reason, summary, status, created_at, kind, due_at) "
+                            "VALUES (?, ?, ?, 'open', ?, ?, ?)",
+                            (cid, stored, self._enc(summary), now, kind, now + REPLY_WITHIN_S)).lastrowid
             c.execute("UPDATE conversations SET status = 'needs_human', updated_at = ? WHERE id = ? "
                       "AND status IN ('active', 'resolved', 'held_for_review')", (now, cid))
         return eid, True
+
+    # ================================================================ tickets
+    # Every escalation is a ticket: a pipeline stage, an optional deal value, and a reply-by time. Custom
+    # requests (a visitor asking for something built) are the ones that turn into paid work.
+    def _ticket(self, r) -> dict:
+        now = time.time()
+        done = r["status"] == "resolved" or r["stage"] in ("won", "lost")
+        return {
+            "id": r["id"], "number": f"T-{r['id']}", "workspace_id": r["workspace_id"], "conversation_id": r["conversation_id"], "kind": r["kind"],
+            "reason": r["reason"], "summary": self._dec(r["summary"]) or "", "stage": r["stage"],
+            "value_usd": r["value_usd"], "status": r["status"], "created_at": r["created_at"],
+            "due_at": r["due_at"], "overdue": bool(not done and r["stage"] == "new" and r["due_at"] and now > r["due_at"]),
+            "agent_name": json.loads(r["build_json"]).get("name") or "Assistant",
+            "contact": self._dec(r["end_customer_contact"]) if r["end_customer_contact"] else None,
+        }
+
+    _TICKET_SELECT = ("SELECT e.id, e.conversation_id, e.kind, e.reason, e.summary, e.stage, e.value_usd, e.status, "
+                      "e.created_at, e.due_at, c.workspace_id, a.build_json, c.end_customer_contact FROM escalations e "
+                      "JOIN conversations c ON c.id = e.conversation_id JOIN assistants a ON a.id = c.agent_id ")
+
+    def tickets(self, wid: int, stage: str | None = None, kind: str | None = None, limit: int = 300) -> list[dict]:
+        where, args = ["c.workspace_id = ?"], [wid]
+        if stage:
+            if stage not in TICKET_STAGES:
+                raise InboxError("Unknown ticket stage.")
+            where.append("e.stage = ?"); args.append(stage)
+        if kind in ("support", "custom_request"):
+            where.append("e.kind = ?"); args.append(kind)
+        with self._conn() as c:
+            rows = c.execute(f"{self._TICKET_SELECT}WHERE {' AND '.join(where)} ORDER BY e.created_at DESC LIMIT ?",
+                             (*args, max(1, min(limit, 500)))).fetchall()
+        out = [self._ticket(r) for r in rows]
+        out.sort(key=lambda t: not t["overdue"])        # overdue first; the rest stay newest first
+        return out
+
+    def update_ticket(self, actor: int, wid: int, ticket_id: int, stage: str | None = None,
+                      value_usd: float | None = None, clear_value: bool = False) -> dict | None:
+        if stage is not None and stage not in TICKET_STAGES:
+            raise InboxError("Unknown ticket stage.")
+        if value_usd is not None and not (0 <= value_usd <= 10_000_000):
+            raise InboxError("The value has to be between $0 and $10,000,000.")
+        with self._conn() as c:
+            row = c.execute(f"{self._TICKET_SELECT}WHERE e.id = ? AND c.workspace_id = ?", (ticket_id, wid)).fetchone()
+            if row is None:
+                return None
+            if stage is not None:
+                c.execute("UPDATE escalations SET stage = ? WHERE id = ?", (stage, ticket_id))
+            if clear_value:
+                c.execute("UPDATE escalations SET value_usd = NULL WHERE id = ?", (ticket_id,))
+            elif value_usd is not None:
+                c.execute("UPDATE escalations SET value_usd = ? WHERE id = ?", (round(value_usd, 2), ticket_id))
+            self._audit(c, wid, actor, "ticket.updated", "escalation", str(ticket_id),
+                        {"stage": stage, "value_usd": None if clear_value else value_usd})
+            row = c.execute(f"{self._TICKET_SELECT}WHERE e.id = ?", (ticket_id,)).fetchone()
+        return self._ticket(row)
+
+    def ticket_summary(self, wid: int) -> dict:
+        """The pipeline at a glance: how many tickets and how much money sit in each stage."""
+        stages = {s: {"count": 0, "value_usd": 0.0} for s in TICKET_STAGES}
+        overdue = 0
+        for t in self.tickets(wid, limit=500):
+            stages[t["stage"]]["count"] += 1
+            stages[t["stage"]]["value_usd"] += t["value_usd"] or 0.0
+            overdue += t["overdue"]
+        return {"stages": stages, "overdue": overdue, "open_value_usd": sum(
+            stages[s]["value_usd"] for s in ("new", "contacted", "quoted")), "won_value_usd": stages["won"]["value_usd"]}
+
+    def overdue_tickets(self, now: float | None = None) -> list[dict]:
+        """Tickets nobody has touched by their reply-by time, not yet reminded about (for the owner's nudge)."""
+        with self._conn() as c:
+            rows = c.execute(f"{self._TICKET_SELECT}"
+                             "WHERE e.stage = 'new' AND e.status != 'resolved' AND e.sla_notified_at IS NULL "
+                             "AND e.due_at < ? ORDER BY e.due_at LIMIT 50", (now or time.time(),)).fetchall()
+        return [self._ticket(r) for r in rows]
+
+    def mark_ticket_notified(self, ticket_id: int) -> None:
+        with self._conn() as c:
+            c.execute("UPDATE escalations SET sla_notified_at = ? WHERE id = ?", (time.time(), ticket_id))
 
     def _status(self, cid: str) -> str | None:
         with self._conn() as c:

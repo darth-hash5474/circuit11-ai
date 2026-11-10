@@ -105,8 +105,10 @@ def test_active_paid_assistant_gets_larger_daily_test_allowance(store):
 def test_usage_migration_refuses_rollback_after_data_is_collected(store):
     user_id = store.create_user("alice@example.com", PW)
     store.record_api_usage(user_id, None, "request-one", "model-a", 3, 4, 0, 0, 0.01, "test_drive")
-    with store._conn() as c, pytest.raises(RuntimeError, match="usage or waitlist"):
-        rollback_latest(c)
+    with store._conn() as c:
+        assert rollback_latest(c)                      # migration 6 (tickets) is empty and rolls back first
+        with pytest.raises(RuntimeError, match="usage or waitlist"):
+            rollback_latest(c)
 
 
 def test_waitlist_is_deduplicated_and_unsubscribe_token_is_one_time(store):
@@ -280,7 +282,7 @@ def test_account_deletion_removes_workspace_and_keeps_non_identifying_audit_reco
 
 def test_latest_migrations_roll_back_in_order_on_an_empty_database(store):
     with store._conn() as c:
-        for _ in range(5):
+        for _ in range(6):
             assert rollback_latest(c)
         assert c.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 0
 

@@ -577,6 +577,44 @@ def rollback_5(c: sqlite3.Connection) -> None:
         raise
 
 
+TICKET_STAGES = ("new", "contacted", "quoted", "won", "lost")
+UPGRADE_6_COLUMNS = (
+    ("escalations", "stage",
+     "TEXT NOT NULL DEFAULT 'new' CHECK (stage IN ('new', 'contacted', 'quoted', 'won', 'lost'))"),
+    ("escalations", "value_usd", "REAL"),
+    ("escalations", "due_at", "REAL"),
+    ("escalations", "kind", "TEXT NOT NULL DEFAULT 'support' CHECK (kind IN ('support', 'custom_request'))"),
+    ("escalations", "sla_notified_at", "REAL"),
+)
+REPLY_WITHIN_S = 24 * 3600
+
+
+def upgrade_6(c: sqlite3.Connection) -> None:
+    """Escalations become tickets: a pipeline stage, an optional deal value, and a reply-by time."""
+    for table, name, kind in UPGRADE_6_COLUMNS:
+        have = {row[1] for row in c.execute(f"PRAGMA table_info({table})")}
+        if name not in have:
+            c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+    c.execute("UPDATE escalations SET due_at = created_at + ? WHERE due_at IS NULL", (REPLY_WITHIN_S,))
+    c.execute("CREATE INDEX IF NOT EXISTS escalations_by_stage ON escalations(stage, due_at)")
+
+
+def rollback_6(c: sqlite3.Connection) -> None:
+    if c.execute("SELECT 1 FROM escalations WHERE stage != 'new' OR value_usd IS NOT NULL "
+                 "OR kind != 'support' LIMIT 1").fetchone():
+        raise RuntimeError("Cannot roll back migration 6 after ticket stages, values or custom requests exist.")
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        c.execute("DROP INDEX IF EXISTS escalations_by_stage")
+        for table, name, _ in reversed(UPGRADE_6_COLUMNS):
+            c.execute(f"ALTER TABLE {table} DROP COLUMN {name}")
+        c.execute("DELETE FROM schema_migrations WHERE version = 6")
+        c.execute("COMMIT")
+    except Exception:
+        c.execute("ROLLBACK")
+        raise
+
+
 def migrate(c: sqlite3.Connection) -> None:
     # SQLite re-checks every view on ALTER TABLE, so schema changes run without the access view.
     c.execute("DROP VIEW IF EXISTS temp.active_memberships")
@@ -589,6 +627,7 @@ def migrate(c: sqlite3.Connection) -> None:
         (3, None),
         (4, None),
         (5, None),
+        (6, None),
     ):
         if version in applied:
             continue
@@ -610,8 +649,10 @@ def migrate(c: sqlite3.Connection) -> None:
                 upgrade_3(c)
             elif version == 4:
                 upgrade_4(c)
-            else:
+            elif version == 5:
                 upgrade_5(c)
+            else:
+                upgrade_6(c)
             c.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
                       (version, time.time()))
             c.execute("COMMIT")
@@ -626,6 +667,9 @@ def rollback_latest(c: sqlite3.Connection) -> bool:
     row = c.execute("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").fetchone()
     if not row:
         return False
+    if row[0] == 6:
+        rollback_6(c)
+        return True
     if row[0] == 5:
         rollback_5(c)
         return True
