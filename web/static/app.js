@@ -405,7 +405,7 @@ function renderShelf() {
     if (item.billing_status !== "active" && !["past_due", "unpaid", "incomplete"].includes(item.billing_status)) {
       actionsList.push([item.billing_status === "checkout_pending" ? "Continue checkout" : "Upgrade", goLive]);
     }
-    if (portalAvailable) actionsList.push(["Manage billing", manageBilling]);
+    if (portalAvailable) actionsList.push(["Billing", () => openBilling(item.id, title.textContent, manageBilling)]);
     if (!["active", "past_due", "unpaid", "incomplete", "checkout_pending"].includes(item.billing_status)) {
       actionsList.push(["Delete", async () => {
         if (!window.confirm(`Delete ${title.textContent}? This can't be undone.`)) return;

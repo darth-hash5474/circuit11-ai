@@ -55,7 +55,16 @@ def billing_app(tmp_path, monkeypatch):
             create=create_checkout, expire=lambda sid: money_calls.append(("expire", sid)),
             retrieve=lambda sid: SimpleNamespace(client_secret="cs_test_123_secret_abc", status="open"))),
         billing_portal=SimpleNamespace(sessions=SimpleNamespace(create=create_portal)),
-        subscriptions=SimpleNamespace(cancel=lambda sid: money_calls.append(("cancel", sid))),
+        subscriptions=SimpleNamespace(
+            cancel=lambda sid: money_calls.append(("cancel", sid)),
+            retrieve=lambda sid, params=None: SimpleNamespace(
+                current_period_end=1795000000, cancel_at_period_end=False,
+                default_payment_method=SimpleNamespace(card=SimpleNamespace(
+                    brand="visa", last4="4242", exp_month=12, exp_year=2030))),
+        ),
+        invoices=SimpleNamespace(list=lambda params: SimpleNamespace(data=[SimpleNamespace(
+            created=1794000000, amount_paid=3900, total=3900, status="paid",
+            hosted_invoice_url="https://invoice.stripe.test/i/1")])),
         charges=SimpleNamespace(list=lambda params: SimpleNamespace(data=[SimpleNamespace(id="ch_dup")])),
         refunds=SimpleNamespace(create=lambda params: money_calls.append(("refund", params["charge"]))),
     ))
@@ -446,3 +455,22 @@ def test_pay_page_needs_a_login_and_an_open_checkout(billing_app, monkeypatch):
 def test_a_publishable_key_from_the_wrong_mode_is_ignored(billing_app, monkeypatch):
     monkeypatch.setenv("STRIPE_PUBLISHABLE_KEY", "pk_live_abc123")     # secret key is sk_test_
     assert start_checkout(billing_app).json()["checkout_url"] == "https://checkout.stripe.test/session"
+
+
+def test_billing_panel_shows_plan_card_and_invoices(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    before = c.get(f"/api/assistants/{aid}/billing-details").json()
+    assert before["status"] == "inactive" and before["card"] is None and before["can_manage"] is False
+    c.post(f"/api/assistants/{aid}/go-live", headers=H)
+    c.post(f"/api/assistants/{aid}/go-live/verify", json={"code": billing_app.emails[0][2]}, headers=H)
+    signed_event(c, "checkout.session.completed", {
+        "mode": "subscription", "payment_status": "paid", "subscription": "sub_test_123",
+        "customer": "cus_test_123", "metadata": {"assistant_id": aid, "user_id": "1"}}, int(time.time()))
+    d = c.get(f"/api/assistants/{aid}/billing-details").json()
+    assert d["status"] == "active" and d["amount_cents"] == 3900 and d["can_manage"] is True
+    assert d["next_charge"] == 1795000000 and d["card"] == {
+        "brand": "visa", "last4": "4242", "exp_month": 12, "exp_year": 2030}
+    assert d["invoices"] == [{"date": 1794000000, "amount_cents": 3900, "status": "paid",
+                              "url": "https://invoice.stripe.test/i/1"}]
+    stranger = TestClient(billing_app.app, base_url="https://testserver")
+    assert stranger.get(f"/api/assistants/{aid}/billing-details").status_code == 401

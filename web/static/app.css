@@ -566,3 +566,9 @@ body.no-scroll { overflow: hidden; }
 /* The one action that turns an assistant on: a real button, not a text link, so it's the first thing the eye finds. */
 .upgrade-btn { order: -1; padding: 9px 22px; font-size: 14px; margin-right: 6px; box-shadow: var(--glow), 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 @media (max-width: 600px) { .upgrade-btn { width: 100%; margin: 0 0 6px; } }
+
+/* Billing panel rows */
+.bill-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.bill-row:last-child { border-bottom: 0; }
+.bill-row strong { font-variant-numeric: tabular-nums; }
+.bill-link { color: var(--blue); font-size: 13px; font-weight: 650; margin-left: 10px; }
