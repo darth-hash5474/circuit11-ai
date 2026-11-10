@@ -409,7 +409,10 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     def checkout_session_urls(public: str) -> dict:
         """Embedded form on our own /pay page when a publishable key is set; otherwise Stripe's hosted page."""
         if publishable_key():
-            return {"ui_mode": "embedded_page", "return_url": f"{public}/app#/shelf?checkout=success"}
+            return {"ui_mode": "embedded_page", "return_url": f"{public}/app#/shelf?checkout=success",
+                    # dark navy, rounded, DeskFlyAI blue: matches the /pay page so the form doesn't look pasted in
+                    "branding_settings": {"background_color": "#111a2e", "button_color": "#2f6df6",
+                                          "border_style": "rounded", "display_name": "DeskFlyAI"}}
         return {"success_url": f"{public}/app#/shelf?checkout=success",
                 "cancel_url": f"{public}/app#/shelf?checkout=cancelled"}
 

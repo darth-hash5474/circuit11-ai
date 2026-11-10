@@ -1,7 +1,4 @@
 :root { --bg: #0b1220; --panel: #111a2e; --line: #23304d; --ink: #e8eefc; --muted: #93a2c4; --accent: #2f6df6; --accent-ink: #fff; color-scheme: dark; }
-@media (prefers-color-scheme: light) {
-  :root { --bg: #f4f6fb; --panel: #ffffff; --line: #dfe5f1; --ink: #0f1830; --muted: #5a6786; color-scheme: light; }
-}
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 a { color: var(--accent); }

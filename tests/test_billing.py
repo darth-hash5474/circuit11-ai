@@ -427,6 +427,7 @@ def test_embedded_checkout_uses_our_own_pay_page(billing_app, monkeypatch):
     params = billing_app.checkout_calls[0]
     assert params["ui_mode"] == "embedded_page" and params["return_url"].endswith("checkout=success")
     assert "success_url" not in params and params["managed_payments"] == {"enabled": True}
+    assert params["branding_settings"]["background_color"] == "#111a2e"
     assert params["line_items"][0]["price_data"]["product_data"]["tax_code"] == "txcd_10105002"
 
     page = c.get(f"/pay/{aid}")
