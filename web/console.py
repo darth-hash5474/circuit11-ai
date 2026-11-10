@@ -259,6 +259,22 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             raise HTTPException(404, "That ticket isn't in this workspace.")
         return {"ticket": ticket, "summary": inbox.ticket_summary(wid)}
 
+    @app.get("/api/workspaces/{wid}/performance")
+    def performance(request: Request, wid: int, days: int = 30):
+        access(request, wid)
+        days = max(1, min(days, 365))
+        since_day = time.strftime("%Y-%m-%d", time.gmtime(time.time() - days * 86400))
+        agents = inbox.performance(wid, days)
+        for agent in agents:
+            shown = ctx.pubs.greetings_shown(agent["id"], since_day)
+            for name, bucket in agent["variants"].items():
+                bucket["shown"] = shown.get(name, 0)
+            for name in ("a", "b"):
+                if name in shown and name not in agent["variants"]:
+                    agent["variants"][name] = {"chats": 0, "tickets": 0, "won": 0, "won_value_usd": 0.0, "shown": shown[name]}
+            agent["greeting_b"] = ctx.pubs.greeting_b(agent["id"])
+        return {"days": days, "agents": agents}
+
     @app.get("/api/workspaces/{wid}/conversations/{cid}")
     def get_conversation(request: Request, wid: int, cid: str):
         access(request, wid)

@@ -386,7 +386,7 @@ def test_bubble_info_only_for_allowed_sites_and_nothing_private(tmp_path):
     info = r.json()
     assert info["name"] == "Snip" and info["status"] == "live" and info["color"].startswith("#")
     assert set(info) == {"name", "job", "greeting", "color", "status", "messages", "disclosure", "human_hours",
-                         "handoff", "consent_notice", "hide_branding", "pages"}
+                         "handoff", "consent_notice", "hide_branding", "pages", "greeting_b"}
     assert "AI assistant" in info["disclosure"] and "9-6" not in str(info)          # never the business's info
     assert "owner@example.com" not in r.text and "Open 9-6" not in r.text
     other = visitor.get(f"/api/public/assistant?key={key}", headers={"origin": "https://evil.example"})
@@ -871,3 +871,41 @@ def test_custom_requests_use_the_same_path_as_pass_to_a_person(tmp_path):
     key = env.live(env.assistant(build))
     profile = TestClient(env.app).get(f"/api/public/assistant?key={key}", headers={"origin": SITE}).json()
     assert profile["messages"] is True            # customers can leave a request, which lands in the owner's inbox
+
+
+# --------------------------------------------------------------------------- versions and greeting test
+def conversation_row(env, cid):
+    with env.store._conn() as c:
+        return dict(c.execute("SELECT version, variant FROM conversations WHERE id = ?", (cid,)).fetchone())
+
+
+def test_conversations_remember_the_live_version(tmp_path):
+    env = Env(tmp_path, replies=[say()])
+    aid = env.assistant()
+    key = env.live(aid)
+    cid = env.chat(key).json()["conversation_id"]
+    assert conversation_row(env, cid) == {"version": 1, "variant": None}
+
+
+def test_greeting_test_serves_b_counts_impressions_and_tags_conversations(tmp_path):
+    env = Env(tmp_path, replies=[say(), say(), say()])
+    aid = env.assistant()
+    key = env.live(aid)
+    visitor = TestClient(env.app)
+    shown = lambda variant, origin=SITE: visitor.post("/api/public/greeting-shown", json={"key": key, "variant": variant},
+                                                      headers={"origin": origin})
+    assert visitor.get(f"/api/public/assistant?key={key}", headers={"origin": SITE}).json()["greeting_b"] is None
+    assert shown("b").json() == {"counted": False}                          # no test running: B isn't counted
+    r = env.owner.put(f"/api/assistants/{aid}/publication", json={"greeting_b": "  Planning a site\n or an app? Ask me.  "}, headers=H)
+    assert r.status_code == 200 and r.json()["greeting_b"] == "Planning a site or an app? Ask me."
+    assert visitor.get(f"/api/public/assistant?key={key}", headers={"origin": SITE}).json()["greeting_b"].startswith("Planning")
+    assert shown("a").status_code == 200 and shown("b").status_code == 200 and shown("b").status_code == 200
+    assert shown("a", "https://evil.example").status_code == 404           # only the owner's sites count
+    assert publishing.Publisher(env.store).greetings_shown(aid, "2000-01-01") == {"a": 1, "b": 2}
+    body = {"key": key, "messages": [{"role": "user", "content": "hi"}], "variant": "b"}
+    cid = visitor.post("/api/public/chat", json=body, headers={"origin": SITE}).json()["conversation_id"]
+    assert conversation_row(env, cid) == {"version": 1, "variant": "b"}
+    assert env.owner.put(f"/api/assistants/{aid}/publication", json={"greeting_b": ""}, headers=H).json()["greeting_b"] is None
+    cid2 = visitor.post("/api/public/chat", json=body, headers={"origin": SITE}).json()["conversation_id"]
+    assert conversation_row(env, cid2)["variant"] is None                  # test ended: nothing is tagged
+    assert env.owner.put(f"/api/assistants/{aid}/publication", json={"greeting_b": "x" * 300}, headers=H).status_code == 400

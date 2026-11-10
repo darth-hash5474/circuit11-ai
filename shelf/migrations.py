@@ -615,6 +615,34 @@ def rollback_6(c: sqlite3.Connection) -> None:
         raise
 
 
+UPGRADE_7_COLUMNS = (
+    ("conversations", "version", "INTEGER"),
+    ("conversations", "variant", "TEXT CHECK (variant IN ('a', 'b'))"),
+)
+
+
+def upgrade_7(c: sqlite3.Connection) -> None:
+    """Remember which live version, and which greeting (A or B), each conversation started under."""
+    for table, name, kind in UPGRADE_7_COLUMNS:
+        have = {row[1] for row in c.execute(f"PRAGMA table_info({table})")}
+        if name not in have:
+            c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+
+
+def rollback_7(c: sqlite3.Connection) -> None:
+    if c.execute("SELECT 1 FROM conversations WHERE version IS NOT NULL OR variant IS NOT NULL LIMIT 1").fetchone():
+        raise RuntimeError("Cannot roll back migration 7 after conversations recorded a version or greeting variant.")
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        for table, name, _ in reversed(UPGRADE_7_COLUMNS):
+            c.execute(f"ALTER TABLE {table} DROP COLUMN {name}")
+        c.execute("DELETE FROM schema_migrations WHERE version = 7")
+        c.execute("COMMIT")
+    except Exception:
+        c.execute("ROLLBACK")
+        raise
+
+
 def migrate(c: sqlite3.Connection) -> None:
     # SQLite re-checks every view on ALTER TABLE, so schema changes run without the access view.
     c.execute("DROP VIEW IF EXISTS temp.active_memberships")
@@ -628,6 +656,7 @@ def migrate(c: sqlite3.Connection) -> None:
         (4, None),
         (5, None),
         (6, None),
+        (7, None),
     ):
         if version in applied:
             continue
@@ -651,8 +680,10 @@ def migrate(c: sqlite3.Connection) -> None:
                 upgrade_4(c)
             elif version == 5:
                 upgrade_5(c)
-            else:
+            elif version == 6:
                 upgrade_6(c)
+            else:
+                upgrade_7(c)
             c.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
                       (version, time.time()))
             c.execute("COMMIT")
@@ -667,6 +698,9 @@ def rollback_latest(c: sqlite3.Connection) -> bool:
     row = c.execute("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").fetchone()
     if not row:
         return False
+    if row[0] == 7:
+        rollback_7(c)
+        return True
     if row[0] == 6:
         rollback_6(c)
         return True

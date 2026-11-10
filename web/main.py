@@ -177,6 +177,7 @@ class PublishIn(BaseModel):
 class PublicationUpdateIn(BaseModel):
     allowed_websites: list[str] | None = Field(default=None, max_length=50)
     status: Literal["live", "paused"] | None = None
+    greeting_b: str | None = Field(default=None, max_length=400)      # "" ends the greeting test
 
 
 class FromDemoIn(BaseModel):
@@ -203,6 +204,7 @@ class CustomerMessageIn(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
     conversation_id: str | None = Field(default=None, max_length=64)
     visitor_token: str | None = Field(default=None, max_length=128)
+    variant: Literal["a", "b"] | None = None
 
 
 class LiveChatIn(BaseModel):
@@ -210,12 +212,19 @@ class LiveChatIn(BaseModel):
     messages: list[Msg] = Field(min_length=1, max_length=16)
     conversation_id: str | None = Field(default=None, max_length=64)
     visitor_token: str | None = Field(default=None, max_length=128)
+    variant: Literal["a", "b"] | None = None        # which greeting the visitor saw (only when a test is running)
 
 
 class VisitorIn(BaseModel):
     key: str = Field(min_length=3, max_length=64)
     conversation_id: str | None = Field(default=None, max_length=64)
     visitor_token: str | None = Field(default=None, max_length=128)
+    variant: Literal["a", "b"] | None = None
+
+
+class GreetingShownIn(BaseModel):
+    key: str = Field(min_length=3, max_length=64)
+    variant: Literal["a", "b"]
 
 
 class VisitorContactIn(VisitorIn):
@@ -1434,7 +1443,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     def publication_json(request: Request, aid: str, pub: dict) -> dict:
         base = site_base(request)
         return {
-            **pub, "usage": {**pubs.usage(aid), "daily_limit_reached": pubs.over_daily_cap(aid)},
+            **pub, "greeting_b": pubs.greeting_b(aid),
+            "usage": {**pubs.usage(aid), "daily_limit_reached": pubs.over_daily_cap(aid)},
             "embed_snippet": f'<script src="{base}/static/widget.js" data-deskflyai-key="{pub["site_key"]}" async></script>',
             "hosted_url": f"{base}/chat/{pub['site_key']}",
         }
@@ -1569,6 +1579,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         managed_item(user, aid)
         try:
             pub = pubs.update(user["id"], aid, body.allowed_websites, body.status)
+            if pub is not None and body.greeting_b is not None:
+                pubs.set_greeting_b(user["id"], aid, body.greeting_b)
         except PublishError as exc:
             raise HTTPException(400, str(exc)) from None
         if pub is None:
@@ -1654,6 +1666,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             "greeting": base["greeting"] if base else "Hi! How can I help?",
             "color": base["color"] if base else "#2F6FED",
             "status": pub["status"],
+            "greeting_b": pubs.greeting_b(pub["assistant_id"]),
             "messages": can_hand_off(build.get("skills", [])),
             **visitor_settings(pub),
         }
@@ -1734,12 +1747,35 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             return live_error("The last message must be from the customer.", 422, origin)
         if not live_chat_limits.allow(f"{pub['site_key']}:{client_ip(request)}"):
             return live_error("You're sending messages very quickly. Please wait a few minutes.", 429, origin)
-        status, payload = runtime.web_chat(pub, messages, body.conversation_id, body.visitor_token)
+        status, payload = runtime.web_chat(pub, messages, body.conversation_id, body.visitor_token, body.variant)
         if status == 200:
             tell_owner_about_usage(pub, request)   # only emails at the 80% / 100% monthly marks
         return cors(JSONResponse(payload, status_code=status), origin)
 
     visitor_limits = RateLimiter(per_window=60, window_s=600, per_day=600)
+
+    greeting_limits = RateLimiter(per_window=30, window_s=600, per_day=300)
+
+    @app.post("/api/public/greeting-shown")
+    def public_greeting_shown(request: Request, body: GreetingShownIn):
+        """The widget reports that a visitor was shown greeting A or B (counted per day, nothing about the visitor)."""
+        origin = request.headers.get("origin")
+        pub = pubs.by_key(body.key)
+        if pub is None or not allowed_origin(request, pub):
+            return live_error("This assistant isn't available.", 404, origin)
+        if pubs.greeting_b(pub["assistant_id"]) is None and body.variant == "b":
+            return cors(JSONResponse({"counted": False}), origin)
+        if greeting_limits.allow(f"{pub['site_key']}:{client_ip(request)}"):
+            pubs.record_greeting_shown(pub["assistant_id"], body.variant)
+        return cors(JSONResponse({"counted": True}), origin)
+
+    @app.options("/api/public/greeting-shown")
+    def greeting_preflight(request: Request):
+        resp = cors(Response(status_code=204), request.headers.get("origin"))
+        resp.headers["Access-Control-Allow-Methods"] = "POST"
+        resp.headers["Access-Control-Allow-Headers"] = "content-type"
+        resp.headers["Access-Control-Max-Age"] = "600"
+        return resp
 
     @app.post("/api/public/handoff")
     def public_handoff(request: Request, body: VisitorIn):
@@ -1752,7 +1788,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             return JSONResponse({"error": "This assistant isn't set up for this website."}, status_code=403)
         if not customer_message_limits.allow(f"handoff:{pub['site_key']}:{client_ip(request)}"):
             return live_error("You've asked for a person already. The team will get back to you.", 429, origin)
-        return cors(JSONResponse(runtime.ask_for_person(pub, body.conversation_id, body.visitor_token)), origin)
+        return cors(JSONResponse(runtime.ask_for_person(pub, body.conversation_id, body.visitor_token, body.variant)), origin)
 
     @app.post("/api/public/contact")
     def public_contact(request: Request, body: VisitorContactIn):
@@ -1852,7 +1888,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         profile = public_profile(pub)
         recipients = inbox.reviewer_emails(pub["workspace_id"]) or \
             ([db.get_user(pub["user_id"])["email"]] if db.get_user(pub["user_id"]) else [])
-        cid = runtime.leave_message(pub, name, contact, note, body.conversation_id, body.visitor_token)
+        cid = runtime.leave_message(pub, name, contact, note, body.conversation_id, body.visitor_token, body.variant)
         emailed = False
         if recipients and mail_ready():
             for to in recipients:

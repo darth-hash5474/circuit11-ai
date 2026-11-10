@@ -271,14 +271,17 @@ class Inbox:
         return bool(changed)
 
     # ================================================================ conversations (runtime)
-    def start_conversation(self, wid: int, aid: str, channel: str = "web_chat") -> tuple[str, str]:
+    def start_conversation(self, wid: int, aid: str, channel: str = "web_chat", version: int | None = None,
+                           variant: str | None = None) -> tuple[str, str]:
         if channel not in CHANNELS:
             raise ValueError("unknown channel")
         cid, token, now = "c_" + secrets.token_urlsafe(12), secrets.token_urlsafe(24), time.time()
         with self._conn() as c:
             c.execute("INSERT INTO conversations (id, workspace_id, agent_id, channel, status, ai_disclosed_at, "
-                      "created_at, updated_at, visitor_token_hash) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)",
-                      (cid, wid, aid, channel, now, now, now, _token_hash(token)))
+                      "created_at, updated_at, visitor_token_hash, version, variant) "
+                      "VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)",
+                      (cid, wid, aid, channel, now, now, now, _token_hash(token), version,
+                       variant if variant in ("a", "b") else None))
         return cid, token
 
     def visitor_conversation(self, aid: str, cid: str | None, token: str | None) -> dict | None:
@@ -460,6 +463,55 @@ class Inbox:
                         {"stage": stage, "value_usd": None if clear_value else value_usd})
             row = c.execute(f"{self._TICKET_SELECT}WHERE e.id = ?", (ticket_id,)).fetchone()
         return self._ticket(row)
+
+    def performance(self, wid: int, days: int = 30) -> list[dict]:
+        """Per assistant, what the chats turned into: tickets, quotes, wins and their value, and how fast the owner
+        replied. Also split by live version and by greeting (A/B). Honest counts only: no scores or predictions."""
+        now = time.time()
+        since = now - max(1, min(days, 365)) * 86400
+        out = []
+        for agent in self.agents(wid):
+            with self._conn() as c:
+                rows = c.execute(
+                    "SELECT c.id AS cid, c.version, c.variant, e.id AS eid, e.kind, e.stage, e.value_usd, "
+                    "e.created_at AS ecreated, (SELECT MIN(m.created_at) FROM messages m WHERE "
+                    "m.conversation_id = c.id AND m.sender = 'human' AND m.created_at >= e.created_at) AS first_reply "
+                    "FROM conversations c LEFT JOIN escalations e ON e.conversation_id = c.id "
+                    "WHERE c.workspace_id = ? AND c.agent_id = ? AND c.created_at >= ?", (wid, agent["id"], since)).fetchall()
+            def blank() -> dict:
+                return {"chats": 0, "tickets": 0, "custom_requests": 0, "quoted": 0, "won": 0, "lost": 0,
+                        "won_value_usd": 0.0, "open_value_usd": 0.0, "replied_in_24h": 0, "reply_due": 0}
+            totals, versions, variants = blank(), {}, {}
+            seen = set()
+            for r in rows:
+                buckets = [totals, versions.setdefault(r["version"], blank())]
+                if r["variant"]:
+                    buckets.append(variants.setdefault(r["variant"], blank()))
+                if r["cid"] not in seen:
+                    seen.add(r["cid"])
+                    for b in buckets:
+                        b["chats"] += 1
+                if r["eid"] is None:
+                    continue
+                for b in buckets:
+                    b["tickets"] += 1
+                    b["custom_requests"] += r["kind"] == "custom_request"
+                    b["quoted"] += r["stage"] in ("quoted", "won")
+                    b["won"] += r["stage"] == "won"
+                    b["lost"] += r["stage"] == "lost"
+                    if r["stage"] == "won":
+                        b["won_value_usd"] += r["value_usd"] or 0.0
+                    elif r["stage"] in ("new", "contacted", "quoted"):
+                        b["open_value_usd"] += r["value_usd"] or 0.0
+                    replied = r["first_reply"] is not None and r["first_reply"] <= r["ecreated"] + REPLY_WITHIN_S
+                    if replied or now > r["ecreated"] + REPLY_WITHIN_S:       # the 24 hours are up, or it was answered
+                        b["reply_due"] += 1
+                        b["replied_in_24h"] += replied
+            out.append({"id": agent["id"], "name": agent["name"] or "Unnamed assistant", "totals": totals,
+                        "versions": {str(v): versions[v] for v in sorted(versions, key=lambda x: (x is None, x))
+                                     if v is not None},
+                        "variants": variants})
+        return out
 
     def ticket_summary(self, wid: int) -> dict:
         """The pipeline at a glance: how many tickets and how much money sit in each stage."""

@@ -498,3 +498,17 @@ def test_untouched_tickets_turn_overdue_and_get_one_reminder(tmp_path):
     assert any("past its 24-hour reply time" in m[1] for m in env.mail)
     env.owner.patch(f"/api/workspaces/{env.wid}/tickets/{t['id']}", json={"stage": "contacted"}, headers=H)
     assert env.owner.get(f"/api/workspaces/{env.wid}/tickets").json()["tickets"][0]["overdue"] is False
+
+
+def test_performance_counts_what_chats_turned_into(tmp_path):
+    env = custom_ticket_env(tmp_path)
+    (t,) = env.owner.get(f"/api/workspaces/{env.wid}/tickets").json()["tickets"]
+    env.owner.patch(f"/api/workspaces/{env.wid}/tickets/{t['id']}", json={"stage": "won", "value_usd": 900}, headers=H)
+    data = env.owner.get(f"/api/workspaces/{env.wid}/performance?days=30").json()
+    assert data["days"] == 30
+    totals = data["agents"][0]["totals"]
+    assert totals["chats"] >= 1 and totals["tickets"] == 1 and totals["custom_requests"] == 1
+    assert totals["won"] == 1 and totals["won_value_usd"] == 900 and totals["open_value_usd"] == 0
+    assert env.owner.get(f"/api/workspaces/{env.wid}/performance").status_code == 200
+    bob = env.signup("bob@example.com")
+    assert bob.get(f"/api/workspaces/{env.wid}/performance").status_code in (403, 404)

@@ -32,6 +32,7 @@ from .catalog import Build, validate
 
 FREE_MONTHLY_MESSAGES = 50       # free tier: enough to try it with real customers
 PAID_MONTHLY_MESSAGES = 2000     # with an active subscription
+MAX_GREETING = 200
 MAX_SITE_RULES = 25         # whole sites, *.wildcards, and single pages together
 CONSENT_WINDOW_S = 30 * 60       # an email confirmation is good for 30 minutes
 # Each live assistant's own daily AI spending limit, so one busy (or abused) website can't use up the
@@ -56,6 +57,18 @@ CREATE TABLE IF NOT EXISTS publications (
     status TEXT NOT NULL DEFAULT 'live',
     published_at REAL NOT NULL,
     updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS greeting_variants (
+    assistant_id TEXT PRIMARY KEY REFERENCES assistants(id) ON DELETE CASCADE,
+    greeting_b TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS greeting_stats (
+    assistant_id TEXT NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+    variant TEXT NOT NULL CHECK (variant IN ('a', 'b')),
+    day TEXT NOT NULL,
+    shown INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (assistant_id, variant, day)
 );
 CREATE TABLE IF NOT EXISTS chat_questions (
     id INTEGER PRIMARY KEY,
@@ -310,6 +323,44 @@ class Publisher:
             self.store.log_audit(user_id, workspace_id, "publication.updated", "assistant", aid,
                                  {"status": status} if status is not None else {})
         return self.get(user_id, aid)
+
+    # ----------------------------------------------------------------- greeting test (A/B)
+    def greeting_b(self, aid: str) -> str | None:
+        with self._conn() as c:
+            r = c.execute("SELECT greeting_b FROM greeting_variants WHERE assistant_id = ?", (aid,)).fetchone()
+        return r["greeting_b"] if r else None
+
+    def set_greeting_b(self, user_id: int, aid: str, text: str | None) -> str | None:
+        """An alternative greeting to test against the standard one. Empty text ends the test."""
+        text = " ".join((text or "").split())
+        if len(text) > MAX_GREETING:
+            raise PublishError(f"Keep the greeting under {MAX_GREETING} characters.")
+        with self._conn() as c:
+            if text:
+                c.execute("INSERT INTO greeting_variants (assistant_id, greeting_b, updated_at) VALUES (?, ?, ?) "
+                          "ON CONFLICT(assistant_id) DO UPDATE SET greeting_b = excluded.greeting_b, "
+                          "updated_at = excluded.updated_at", (aid, text, time.time()))
+            else:
+                c.execute("DELETE FROM greeting_variants WHERE assistant_id = ?", (aid,))
+        workspace_id = self.store.workspace_id_for_assistant(user_id, aid)
+        if workspace_id is not None:
+            self.store.log_audit(user_id, workspace_id, "publication.greeting_test", "assistant", aid,
+                                 {"running": bool(text)})
+        return text or None
+
+    def record_greeting_shown(self, aid: str, variant: str, now: float | None = None) -> None:
+        if variant not in ("a", "b"):
+            return
+        with self._conn() as c:
+            c.execute("INSERT INTO greeting_stats (assistant_id, variant, day, shown) VALUES (?, ?, ?, 1) "
+                      "ON CONFLICT(assistant_id, variant, day) DO UPDATE SET shown = shown + 1",
+                      (aid, variant, _day(now)))
+
+    def greetings_shown(self, aid: str, since_day: str) -> dict[str, int]:
+        with self._conn() as c:
+            rows = c.execute("SELECT variant, SUM(shown) AS n FROM greeting_stats WHERE assistant_id = ? AND day >= ? "
+                             "GROUP BY variant", (aid, since_day)).fetchall()
+        return {r["variant"]: r["n"] for r in rows}
 
     def rotate_key(self, user_id: int, aid: str) -> dict | None:
         with self._conn() as c:

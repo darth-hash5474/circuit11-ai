@@ -134,3 +134,9 @@ a.conv:hover .preview { color: var(--ink); }
   .msg { max-width: 100%; }
   .hours { grid-template-columns: 50px auto auto; }
 }
+
+.perf { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0 14px; }
+.perf th, .perf td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line, #d8dde6); }
+.perf th:first-child, .perf td:first-child { text-align: left; }
+.perf-agent textarea { flex: 1 1 280px; min-height: 52px; }
+@media (max-width: 640px) { .perf { display: block; overflow-x: auto; } }

@@ -20,6 +20,7 @@
   var API = new URL(script.src, location.href).origin;
   var history = [];
   var busy = false;
+  var variant = null;   // "a" or "b" while the owner is testing two greetings, otherwise null
   var convo = { id: null, token: null, lastSeen: 0, polling: null, withTeam: false, contactSaved: false };
 
   function el(tag, cls, text) {
@@ -31,7 +32,8 @@
 
   function post(path, body) {
     return fetch(API + path, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify(variant ? Object.assign({ variant: variant }, body) : body),
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) { return { ok: r.ok, status: r.status, data: data }; });
     });
@@ -147,13 +149,25 @@
     // A friendly hello. Once per visit (browser session), a few seconds after the page loads, the assistant
     // says hi in a small card above the bubble. It says it's an AI assistant, never opens the chat by itself,
     // and goes away for the rest of the visit when closed or used. Owners can turn it off with data-greet="off".
+    // A greeting test: each visit is shown greeting A or B at random and keeps that one for the whole visit.
+    // The owner sees which one gets more people chatting (and asking for work) on the Performance page.
+    if (!pageMode && profile.greeting_b) {
+      var chosen = null;
+      try { chosen = window.sessionStorage.getItem("cm-variant:" + key); } catch (_) { /* ignore */ }
+      if (chosen !== "a" && chosen !== "b") {
+        chosen = Math.random() < 0.5 ? "a" : "b";
+        try { window.sessionStorage.setItem("cm-variant:" + key, chosen); } catch (_) { /* ignore */ }
+      }
+      variant = chosen;
+    }
+    var hello = variant === "b" && profile.greeting_b ? profile.greeting_b : profile.greeting;
     var teaser = null;
     function dismissTeaser() { if (teaser) { teaser.remove(); teaser = null; } }
     function greetOnce() {
       var seen = "cm-greeted:" + key;
       try { if (window.sessionStorage.getItem(seen)) return; } catch (_) { /* storage blocked: still greet once */ }
       setTimeout(function () {
-        if (!panel.hidden || teaser || !profile.greeting) return;
+        if (!panel.hidden || teaser || !hello) return;
         try { window.sessionStorage.setItem(seen, "1"); } catch (_) { /* ignore */ }
         teaser = el("div", "cm-teaser");
         teaser.setAttribute("role", "region");
@@ -161,7 +175,7 @@
         var open = el("button", "cm-teaser-open");
         open.type = "button";
         open.appendChild(el("small", "cm-who", profile.name + " · AI assistant"));
-        open.appendChild(el("span", null, profile.greeting));
+        open.appendChild(el("span", null, hello));
         open.addEventListener("click", function () { dismissTeaser(); toggle(true); });
         var close = el("button", "cm-teaser-x", "\u00d7");
         close.type = "button";
@@ -170,6 +184,7 @@
         teaser.appendChild(open);
         teaser.appendChild(close);
         wrap.insertBefore(teaser, launcher);
+        if (variant) post("/api/public/greeting-shown", { key: key, variant: variant }).catch(function () {});
       }, 3000);
     }
     if (launcher && script.getAttribute("data-greet") !== "off" && profile.status !== "paused") greetOnce();
@@ -375,7 +390,7 @@
 
     bubble("note", (profile.disclosure || "You're chatting with an AI assistant.") +
       (profile.human_hours ? " People on the team reply during business hours (" + profile.human_hours + ")." : ""));
-    bubble("bot", profile.greeting);
+    bubble("bot", hello);
     if (profile.status === "paused") bubble("note", "This assistant is taking a break right now. Please contact the business directly.");
 
     form.addEventListener("submit", function (e) {

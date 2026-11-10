@@ -68,15 +68,20 @@ class ChatRuntime:
         text = next_steps_text(self._hours(pub["workspace_id"]), has_contact)
         return f"{lead} {text}".strip() if lead else text
 
+    def _variant(self, pub: dict, variant: str | None) -> str | None:
+        """Greeting A/B only counts while the owner is actually running a test."""
+        return variant if variant in ("a", "b") and self.pubs.greeting_b(pub["assistant_id"]) else None
+
     # ---------------------------------------------------------------- website chat
-    def web_chat(self, pub: dict, client_messages: list[dict], cid: str | None, token: str | None) -> tuple[int, dict]:
+    def web_chat(self, pub: dict, client_messages: list[dict], cid: str | None, token: str | None,
+                 variant: str | None = None) -> tuple[int, dict]:
         aid, wid = pub["assistant_id"], pub["workspace_id"]
         text = client_messages[-1]["content"]
         conv = self.inbox.visitor_conversation(aid, cid, token)
         base: dict = {}
         returning = conv is not None
         if conv is None:
-            cid, new_token = self.inbox.start_conversation(wid, aid, "web_chat")
+            cid, new_token = self.inbox.start_conversation(wid, aid, "web_chat", pub.get("version"), self._variant(pub, variant))
             conv = {"id": cid, "status": "active", "has_contact": False}
             base["visitor_token"] = new_token
         cid = conv["id"]
@@ -177,12 +182,13 @@ class ChatRuntime:
         return 200, {**base, "reply": reply, "handoff_note": note, "offer_message": False, "handoff": True,
                      "ask_contact": not has_contact}
 
-    def ask_for_person(self, pub: dict, cid: str | None, token: str | None) -> dict:
+    def ask_for_person(self, pub: dict, cid: str | None, token: str | None, variant: str | None = None) -> dict:
         """The widget's "Talk to a person" button."""
         conv = self.inbox.visitor_conversation(pub["assistant_id"], cid, token)
         out: dict = {}
         if conv is None:
-            cid, new_token = self.inbox.start_conversation(pub["workspace_id"], pub["assistant_id"], "web_chat")
+            cid, new_token = self.inbox.start_conversation(pub["workspace_id"], pub["assistant_id"], "web_chat",
+                                                           pub.get("version"), self._variant(pub, variant))
             conv = {"id": cid, "status": "active", "has_contact": False}
             out["visitor_token"] = new_token
         cid = conv["id"]
@@ -194,11 +200,12 @@ class ChatRuntime:
 
     # ---------------------------------------------------------------- offline follow-up (async, reviewable)
     def leave_message(self, pub: dict, name: str, contact: str, note: str, cid: str | None,
-                      token: str | None) -> str:
+                      token: str | None, variant: str | None = None) -> str:
         """A customer's message with contact details (consent given by submitting the form)."""
         conv = self.inbox.visitor_conversation(pub["assistant_id"], cid, token)
         if conv is None:
-            cid, _ = self.inbox.start_conversation(pub["workspace_id"], pub["assistant_id"], "offline")
+            cid, _ = self.inbox.start_conversation(pub["workspace_id"], pub["assistant_id"], "offline",
+                                                   pub.get("version"), self._variant(pub, variant))
         else:
             cid = conv["id"]
         self.inbox.save_contact(cid, contact)

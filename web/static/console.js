@@ -105,6 +105,7 @@
     if (wid) {
       items.push(["Inbox", "#/w/" + wid, "inbox", ov ? ov.counts.open : 0]);
       items.push(["Tickets", "#/w/" + wid + "/tickets", "tickets", ov ? ov.counts.tickets_overdue : 0]);
+      items.push(["Performance", "#/w/" + wid + "/performance", "performance", 0]);
       items.push(["Approvals", "#/w/" + wid + "/held", "held", ov ? ov.counts.held : 0]);
       items.push(["Corrections", "#/w/" + wid + "/corrections", "corrections", ov ? ov.counts.proposed_corrections : 0]);
       if (ov && canManage(ov)) {
@@ -161,6 +162,7 @@
         if (section === "c" && parts[3]) return viewConversation(wid, ov, decodeURIComponent(parts[3]));
         if (section === "a" && parts[3]) return viewAgent(wid, ov, decodeURIComponent(parts[3]));
         if (section === "tickets") return viewTickets(wid, ov, version);
+        if (section === "performance") return viewPerformance(wid, ov, version);
         if (section === "held") return viewHeld(wid, ov);
         if (section === "corrections") return viewCorrections(wid, ov);
         if (section === "settings") return viewSettings(wid, ov);
@@ -318,6 +320,64 @@
       return h("button", { class: "c-btn small" + (ticketFilter === f[0] ? " on" : ""), type: "button", text: f[1], onclick: function () { ticketFilter = f[0]; route(); } });
     }));
     render(h("h1", { text: "Tickets" }), stats, filters, box);
+    load();
+  }
+
+  // ------------------------------------------------------------------ performance
+  // Plain counts of what chats turned into. No scores: with a handful of chats a "winner" is mostly luck, so the
+  // page shows the numbers and says how many it is based on.
+  var perfDays = 30;
+  function pct(n, d) { return d ? Math.round(100 * n / d) + "%" : "–"; }
+  function viewPerformance(wid, ov, version) {
+    var box = h("div");
+    function table(rows, head) {
+      return h("table", { class: "perf" },
+        h("thead", null, h("tr", null, head.map(function (t) { return h("th", { text: t }); }))),
+        h("tbody", null, rows.map(function (r) { return h("tr", null, r.map(function (c) { return h("td", { text: String(c) }); })); })));
+    }
+    function row(name, b) {
+      return [name, b.chats, b.tickets, b.quoted == null ? "" : b.quoted, b.won, usd(b.won_value_usd),
+        b.reply_due ? pct(b.replied_in_24h, b.reply_due) : "–"];
+    }
+    var HEAD = ["", "Chats", "Tickets", "Quoted", "Won", "Won value", "Replied in 24 h"];
+    function agentBlock(a) {
+      var parts = [h("h2", { text: a.name }), table([row("All", a.totals)].concat(
+        Object.keys(a.versions).map(function (v) { return row("Version " + v, a.versions[v]); })), HEAD)];
+      var vs = a.variants, names = Object.keys(vs).sort();
+      if (a.greeting_b || names.length) {
+        parts.push(h("h3", { text: "Greeting test" }));
+        if (!names.length) parts.push(h("p", { class: "c-muted small", text: "Running. Numbers appear once visitors have seen the greeting." }));
+        else parts.push(table(names.map(function (n) {
+          var b = vs[n];
+          return [n === "a" ? "A (current greeting)" : "B (alternative)", b.shown || 0, b.chats, pct(b.chats, b.shown), b.tickets, b.won];
+        }), ["", "Greetings shown", "Chats started", "Chat rate", "Tickets", "Won"]));
+        var small = names.some(function (n) { return (vs[n].shown || 0) < 100; });
+        if (small) parts.push(h("p", { class: "c-muted small", text: "Fewer than 100 greetings per side so far. Small gaps at this size are mostly chance; let it run before choosing." }));
+      }
+      var field = h("textarea", { rows: "2", maxlength: "400", "aria-label": "Alternative greeting for " + a.name,
+        placeholder: "Alternative greeting (B). Half of visitors see this instead of your current greeting.", text: a.greeting_b || "" });
+      var save = h("button", { class: "c-btn small", type: "button", text: a.greeting_b ? "Update test" : "Start test", onclick: function () {
+        act(api("/api/assistants/" + encodeURIComponent(a.id) + "/publication", { method: "PUT", body: { greeting_b: field.value.trim() } }), "Saved").then(load).catch(function () {});
+      } });
+      var stop = a.greeting_b ? h("button", { class: "c-btn small", type: "button", text: "End test", onclick: function () {
+        act(api("/api/assistants/" + encodeURIComponent(a.id) + "/publication", { method: "PUT", body: { greeting_b: "" } }), "Test ended").then(load).catch(function () {});
+      } }) : null;
+      parts.push(h("div", { class: "row tools" }, field, save, stop));
+      return h("section", { class: "perf-agent" }, parts);
+    }
+    function load() {
+      api("/api/workspaces/" + wid + "/performance?days=" + perfDays).then(function (data) {
+        if (version !== routeVersion) return;
+        clear(box);
+        add(box, data.agents.length ? data.agents.map(agentBlock)
+          : h("p", { class: "c-muted", text: "No assistants yet." }));
+      }).catch(function (err) { toast(err.message, true); });
+    }
+    var range = h("div", { class: "row" }, [7, 30, 90].map(function (d) {
+      return h("button", { class: "c-btn small" + (perfDays === d ? " on" : ""), type: "button", text: "Last " + d + " days",
+        onclick: function () { perfDays = d; route(); } });
+    }));
+    render(h("h1", { text: "Performance" }), range, box);
     load();
   }
 
