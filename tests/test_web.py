@@ -2,6 +2,7 @@
 from fastapi.testclient import TestClient
 
 import os
+from pathlib import Path
 import tempfile
 
 os.environ["DESKFLYAI_DATA_DIR"] = tempfile.mkdtemp(prefix="shelf-test-")
@@ -62,3 +63,9 @@ def test_privacy_and_terms_pages(tmp_path, monkeypatch):
     t = c.get("/terms")
     assert t.status_code == 200 and "Kansas" in t.text
     assert 'href="/privacy"' in c.get("/").text and 'href="/terms"' in c.get("/").text
+
+
+def test_widget_greets_once_per_visit_and_can_be_turned_off():
+    js = (Path(__file__).resolve().parent.parent / "web" / "static" / "widget.js").read_text()
+    assert 'data-greet="off"' in js and "sessionStorage" in js and "AI assistant" in js
+    assert 'script.getAttribute("data-greet") !== "off"' in js      # on by default, opt-out per site

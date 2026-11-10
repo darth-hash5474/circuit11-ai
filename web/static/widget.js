@@ -143,6 +143,36 @@
       launcher.addEventListener("click", function () { toggle(panel.hidden); });
       wrap.appendChild(launcher);
     }
+
+    // A friendly hello. Once per visit (browser session), a few seconds after the page loads, the assistant
+    // says hi in a small card above the bubble. It says it's an AI assistant, never opens the chat by itself,
+    // and goes away for the rest of the visit when closed or used. Owners can turn it off with data-greet="off".
+    var teaser = null;
+    function dismissTeaser() { if (teaser) { teaser.remove(); teaser = null; } }
+    function greetOnce() {
+      var seen = "cm-greeted:" + key;
+      try { if (window.sessionStorage.getItem(seen)) return; } catch (_) { /* storage blocked: still greet once */ }
+      setTimeout(function () {
+        if (!panel.hidden || teaser || !profile.greeting) return;
+        try { window.sessionStorage.setItem(seen, "1"); } catch (_) { /* ignore */ }
+        teaser = el("div", "cm-teaser");
+        teaser.setAttribute("role", "region");
+        teaser.setAttribute("aria-label", "Greeting from " + profile.name);
+        var open = el("button", "cm-teaser-open");
+        open.type = "button";
+        open.appendChild(el("small", "cm-who", profile.name + " · AI assistant"));
+        open.appendChild(el("span", null, profile.greeting));
+        open.addEventListener("click", function () { dismissTeaser(); toggle(true); });
+        var close = el("button", "cm-teaser-x", "\u00d7");
+        close.type = "button";
+        close.setAttribute("aria-label", "Dismiss greeting");
+        close.addEventListener("click", dismissTeaser);
+        teaser.appendChild(open);
+        teaser.appendChild(close);
+        wrap.insertBefore(teaser, launcher);
+      }, 3000);
+    }
+    if (launcher && script.getAttribute("data-greet") !== "off" && profile.status !== "paused") greetOnce();
     root.appendChild(wrap);
 
     function field(label, control) {
@@ -337,6 +367,7 @@
     }
 
     function toggle(open) {
+      if (open) dismissTeaser();
       panel.hidden = !open;
       if (launcher) launcher.setAttribute("aria-expanded", open ? "true" : "false");
       if (open) input.focus();
