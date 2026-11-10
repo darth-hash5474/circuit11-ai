@@ -99,7 +99,7 @@ def install_email(platform_id: str, assistant_name: str, snippet: str, panel_url
             f"The code to paste:\n\n{snippet}\n\n"
             f"Steps for {guide['name']}:\n{steps}\n\n"
             + (f"{guide['note']}\n\n" if guide["note"] else "")
-            + f"When you're done, open your website in a browser, then press \"Check if it's working\" in DeskFlyAI:\n"
+            + f"When you're done, open your website in a browser. DeskFlyAI notices on its own and shows \"Live\" here:\n"
             f"{panel_url}\n\n"
             "Menu names sometimes change. If a step doesn't match what you see, look for a place to add code "
             "to every page, or paste the code just before </body>.")

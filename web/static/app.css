@@ -480,13 +480,20 @@ body.no-scroll { overflow: hidden; }
 .install-label { font-weight: 600; font-size: 14px; }
 .install select { max-width: 100%; }
 .install-how { border: 0; padding: 0; margin: 4px 0 0; display: grid; gap: 4px; }
-.install-option { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.install-option { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.install-option input { width: auto; flex: none; margin: 0; accent-color: var(--blue); }
+.install-url { font-size: 15px; }
+.install-picker { display: grid; gap: 6px; }
+.install-picker[hidden] { display: none; }
+.install .text-action { justify-self: start; background: none; border: 0; padding: 0; cursor: pointer; font-size: 13px; color: var(--blue); text-decoration: underline; }
+.install-status { margin: 4px 0 12px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface-2); display: grid; gap: 8px; justify-items: start; }
+.install-status p { margin: 0; }
+.install-status.ok { border-color: var(--green, #1aae7a); }
+.install-status.warn { border-color: var(--amber, #fbbf24); }
 .install-detail { display: grid; gap: 8px; margin-top: 4px; }
 .install-detail p { margin: 0; }
 .install-steps { margin: 0; padding-left: 20px; }
 .install-steps li { margin: 3px 0; }
-.install-check { display: grid; gap: 6px; justify-items: start; margin-top: 12px; }
-.install-check p { margin: 0; }
 .launch-copy { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 8px; }
 .launch-copy input, .launch-copy textarea { flex: 1; min-width: 0; font-size: 13px; }
 .launch-copy textarea { resize: none; }

@@ -384,7 +384,7 @@ class Publisher:
     # ----------------------------------------------------------------- is the code on their site?
     def record_sighting(self, aid: str, origin: str | None, allowed: bool, now: float | None = None) -> None:
         """The widget loaded on this site (it asks for the bubble's name and color on every page view).
-        That's how "Check if it's working" knows the code was pasted in. Sites that aren't in the owner's
+        That's how the launch panel knows the code was pasted in. Sites that aren't in the owner's
         list are recorded too, so we can say "it's on shop.mysalon.com, but that site isn't in your list"."""
         origin = (origin or "").rstrip("/").lower()
         if len(origin) > 200 or not _ORIGIN_RE.match(origin):

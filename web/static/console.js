@@ -668,7 +668,7 @@
         h("div", { class: "grid" },
           card("Managed plan",
             h("p", null, "Status: ", pill(b.billing_status === "none" ? "No plan yet" : b.billing_status, b.billing_status)),
-            plan.available ? h("p", { text: money(Math.round(plan.monthly_usd * 100)) + " a month, includes " + plan.monthly_credits + " customer messages" +
+            plan.available ? h("p", { text: "Starting at " + money(Math.round(plan.monthly_usd * 100)) + " a month, includes " + plan.monthly_credits + " customer messages" +
               (plan.setup_fee_usd >= 0.5 ? ", plus a one-time setup fee of " + money(Math.round(plan.setup_fee_usd * 100)) : "") +
               ". Renews monthly until you cancel. Cancel any time from Manage billing." })
               : h("p", { class: "c-muted", text: "Managed plan pricing isn't published yet. Your self-serve assistants are billed from your shelf." }),

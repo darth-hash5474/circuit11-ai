@@ -90,6 +90,7 @@ async function openLaunch(id, name) {
 }
 
 function closeLaunch() {
+  clearTimeout(installPoll);
   $("launch-overlay").hidden = true;
   document.body.classList.remove("no-scroll");
   launchId = null;
@@ -222,7 +223,20 @@ function renderManage(pub) {
 }
 
 // ------------------------------------------------------------------ one-time install
-// Pick the website builder and how to get the steps (email or on screen); only then does anything get sent.
+// Owners rarely know what their site is built with, so they give us the address and we look. The chat is
+// allowed on that site automatically, and the status below updates by itself when the bubble first loads.
+let installPoll = null;
+const installMemo = {};   // per assistant: what we learned about their site, kept while the panel redraws
+const enc = encodeURIComponent;
+
+// "https://*.mysalon.com/checkout" or "www.mysalon.com" -> "mysalon.com"
+function hostOf(value) {
+  try {
+    return new URL(/^[a-z]+:\/\//i.test(value) ? value : `https://${value}`.replace("://*.", "://")).hostname
+      .replace(/^www\./, "");
+  } catch (_) { return ""; }
+}
+
 function installSection(pub, id) {
   const area = lEl("div", "install");
   area.append(lEl("p", "muted small", "Loading…"));
@@ -231,96 +245,141 @@ function installSection(pub, id) {
     .catch((err) => area.replaceChildren(lEl("p", "error small", err.message)));
   return lSection("Add the chat bubble to your website",
     lEl("p", "muted small", "You only do this once. After that, you pick which pages show the chat right here. " +
-      "The bubble matches your site's colors, font, and button shape on its own."), area,
-    installCheck(id));
+      "The bubble matches your site's colors, font, and button shape on its own."),
+    installStatus(pub, id), area);
 }
 
-// "Check if it's working": the widget reports in each time it loads, so after the owner opens their site we
-// can tell them it's hooked up. Keeps checking for about a minute so they have time to open the site.
-function installCheck(id) {
-  const box = lEl("div", "install-check");
-  const result = lEl("p", "small");
-  result.setAttribute("aria-live", "polite");
-  let timer = null;
+// The widget reports in each time it loads. This box checks for that on its own (every few seconds at first,
+// then more slowly) so the owner never has to press anything: it says when the chat is live, or offers a
+// one-click fix when the code is on a site that isn't allowed yet.
+function installStatus(pub, id) {
+  clearTimeout(installPoll);
+  const box = lEl("div", "install-status");
+  box.setAttribute("aria-live", "polite");
+  box.append(lEl("p", "muted small", "Checking whether the chat is on your website yet…"));
+  const started = Date.now();
+  let shown = "";
   const ago = (t) => {
     const s = Math.max(0, Math.round(Date.now() / 1000 - t));
     return s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} minutes ago` :
       new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(t * 1000));
   };
-  const show = (out) => {
-    const good = out.seen.filter((x) => x.allowed);
-    const stray = out.seen.filter((x) => !x.allowed);
-    if (good.length) {
-      result.className = "ok small";
-      result.textContent = `It's working! We saw it on ${good[0].origin} ${ago(good[0].last_seen)}.`;
-    } else if (stray.length) {
-      result.className = "error small";
-      result.textContent = `We found the code on ${stray[0].origin}, but that site isn't in your list under ` +
-        "\"Where the chat shows up\". Add it there and the chat will appear.";
+  const paint = (out) => {
+    const good = out.seen.find((x) => x.allowed);
+    const stray = out.seen.find((x) => !x.allowed);
+    const key = JSON.stringify([good && good.origin, stray && stray.origin]);
+    if (good) {
+      box.className = "install-status ok";
+      box.replaceChildren(lEl("p", "ok small", `Live on ${good.origin.replace(/^https?:\/\//, "")}. ` +
+        `We last saw the chat there ${ago(good.last_seen)}.`));
+    } else if (stray) {
+      if (key === shown) return false;
+      const host = hostOf(stray.origin);
+      box.className = "install-status warn";
+      box.replaceChildren(
+        lEl("p", "small", `We found your chat code on ${host}, but the chat isn't allowed there yet.`),
+        lButton(`Allow the chat on ${host}`, "btn small", async () => {
+          const cur = await apiJSON(`/api/assistants/${enc(id)}/publication`);
+          const out = await apiJSON(`/api/assistants/${enc(id)}/publication`,
+            { method: "PUT", body: { allowed_websites: [...(cur.allowed_origins || []), `*.${host}`] } });
+          toast(`The chat is now allowed on ${host}.`);
+          renderManage({ published: true, ...out });
+        }));
     } else {
-      result.className = "muted small";
-      result.textContent = "Not yet. Open your website in another tab (refresh it if it's already open). " +
-        "We'll keep checking for a minute.";
+      if (key === shown) return false;
+      box.className = "install-status";
+      box.replaceChildren(lEl("p", "muted small", "Waiting for the chat to show up on your website. This updates " +
+        "by itself: once you've added the code, open your site (refresh it if it's already open)."));
     }
-    return good.length > 0;
+    shown = key;
+    return Boolean(good);
   };
-  const check = lButton("Check if it's working", "btn small", async () => {
-    clearInterval(timer);
-    const url = `/api/assistants/${encodeURIComponent(id)}/install/check`;
-    if (show(await apiJSON(url))) return;
-    let tries = 0;
-    timer = setInterval(async () => {
-      if (++tries > 12 || launchId !== id) {
-        clearInterval(timer);
-        if (launchId === id && !result.classList.contains("ok") && !result.classList.contains("error")) {
-          result.textContent = "We still haven't seen it. Check the code was saved and your site was published, then try again.";
-        }
-        return;
-      }
-      try { if (show(await apiJSON(url))) clearInterval(timer); } catch (_) { clearInterval(timer); }
-    }, 5000);
-  });
-  box.append(check, result);
+  const tick = async () => {
+    if (launchId !== id || !box.isConnected) return;
+    let done = false;
+    try { done = paint(await apiJSON(`/api/assistants/${enc(id)}/install/check`)); } catch (_) { /* try again */ }
+    if (!done && launchId === id) installPoll = setTimeout(tick, Date.now() - started < 180000 ? 5000 : 30000);
+  };
+  installPoll = setTimeout(tick, 0);
   return box;
 }
 
 function renderInstall(area, pub, id, platforms, liveAssistants) {
-  const choose = lEl("select", "install-platform");
-  choose.id = "install-platform";
-  const blank = new Option("Choose one…", "");
-  blank.disabled = true;
-  blank.selected = true;
-  choose.append(blank, ...platforms.map((p) => new Option(p.name, p.id)));
-  const chooseLabel = lEl("label", "install-label", "What is your website built with?");
-  chooseLabel.htmlFor = choose.id;
+  const memo = installMemo[id] || (installMemo[id] = {
+    url: hostOf((pub.allowed_origins || [])[0] || ""), found: null, platform: null, method: "manual" });
 
-  const how = lEl("fieldset", "install-how");
-  how.append(lEl("legend", "install-label", "How do you want the steps?"));
-  const radios = [["email", "Email me the instructions"], ["manual", "I'll paste it in myself"]].map(([value, text]) => {
-    const label = lEl("label", "install-option");
-    const radio = lEl("input");
-    radio.type = "radio";
-    radio.name = "install-how";
-    radio.value = value;
-    label.append(radio, document.createTextNode(` ${text}`));
-    how.append(label);
-    return radio;
-  });
-
+  const addressLabel = lEl("label", "install-label", "Your website address");
+  const address = lEl("input", "install-url");
+  address.id = "install-url";
+  address.type = "text";
+  address.inputMode = "url";
+  address.autocomplete = "url";
+  address.placeholder = "mysalon.com";
+  address.value = memo.url;
+  addressLabel.htmlFor = address.id;
   const detail = lEl("div", "install-detail");
-  const show = () => {
-    const guide = platforms.find((p) => p.id === choose.value);
-    const method = (radios.find((r) => r.checked) || {}).value;
-    if (!guide || !method) {
-      detail.replaceChildren(lEl("p", "muted tiny", "Choose both to continue."));
+
+  const look = lButton("Show me how", "btn", async () => {
+    const url = address.value.trim();
+    if (!url) { toast("Type your website address first."); return; }
+    let found;
+    try { found = await apiJSON("/api/install/detect", { method: "POST", body: { url } }); }
+    catch (err) { detail.replaceChildren(lEl("p", "error small", err.message)); return; }
+    Object.assign(memo, { url, found, platform: found.platform || "other" });
+    const rule = `https://${found.rule}`;
+    if (!(pub.allowed_origins || []).includes(rule)) {      // let the chat appear on the site they just told us about
+      const out = await apiJSON(`/api/assistants/${enc(id)}/publication`,
+        { method: "PUT", body: { allowed_websites: [...(pub.allowed_origins || []), found.rule] } });
+      renderManage({ published: true, ...out });             // redraws, then shows the result from memo
       return;
     }
-    detail.replaceChildren(...(method === "email" ? emailChoice(guide, id, liveAssistants) : manualSteps(guide, pub)));
-  };
-  choose.addEventListener("change", show);
-  radios.forEach((r) => r.addEventListener("change", show));
-  show();
-  area.replaceChildren(chooseLabel, choose, how, detail);
+    showResult();
+  });
+  address.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); look.click(); } });
+
+  function showResult() {
+    const found = memo.found;
+    const guide = platforms.find((p) => p.id === memo.platform) || platforms.find((p) => p.id === "other");
+    const verdict = found.platform ? `Looks like ${guide.name}.` : found.reachable ?
+      "We couldn't tell what your site is built with, so here are the general steps." :
+      "We couldn't open your site just now, so here are the general steps.";
+    const choose = lEl("select", "install-platform");
+    choose.id = "install-platform";
+    choose.append(...platforms.map((pl) => new Option(pl.name, pl.id, false, pl.id === guide.id)));
+    const chooseLabel = lEl("label", "install-label", "What is it built with?");
+    chooseLabel.htmlFor = choose.id;
+    const picker = lEl("div", "install-picker");
+    picker.hidden = true;
+    picker.append(chooseLabel, choose);
+    const change = lEl("button", "text-action", "Not right? Choose it yourself");
+    change.type = "button";
+    change.addEventListener("click", () => { picker.hidden = !picker.hidden; });
+    choose.addEventListener("change", () => { memo.platform = choose.value; showResult(); });
+
+    const how = lEl("fieldset", "install-how");
+    how.append(lEl("legend", "install-label", "How do you want the steps?"));
+    const radios = [["manual", "I'll paste it in myself"], ["email", "Email me the instructions"]].map(([value, text]) => {
+      const label = lEl("label", "install-option");
+      const radio = lEl("input");
+      radio.type = "radio";
+      radio.name = "install-how";
+      radio.value = value;
+      radio.checked = memo.method === value;
+      label.append(radio, lEl("span", null, text));
+      how.append(label);
+      radio.addEventListener("change", () => { memo.method = value; showResult(); });
+      return radio;
+    });
+    detail.replaceChildren(
+      lEl("p", "small", verdict),
+      lEl("p", "muted tiny", `The chat is allowed on ${hostOf(found.host)} and its subdomains. ` +
+        "You can change that under \"Where the chat shows up\"."),
+      change, picker, how,
+      ...(memo.method === "email" ? emailChoice(guide, id, liveAssistants) : manualSteps(guide, pub)));
+  }
+
+  area.replaceChildren(addressLabel, address, look, detail);
+  if (memo.found) showResult();
 }
 
 function emailChoice(guide, id, liveAssistants) {

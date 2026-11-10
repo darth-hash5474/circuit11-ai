@@ -776,3 +776,78 @@ def test_install_sightings_are_throttled_and_capped(tmp_path):
     seen = pubs.sightings(aid)
     assert len(seen) == publishing.SIGHTINGS_KEPT + 1 and seen[0]["origin"] == f"https://spam{publishing.SIGHTINGS_KEPT + 4}.example"
     assert any(s["origin"] == SITE and s["allowed"] for s in seen)          # junk can't push out the real site
+
+
+# --------------------------------------------------------------------------- "what is my site built with?"
+from shelf import sitecheck  # noqa: E402
+
+
+@pytest.mark.parametrize("html,headers,want", [
+    ('<link href="/wp-content/themes/x/style.css">', {}, "wordpress"),
+    ('<meta name="generator" content="WordPress 6.6">', {}, "wordpress"),
+    ('<script src="https://static.parastorage.com/x"></script><img src="https://static.wixstatic.com/a.png">', {}, "wix"),
+    ('<meta name="generator" content="Wix.com Website Builder">', {}, "wix"),
+    ('<script src="https://static1.squarespace.com/static/x.js">', {}, "squarespace"),
+    ('<html data-wf-site="abc123">', {}, "webflow"),
+    ('<link href="https://cdn.shopify.com/s/files/x.css">', {}, "shopify"),
+    ("<html><body>hand-written</body></html>", {"x-shopid": "1"}, "shopify"),
+    ("<html><body>hand-written</body></html>", {}, None),
+])
+def test_platform_is_recognised_from_the_homepage(html, headers, want):
+    assert sitecheck.detect_platform(html, headers) == want
+
+
+@pytest.mark.parametrize("raw,host", [
+    ("mysalon.com", "mysalon.com"),
+    ("https://www.MySalon.com/about?x=1", "www.mysalon.com"),
+    ("  http://shop.mysalon.co.uk  ", "shop.mysalon.co.uk"),
+])
+def test_site_addresses_are_cleaned_up(raw, host):
+    assert sitecheck.parse_site(raw) == host
+
+
+@pytest.mark.parametrize("raw", ["", "localhost", "127.0.0.1", "http://10.0.0.5/", "https://[::1]/", "ftp://mysalon.com",
+                                 "https://user:pw@mysalon.com", "https://mysalon.com:8080", "not a site", "a" * 400])
+def test_site_look_up_refuses_addresses_that_are_not_public_websites(raw):
+    with pytest.raises(sitecheck.SiteCheckError):
+        sitecheck.parse_site(raw)
+
+
+def test_site_look_up_never_connects_to_private_addresses(monkeypatch):
+    for ip in ("127.0.0.1", "10.1.2.3", "169.254.169.254", "192.168.0.9", "::1", "fd00::1"):
+        monkeypatch.setattr(sitecheck.socket, "getaddrinfo", lambda *a, ip=ip, **k: [(2, 1, 6, "", (ip, 443))])
+        with pytest.raises(sitecheck.SiteCheckError):
+            sitecheck.fetch_homepage("internal.example.com")
+    # one private answer among public ones is still refused (the connection could land on either)
+    monkeypatch.setattr(sitecheck.socket, "getaddrinfo",
+                        lambda *a, **k: [(2, 1, 6, "", ("93.184.216.34", 443)), (2, 1, 6, "", ("10.0.0.1", 443))])
+    with pytest.raises(sitecheck.SiteCheckError):
+        sitecheck.fetch_homepage("mixed.example.com")
+
+
+def test_site_rule_covers_the_domain_and_its_subdomains():
+    assert sitecheck.site_rule("www.mysalon.com") == "*.mysalon.com"
+    assert sitecheck.site_rule("mysalon.com") == "*.mysalon.com"
+    assert site_allows([normalize_site_rule(sitecheck.site_rule("www.mysalon.com"))], "https://mysalon.com")
+    assert site_allows([normalize_site_rule(sitecheck.site_rule("mysalon.com"))], "https://www.mysalon.com")
+
+
+def test_install_detect_endpoint(tmp_path, monkeypatch):
+    env = Env(tmp_path)
+    monkeypatch.setattr(sitecheck, "fetch_homepage",
+                        lambda host: ('<link href="/wp-content/x.css">', {}) if host == "mysalon.com" else None)
+    post = lambda url: env.owner.post("/api/install/detect", json={"url": url}, headers=H)
+    r = post("mysalon.com")
+    assert r.status_code == 200
+    assert r.json() == {"host": "mysalon.com", "rule": "*.mysalon.com", "reachable": True, "platform": "wordpress"}
+    gone = post("unreachable.example.com").json()
+    assert gone["reachable"] is False and gone["platform"] is None
+    assert post("127.0.0.1").status_code == 400 and post("").status_code == 422
+    assert TestClient(env.app).post("/api/install/detect", json={"url": "mysalon.com"}, headers=H).status_code == 401
+
+
+def test_install_detect_is_rate_limited(tmp_path, monkeypatch):
+    env = Env(tmp_path)
+    monkeypatch.setattr(sitecheck, "fetch_homepage", lambda host: None)
+    codes = [env.owner.post("/api/install/detect", json={"url": "mysalon.com"}, headers=H).status_code for _ in range(12)]
+    assert codes[:10] == [200] * 10 and codes[10:] == [429, 429]

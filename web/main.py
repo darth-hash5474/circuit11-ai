@@ -41,6 +41,7 @@ from shelf.evals import Evals
 from shelf.handoff import looks_like_contact, rule_phrases
 from shelf.hours import describe as describe_hours
 from shelf.inbox import Inbox, InboxError
+from shelf import sitecheck
 from shelf.install_guides import PLATFORMS, install_email, platform
 from shelf.notify import Maintenance, Notifier
 from shelf.plans import managed_plan
@@ -186,6 +187,10 @@ class InstallEmailIn(BaseModel):
     platform: str = Field(min_length=1, max_length=40)
 
 
+class InstallDetectIn(BaseModel):
+    url: str = Field(min_length=1, max_length=300)
+
+
 class LaunchIn(BaseModel):
     code: str = Field(min_length=1, max_length=100)
     allowed_websites: list[str] = Field(default_factory=list, max_length=50)
@@ -279,6 +284,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     signup_limits = RateLimiter(per_window=5, window_s=3600, per_day=20)   # signups per IP
     go_live_limits = RateLimiter(per_window=5, window_s=600, per_day=20)   # sent code emails per account
     install_email_limits = RateLimiter(per_window=5, window_s=600, per_day=20)   # instruction emails per account
+    install_detect_limits = RateLimiter(per_window=10, window_s=600, per_day=60)  # website look-ups per account
     checkout_limits = RateLimiter(per_window=5, window_s=600, per_day=20)
     waitlist_limits = RateLimiter(per_window=5, window_s=3600, per_day=15)
     go_live_verify_limits = RateLimiter(per_window=10, window_s=600, per_day=30)
@@ -1502,6 +1508,19 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         require_user(request)
         return {"platforms": PLATFORMS}
 
+    @app.post("/api/install/detect")
+    def install_detect(request: Request, body: InstallDetectIn):
+        """Owners rarely know what their site is built with, so look at the address they give us."""
+        user = require_user(request)
+        key = f"user:{user['id']}"
+        if install_detect_limits.blocked(key):
+            raise HTTPException(429, "That's a lot of look-ups. Please try again in a few minutes.")
+        install_detect_limits.allow(key)
+        try:
+            return sitecheck.look_at(body.url)
+        except sitecheck.SiteCheckError as exc:
+            raise HTTPException(400, str(exc)) from None
+
     @app.post("/api/assistants/{aid}/install/email")
     def install_instructions_email(request: Request, aid: str, body: InstallEmailIn):
         """"Email me the instructions": the code for this assistant and the steps for the chosen builder,
@@ -1530,7 +1549,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
 
     @app.get("/api/assistants/{aid}/install/check")
     def install_check(request: Request, aid: str):
-        """"Check if it's working": has the widget loaded on one of the owner's sites?"""
+        """Has the widget loaded on one of the owner's sites? (The launch panel polls this on its own.)"""
         user = require_user(request)
         found(db.get_assistant(user["id"], aid))
         if pubs.get(user["id"], aid) is None:

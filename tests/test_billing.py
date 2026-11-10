@@ -101,7 +101,7 @@ def test_go_live_sends_code_and_starts_monthly_checkout(billing_app):
     assert started.status_code == 200 and started.json()["checkout_url"] == "https://checkout.stripe.test/session"
     params = billing_app.checkout_calls[0]
     assert params["mode"] == "subscription"
-    assert params["line_items"][0]["price_data"]["unit_amount"] == 14900
+    assert params["line_items"][0]["price_data"]["unit_amount"] == 3900
     assert params["line_items"][0]["price_data"]["recurring"] == {"interval": "month"}
     assert params["metadata"] == params["subscription_data"]["metadata"]
     assert params["customer_email"] == "owner@example.com"
@@ -126,7 +126,7 @@ def test_stripe_webhooks_control_activation_and_billing_portal(billing_app):
     assert active.status_code == 200 and active.json() == {"received": True}
     item = c.get(f"/api/assistants/{aid}").json()
     assert item["active"] is True and item["billing_status"] == "active"
-    assert item["billing_amount_cents"] == 14900
+    assert item["billing_amount_cents"] == 3900
     assert c.delete(f"/api/assistants/{aid}", headers=H).status_code == 400
     assert c.get(f"/api/assistants/{aid}").status_code == 200
 
@@ -152,7 +152,7 @@ def test_preview_checkout_starts_dynamic_assistant_subscription(billing_app):
     assert response.status_code == 200
     assert response.json()["checkout_url"] == "https://checkout.stripe.test/session"
     params = billing_app.checkout_calls[0]
-    assert params["line_items"][0]["price_data"]["unit_amount"] == 14900
+    assert params["line_items"][0]["price_data"]["unit_amount"] == 3900
     assert params["metadata"] == {"assistant_id": aid, "user_id": "1"}
     assert c.post("/api/checkout", json={"assistant_id": aid}, headers=H).json() == response.json()
     assert len(billing_app.checkout_calls) == 1
