@@ -864,6 +864,9 @@ def test_custom_requests_use_the_same_path_as_pass_to_a_person(tmp_path):
     assert "How to use share_booking_link" in prompt and "Never invent or alter a link" in prompt
     assert "never ask for or accept card numbers" in prompt.lower() or "Never ask for" in prompt
     assert "custom_request" in prompt and "escalate_to_human" in prompt
+    discovery = system_prompt({**build, "skills": ["project_discovery"]}, live=True)
+    assert "ONE short question per message" in discovery and "name and email" in discovery
+    assert "Never invent prices" in discovery
     env = Env(tmp_path)
     key = env.live(env.assistant(build))
     profile = TestClient(env.app).get(f"/api/public/assistant?key={key}", headers={"origin": SITE}).json()

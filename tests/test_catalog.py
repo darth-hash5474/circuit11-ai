@@ -69,7 +69,7 @@ def test_retired_connections_are_ignored_and_never_charged():
 
 def test_agent_actions_are_skills_and_links_are_info():
     skills = {s.id for s in c.SKILLS}
-    assert {"share_booking_link", "share_payment_link", "meeting_notes", "custom_request"} <= skills
+    assert {"share_booking_link", "share_payment_link", "meeting_notes", "custom_request", "project_discovery"} <= skills
     assert {"booking_link", "payment_link"} <= {k.id for k in c.KNOWLEDGE_TYPES}
     assert not any("text message" in s.name.lower() or "sms" in s.id for s in c.SKILLS)
 

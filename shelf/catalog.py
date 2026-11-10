@@ -145,6 +145,7 @@ SKILLS = (
     Skill("share_payment_link", "Share your payment link", "Sends customers to your own payment page (Stripe, Square, PayPal) to pay. It never takes card details in the chat. Add the link under Info.", "card"),
     Skill("send_reminders", "Draft reminders and renewal notices", "Writes reminders, subscription renewals, and follow-ups for you to review; it doesn't send them.", "bell"),
     Skill("meeting_notes", "Summarize meeting notes", "Turns notes pasted into the chat into a short summary with action items.", "lines"),
+    Skill("project_discovery", "Run a project discovery chat", "Interviews a visitor, one question at a time, about what they want built (a site, an app, an assistant) and why, then hands you a clear project brief with their contact details.", "filter"),
     Skill("custom_request", "Take custom requests", "For anything it can't do yet, like connecting another app, it asks what the customer needs and passes the request to you with a summary of the chat.", "plug"),
     Skill("qualify_leads", "Ask qualifying questions", "Asks visitors who contact your business a few questions about what they need.", "filter"),
     Skill("draft_emails", "Draft email replies", "Writes email text in the chat for you to review and send.", "mail"),

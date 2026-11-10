@@ -44,6 +44,14 @@ SKILL_RULES = {
                           "or accept card numbers, bank details, or passwords in the chat, and never invent a link.",
     "meeting_notes": "when the customer pastes meeting notes, reply with a short summary and a bulleted list of action "
                      "items with owners and dates only if the notes name them. Don't add anything the notes don't say.",
+    "project_discovery": "run a friendly interview, ONE short question per message, and acknowledge each answer in a few words "
+                         "before the next question. Cover, in roughly this order: what they want built and the problem it "
+                         "solves; who it's for; what success looks like; must-have features; tools or a site they already "
+                         "have; timeline; budget range (offer ranges, never press). After about 5 to 7 answers, sum the project up "
+                         "in 3 to 4 plain lines and ask if you got it right. Then ask for their name and email so a person can "
+                         "reply. Once you have them, set escalate_to_human with reason custom_request and a summary that "
+                         "contains: what, why, who for, must-haves, timeline, budget, contact. Never invent prices, timelines "
+                         "or promises that aren't in the business info.",
     "custom_request": "when someone asks for something you can't do (connecting another app, a custom feature, a "
                       "project), ask 2 or 3 short questions about what they need, then set escalate_to_human with "
                       "reason custom_request and tell them a person will follow up (use the reply time in the business info if there is one).",
