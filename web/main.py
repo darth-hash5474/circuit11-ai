@@ -1881,6 +1881,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         return cors(JSONResponse(payload, status_code=status), origin)
 
     visitor_limits = RateLimiter(per_window=60, window_s=600, per_day=600)
+    poll_limits = RateLimiter(per_window=150, window_s=600, per_day=2000)   # the widget polls every 8s, only after a handoff
 
     greeting_limits = RateLimiter(per_window=30, window_s=600, per_day=300)
 
@@ -1955,7 +1956,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             return live_error("This assistant isn't available.", 404, origin)
         if not allowed_origin(request, pub):
             return JSONResponse({"error": "This assistant isn't set up for this website."}, status_code=403)
-        if not visitor_limits.allow(f"poll:{client_ip(request)}"):
+        if not poll_limits.allow(f"poll:{client_ip(request)}"):
             return live_error("Please wait a moment.", 429, origin)
         conv = inbox.visitor_conversation(pub["assistant_id"], conversation_id, visitor_token)
         if conv is None:

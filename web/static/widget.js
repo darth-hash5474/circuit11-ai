@@ -354,7 +354,8 @@
       if (convo.polling || !convo.id || !convo.token) return;
       var tries = 0;
       convo.polling = setInterval(function () {
-        if (++tries > 360) { clearInterval(convo.polling); convo.polling = null; return; }   // stop after ~30 min
+        if (document.hidden) return;   // a background tab waits
+        if (++tries > 225) { clearInterval(convo.polling); convo.polling = null; return; }   // stop after ~30 min of open tab
         var url = API + "/api/public/conversation?key=" + encodeURIComponent(key) +
           "&conversation_id=" + encodeURIComponent(convo.id) + "&visitor_token=" + encodeURIComponent(convo.token) +
           "&after=" + convo.lastSeen;
@@ -369,7 +370,7 @@
           });
           if (data.status === "resolved") { clearInterval(convo.polling); convo.polling = null; }
         }).catch(function () {});
-      }, 5000);
+      }, 8000);
     }
 
     function bubble(who, text, label) {
