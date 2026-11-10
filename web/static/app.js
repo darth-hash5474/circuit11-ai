@@ -8,7 +8,7 @@ const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const STEPS = [
   { id: "base", label: "Job", title: "Choose its job", help: "What should your AI assistant do? You can change this any time.", kind: "single", source: "bases" },
   { id: "personality", label: "Personality", title: "Give it a personality", help: "How should it sound when it talks to your customers?", kind: "single", source: "personalities" },
-  { id: "skills", label: "Skills", title: "Choose its skills", help: "Pick up to 6 things it can do, like bookings, orders, or answering questions and passing the tricky ones to you. The first 2 are included in the price.", kind: "multi", source: "skills" },
+  { id: "skills", label: "Skills", title: "Choose its skills", help: "Pick up to 6 things it can do, like bookings, orders, or answering questions and passing the tricky ones to you. The first 3 are included in the price.", kind: "multi", source: "skills" },
   { id: "knowledge", label: "Info", title: "Teach it about your business", help: "Add the info it needs, like your hours, prices, and policies.", kind: "knowledge" },
   { id: "guardrails", label: "Rules", title: "Set its rules", help: "Rules it always follows. The first two are always on to keep you and your customers safe.", kind: "multi", source: "guardrails" },
   { id: "box", label: "Review", title: "Review and finish", help: "Look over your AI assistant and get started.", kind: "box" },

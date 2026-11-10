@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 # --------------------------------------------------------------------------- pricing
 PRICING = {
     "currency": "USD",
-    "included_skills": 2,        # skills included in the base price
+    "included_skills": 3,        # skills included in the base price
     "extra_skill_usd": 5,        # per skill beyond that
     "included_knowledge": 3,     # knowledge sources included
     "extra_knowledge_usd": 2,    # per source beyond that

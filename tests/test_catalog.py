@@ -12,7 +12,7 @@ def test_catalog_shape_and_unique_ids():
     for key in ("bases", "personalities", "skills", "knowledge_types", "guardrails", "integrations"):
         ids = [x["id"] for x in cat[key]]
         assert ids and len(ids) == len(set(ids)), key
-    assert cat["pricing"]["included_skills"] == 2
+    assert cat["pricing"]["included_skills"] == 3
 
 
 def test_suggested_skills_exist_and_icons_are_set():
@@ -45,8 +45,10 @@ def test_quote_itemizes():
     b = Build(base="support", skills=["answer_questions", "bookings", "summaries", "teaching"],
               knowledge=[{"type": "faq"}] * 4, integrations=["email", "calendar"], guardrails=LOCKED)
     q = quote(b)
-    assert q["total_usd"] == 29 + 2 * 5 + 1 * 2
-    assert [line["usd"] for line in q["lines"]] == [29, 10, 2]
+    assert q["total_usd"] == 29 + 1 * 5 + 1 * 2
+    assert [line["usd"] for line in q["lines"]] == [29, 5, 2]
+    sales = Build(base="sales", skills=["leads", "bookings", "orders"], guardrails=LOCKED)
+    assert quote(sales)["total_usd"] == 49      # the Sales starter's three skills are all included
 
 
 def test_catalog_uses_business_tier_pricing():
