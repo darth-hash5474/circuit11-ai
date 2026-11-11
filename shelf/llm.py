@@ -350,7 +350,11 @@ class GeminiLLM:
                 with self._open(req, timeout=self.timeout) as resp:
                     return json.loads(resp.read())
             except urllib.error.HTTPError as exc:
-                ai_log.error("AI CALL FAILED model=%s Gemini status=%s", model, exc.code)
+                try:
+                    detail = exc.read()[:300].decode("utf-8", "replace")   # Google's own explanation; describes the request
+                except Exception:   # noqa: BLE001
+                    detail = ""
+                ai_log.error("AI CALL FAILED model=%s Gemini status=%s %s", model, exc.code, detail)
                 if exc.code in (400, 401, 403):
                     raise LLMError("the AI key is missing or invalid") from None
                 if exc.code in (429, 500, 503) and attempt == 0:
