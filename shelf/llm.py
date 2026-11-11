@@ -44,7 +44,7 @@ def _why(exc: Exception) -> str:
     return f"{type(exc).__name__} status={getattr(exc, 'status_code', '-')} {str(getattr(exc, 'message', exc))[:300]}"
 
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"   # gemini-2.5-* is closed to new API users (404)
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 
@@ -71,7 +71,7 @@ PRICES = {
     "claude-fable-5-1": (10.0, 50.0), "claude-opus-5-5": (4.0, 20.0), "claude-opus-5": (5.0, 25.0),
     "claude-opus-4-8": (5.0, 25.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50),
 }
-PRICES.update({"gemini-2.5-flash": (0.30, 2.50), "gemini-2.5-flash-lite": (0.10, 0.40), "gemini-2.5-pro": (1.25, 10.0)})
+PRICES.update({"gemini-3.1-flash-lite": (0.25, 1.50), "gemini-3.5-flash": (1.50, 9.00), "gemini-2.5-flash": (0.30, 2.50), "gemini-2.5-flash-lite": (0.10, 0.40), "gemini-2.5-pro": (1.25, 10.0)})
 UNKNOWN_PRICE = max(PRICES.values())
 DEFAULT_REQUEST_RESERVE_USD = 1.00
 
