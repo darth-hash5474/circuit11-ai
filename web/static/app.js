@@ -210,6 +210,11 @@ async function route() {
   const path = window.location.hash.replace(/^#\/?/, "");
   const parts = path.split("/").filter(Boolean);
   try {
+    if (parts[0] === "golive" && parts[1] && parts[2]) {   // the one-click link in the go-live email
+      try { sessionStorage.setItem("deskflyai_golive", JSON.stringify({ id: parts[1], code: parts[2] })); } catch (e) { /* fine */ }
+      history.replaceState(null, "", currentUser ? "#/shelf" : "#/login");
+      return route();
+    }
     if (parts[0] === "reset" && parts[1]) {
       resetToken = parts[1];
       history.replaceState(null, "", "#/reset");   // keep the one-time link out of history
@@ -272,6 +277,10 @@ async function route() {
     }
     showView("shelf");
     await loadShelf();
+    try {
+      const pending = JSON.parse(sessionStorage.getItem("deskflyai_golive") || "null");
+      if (pending && pending.id) openLaunch(pending.id, "");   // launch.js picks the code up and fills it in
+    } catch (e) { /* fine */ }
     if (window.location.hash.includes("checkout=success")) {
       verificationAssistantId = null;
       renderShelf();

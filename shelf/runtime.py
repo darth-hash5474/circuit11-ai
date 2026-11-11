@@ -15,7 +15,7 @@ from collections.abc import Callable
 
 from .catalog import can_hand_off
 from .execution import CreditsExhausted, DuplicateUsageRequest, ExecutionLimitReached, WorkspaceBudgetExceeded
-from .handoff import (LOW_CONFIDENCE_LIMIT, fallback_summary, match_rules, rule_phrases, summarize,
+from .handoff import (LOW_CONFIDENCE_LIMIT, find_phone, is_emergency, fallback_summary, match_rules, rule_phrases, summarize,
                       wants_a_person)
 from .hours import next_steps_text
 from .llm import LLMError
@@ -169,15 +169,20 @@ class ChatRuntime:
         self.inbox.add_message(cid, "ai", reply, model=result.get("model"), answered=result["answered"])
         if result["escalate"]:
             self.escalate(pub, cid, result["escalation_reason"] or "policy_rule", result["escalation_summary"])
-            return self._with_note(base, reply, pub, cid, has_contact)
+            return self._with_note(base, reply, pub, cid, has_contact, is_emergency(result["escalation_summary"]))
         if not result["answered"] and self.inbox.unanswered_streak(cid) >= LOW_CONFIDENCE_LIMIT:
             self.escalate(pub, cid, "low_confidence")
             return self._with_note(base, reply, pub, cid, has_contact)
         offer = can_hand_off(pub["build"].get("skills", [])) and not result["answered"]
         return 200, {**base, "reply": reply, "offer_message": offer, "handoff": False}
 
-    def _with_note(self, base, reply, pub, cid, has_contact) -> tuple[int, dict]:
-        note = self._handoff_reply(pub, cid, has_contact)
+    def _with_note(self, base, reply, pub, cid, has_contact, emergency: bool = False) -> tuple[int, dict]:
+        phone = find_phone([m["content"] for m in self.inbox.transcript(cid) if m["sender"] == "end_customer"])
+        if emergency:
+            note = (f"The team has been alerted and will call you at {phone} as soon as possible." if phone else
+                    "The team has been alerted. Please send a phone number so they can call you.")
+        else:
+            note = self._handoff_reply(pub, cid, has_contact or bool(phone))
         self.inbox.add_message(cid, "ai", note, model="system")
         return 200, {**base, "reply": reply, "handoff_note": note, "offer_message": False, "handoff": True,
                      "ask_contact": not has_contact}

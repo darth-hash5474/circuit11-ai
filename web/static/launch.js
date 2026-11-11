@@ -114,14 +114,14 @@ function renderSetup(check) {
     lEl("p", "muted tiny", "You can leave this empty and use the ready-made chat page instead (you'll get its link next)."));
 
   const codeArea = lEl("div", "launch-code");
-  const sendBtn = lButton("Email me a code", "btn", async () => {
-    const out = await apiJSON(`/api/assistants/${encodeURIComponent(id)}/launch/send-code`, { method: "POST", body: {} });
+  const showCode = (message, prefill) => {
     const code = lEl("input", "mono");
+    code.value = prefill || "";
     code.autocomplete = "one-time-code";
     code.placeholder = "Paste the code from your email";
     code.setAttribute("aria-label", "Confirmation code");
     codeArea.replaceChildren(
-      lEl("p", "ok", `We sent a code to ${out.to}. It works for 10 minutes.`),
+      lEl("p", "ok", message),
       code,
       lButton("Confirm and put it online", "btn", async () => {
         if (!code.value.trim()) { toast("Paste the code from your email first."); return; }
@@ -131,7 +131,18 @@ function renderSetup(check) {
         renderManage({ published: true, ...pub });
       }));
     code.focus();
+  };
+  const sendBtn = lButton("Email me a code", "btn", async () => {
+    const out = await apiJSON(`/api/assistants/${encodeURIComponent(id)}/launch/send-code`, { method: "POST", body: {} });
+    showCode(`We sent a code and a one-click link to ${out.to}. They work for 10 minutes.`);
   });
+  let pending = null;
+  try {
+    const raw = JSON.parse(sessionStorage.getItem("deskflyai_golive") || "null");
+    if (raw && raw.id === id) { pending = raw.code; }
+    if (raw) sessionStorage.removeItem("deskflyai_golive");
+  } catch (e) { /* fine */ }
+  if (pending) showCode("Your code is filled in from the email. Pick where it goes above, then confirm.", pending);
   const step2 = lSection("2. Confirm it's you",
     lEl("p", "muted small", "We'll email a one-time code to make sure you want this assistant talking to real customers."),
     check.email_ready ? sendBtn : lEl("p", "error", "Email isn't set up on this server yet, so we can't send a code."),

@@ -111,7 +111,7 @@ def test_go_live_sends_code_and_starts_monthly_checkout(billing_app):
     assert sent.status_code == 200 and sent.json()["sent"] is True
     email, name, code = billing_app.emails[0]
     assert (email, name) == ("owner@example.com", "Snip")
-    assert len(code) >= 30
+    assert len(code) == 6 and code.isdigit()
     assert hashlib.sha256(code.encode()).hexdigest().encode() in billing_app.store.path.read_bytes()
     assert code.encode() not in billing_app.store.path.read_bytes()
 

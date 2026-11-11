@@ -454,11 +454,12 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         import stripe
         return stripe.StripeClient(key)
 
-    def send_code(email: str, name: str, code: str) -> None:
+    def send_code(email: str, name: str, code: str, aid: str | None = None) -> None:
         if email_sender:
             email_sender(email, name, code)
         else:
-            send_go_live_code(email, name, code)
+            base = public_url()
+            send_go_live_code(email, name, code, f"{base}/app#/golive/{aid}/{code}" if base and aid else "")
 
     def mail_ready() -> bool:
         return mailer is not None or resend_configured()
@@ -1260,7 +1261,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         problems = validate(build)
         if problems:
             raise HTTPException(400, "Finish setting up this assistant before going live: " + "; ".join(problems))
-        code = secrets.token_urlsafe(24)
+        code = f"{secrets.randbelow(10**6):06d}"   # short on purpose: 5 tries, 10 minutes, then it is gone
         if not db.issue_go_live_code(user["id"], aid, code):
             raise HTTPException(404, "That assistant isn't on your shelf.")
         try:
@@ -1850,11 +1851,11 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         problems = launch_problems(assistant["build"])
         if problems:
             raise HTTPException(400, "Almost ready. " + " ".join(problems))
-        code = secrets.token_urlsafe(24)
+        code = f"{secrets.randbelow(10**6):06d}"   # short on purpose: 5 tries, 10 minutes, then it is gone
         if not db.issue_go_live_code(user["id"], aid, code):
             raise HTTPException(404, "That assistant isn't on your shelf.")
         try:
-            send_code(user["email"], assistant["build"]["name"], code)
+            send_code(user["email"], assistant["build"]["name"], code, aid)
         except EmailDeliveryError as exc:
             raise HTTPException(502, str(exc)) from None
         go_live_limits.allow(limit_key)        # only emails that actually went out count

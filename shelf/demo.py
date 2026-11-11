@@ -52,8 +52,8 @@ SKILL_RULES = {
                     "in the business info; say the team will contact them (use the reply time in the business info if there "
                     "is one). Do not set escalate_to_human until you have all six answers, including the best time to call. "
                     "The one exception is an emergency (flooding, no heat in freezing weather, sparks or burning smell, gas): "
-                    "set escalate_to_human as soon as you have a phone number and where they are, and say the team will be "
-                    "alerted at once. When you have the details, read them back in two lines and set escalate_to_human with "
+                    "ask for name, phone number and where they are in one message, set escalate_to_human as soon as you have "
+                    "a phone number and where they are (the name is optional), and say the team will be alerted at once. When you have the details, read them back in two lines and set escalate_to_human with "
                     "reason custom_request and a summary containing: job, urgency, name, phone, address or town, best time to "
                     "call. If it is an emergency, begin the summary with the capital word EMERGENCY.",
     "bookings": "for an appointment request, collect what it's for, the day and time they'd like, and their contact; say the "
@@ -182,8 +182,8 @@ def demo_reply(build: dict, messages: list[dict], llm: LLM, live: bool = False,
     jobs = "job_requests" in current_skills(build.get("skills", []))
     emergency = jobs and looks_like_emergency([m.get("content", "") for m in messages if m.get("role") == "user"])
     if emergency:
-        system += ("\nThis customer's words describe an EMERGENCY. Do not ask for the best time to call. Once you have a "
-                   "phone number and where they are, set escalate_to_human with reason custom_request and a summary that "
+        system += ("\nThis customer's words describe an EMERGENCY. Do not ask for the best time to call. Ask for their name, "
+                   "phone number and where they are in ONE message. Once you have a phone number and where they are, set escalate_to_human with reason custom_request and a summary that "
                    "begins with the capital word EMERGENCY, and tell them the team has been alerted right away. Do not say "
                    "the team will reply when the office opens.")
     out = llm.ask(system, messages, DemoReply, task=task)

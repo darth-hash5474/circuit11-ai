@@ -520,3 +520,32 @@ def test_emergency_words_force_a_job_request_handoff_with_the_emergency_flag():
     out = demo_reply(build, [{"role": "user", "content": "It's flooding and I can't shut it off"}], Fake(), live=True)
     assert "Do not ask for the best time to call" in seen["system"]
     assert out["escalation_reason"] == "custom_request" and out["escalation_summary"].startswith("EMERGENCY")
+
+
+def test_find_phone_reads_common_formats():
+    from shelf.handoff import find_phone
+    assert find_phone(["Address: 630 N Topeka St Phone: (620)282-3847+"]) == "(620)282-3847"
+    assert find_phone(["call 620-282-3847 please"]) == "620-282-3847"
+    assert find_phone(["630 N Topeka St, 67214"]) == ""
+
+
+def test_branded_email_html_has_button_and_selectable_code(monkeypatch):
+    import json
+    from shelf import emailer
+    sent = {}
+
+    class Resp:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake(request, timeout=0):
+        sent.update(json.loads(request.data))
+        return Resp()
+    monkeypatch.setenv("RESEND_API_KEY", "k"); monkeypatch.setenv("DESKFLYAI_FROM_EMAIL", "a@b.c")
+    monkeypatch.setattr(emailer, "urlopen", fake)
+    emailer.send_go_live_code("o@x.com", "Prairie Plumbing", "CODE123abc", "https://deskflyai.com/app#/golive/a1/CODE123abc")
+    assert "CODE123abc" in sent["text"] and "https://deskflyai.com/app#/golive/a1/CODE123abc" in sent["text"]
+    assert "Confirm and put it online" in sent["html"] and "user-select:all" in sent["html"] and "DeskFly" in sent["html"]
+    emailer.send_go_live_code("o@x.com", "Prairie Plumbing", "CODE123abc")        # no link: code only, still branded
+    assert "Confirm and put it online" not in sent["html"] and "CODE123abc" in sent["html"]

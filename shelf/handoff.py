@@ -21,6 +21,18 @@ _EMERGENCY_WORDS = re.compile(
     r"no heat\b|furnace (?:is )?out|carbon monoxide|\bco alarm|electrical fire|shock(?:ed)?\b|\bemergency\b", re.I)
 
 
+_CHAT_PHONE = re.compile(r"(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)")
+
+
+def find_phone(texts: list[str]) -> str:
+    """The first phone number a customer typed in the chat, or an empty string."""
+    for t in texts:
+        m = _CHAT_PHONE.search(t or "")
+        if m:
+            return m.group(0).strip()
+    return ""
+
+
 def looks_like_emergency(texts: list[str]) -> bool:
     """A safety net in code: customer words that mean a plumbing, heating, gas or electrical emergency."""
     return any(_EMERGENCY_WORDS.search(t or "") for t in texts)
