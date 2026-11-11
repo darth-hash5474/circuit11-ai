@@ -8,6 +8,7 @@ message costs API money. So:
 
 Config (environment):
   AGENT_API_KEY                 the AI provider's key (required for real AI)
+  AGENT_MODEL                   the model for every call (default gemini-3.1-flash-lite)
   AGENT_PROVIDER                "gemini" (default) or "anthropic"
   ANTHROPIC_API_KEY / GEMINI_API_KEY   still read when AGENT_API_KEY is not set
   DESKFLYAI_MODEL_LIVE         model for customer conversations
@@ -94,6 +95,9 @@ EMBEDDING_TASK = "embedding"
 def model_for_task(task: str) -> str:
     """Route by configured model tier; unrecognized task kinds fail toward premium."""
     task = (task or "").strip().lower()
+    chosen = os.environ.get("AGENT_MODEL", "").strip()   # the one setting: beats every older model variable
+    if chosen and task != EMBEDDING_TASK:
+        return chosen
     legacy_default = os.environ.get("DESKFLYAI_MODEL", "").strip()
     premium = os.environ.get("MODEL_PREMIUM", "").strip()
     if task == EMBEDDING_TASK:

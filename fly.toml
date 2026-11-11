@@ -17,9 +17,7 @@ primary_region = "dfw"
   DESKFLYAI_REQUIRE_OPERATOR_MFA = "1"
   DESKFLYAI_MFA_WINDOW_S = "14400"
   # Models and per-invocation limits.
-  AGENT_PROVIDER = "gemini"
-  DESKFLYAI_MODEL_LIVE = "gemini-3.1-flash-lite"
-  DESKFLYAI_MODEL_TEST = "gemini-3.1-flash-lite"
+  # The AI model is set by secrets only: fly secrets set AGENT_API_KEY=... AGENT_MODEL=...
   MAX_STEPS = "8"
   DESKFLYAI_TOKEN_BUDGET = "20000"
   DESKFLYAI_EXECUTION_TIMEOUT_SECONDS = "60"

@@ -485,3 +485,10 @@ def test_agent_key_and_provider_resolution(monkeypatch):
     assert provider() == "anthropic" and agent_key() == "old"
     monkeypatch.setenv("AGENT_API_KEY", "new")
     assert provider() == "gemini" and agent_key() == "new"
+
+
+def test_agent_model_beats_every_older_model_setting(monkeypatch):
+    for n in ("MODEL_PREMIUM", "MODEL_CHEAP", "DESKFLYAI_MODEL_LIVE", "DESKFLYAI_MODEL_TEST", "DESKFLYAI_MODEL"):
+        monkeypatch.setenv(n, "claude-sonnet-5-5")
+    monkeypatch.setenv("AGENT_MODEL", "gemini-3.1-flash-lite")
+    assert model_for_task("live_chat") == "gemini-3.1-flash-lite" and model_for_task("test_drive") == "gemini-3.1-flash-lite"

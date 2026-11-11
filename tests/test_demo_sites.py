@@ -27,7 +27,7 @@ def test_demo_lab_and_all_six_business_sites_render(tmp_path):
 
     index = client.get("/demos")
     assert index.status_code == 200
-    assert "Six fictional businesses" in index.text
+    assert "See a receptionist at work" in index.text
     for scenario_id, scenario in SCENARIOS.items():
         response = client.get(f"/demos/{scenario_id}")
         assert response.status_code == 200
