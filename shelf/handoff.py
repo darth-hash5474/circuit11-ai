@@ -14,6 +14,18 @@ def is_emergency(summary: str) -> bool:
     return bool(re.search(r"\bEMERGENCY\b", summary or ""))
 
 
+_EMERGENCY_WORDS = re.compile(
+    r"can'?t (?:shut|turn|stop)\b.{0,20}\b(?:off|it)\b|cannot (?:shut|turn|stop)|won'?t (?:shut|turn) off|"
+    r"flood|burst|gushing|pouring|water everywhere|all over the (?:floor|house|basement)|sewage|backing up|"
+    r"gas (?:smell|leak)|smell(?:s|ing)? (?:gas|smoke|burning)|sparks?|sparking|smoke|burning smell|on fire|"
+    r"no heat\b|furnace (?:is )?out|carbon monoxide|\bco alarm|electrical fire|shock(?:ed)?\b|\bemergency\b", re.I)
+
+
+def looks_like_emergency(texts: list[str]) -> bool:
+    """A safety net in code: customer words that mean a plumbing, heating, gas or electrical emergency."""
+    return any(_EMERGENCY_WORDS.search(t or "") for t in texts)
+
+
 RISK_CATEGORIES = ("pricing", "refunds", "legal", "medical", "commitments", "custom")
 RISK_MODES = ("escalate", "hold_for_approval")
 LOW_CONFIDENCE_LIMIT = 2      # this many unanswered AI replies in a row hands the chat to a person

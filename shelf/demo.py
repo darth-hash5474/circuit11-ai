@@ -7,6 +7,7 @@ tiles can light them up. Those signals are filtered in code to parts the build a
 """
 from pydantic import BaseModel, Field
 
+from .handoff import looks_like_emergency
 from .catalog import BASES, GUARDRAILS, PERSONALITIES, SKILLS, can_hand_off, current_skills
 from .llm import LLM
 
@@ -177,9 +178,20 @@ def demo_reply(build: dict, messages: list[dict], llm: LLM, live: bool = False,
                restricted_topics: list[str] | None = None, disclosure: str = "",
                task: str | None = None) -> dict:
     task = task or ("live_chat" if live else "test_drive")
-    out = llm.ask(system_prompt(build, live=live, restricted_topics=restricted_topics, disclosure=disclosure),
-                  messages, DemoReply, task=task)
+    system = system_prompt(build, live=live, restricted_topics=restricted_topics, disclosure=disclosure)
+    jobs = "job_requests" in current_skills(build.get("skills", []))
+    emergency = jobs and looks_like_emergency([m.get("content", "") for m in messages if m.get("role") == "user"])
+    if emergency:
+        system += ("\nThis customer's words describe an EMERGENCY. Do not ask for the best time to call. Once you have a "
+                   "phone number and where they are, set escalate_to_human with reason custom_request and a summary that "
+                   "begins with the capital word EMERGENCY, and tell them the team has been alerted right away. Do not say "
+                   "the team will reply when the office opens.")
+    out = llm.ask(system, messages, DemoReply, task=task)
     reason = out.escalation_reason if out.escalation_reason in ESCALATION_REASONS else "policy_rule"
+    if emergency and out.escalate_to_human:
+        reason = "custom_request" if reason in ("policy_rule", "low_confidence", "customer_request") else reason
+        if "EMERGENCY" not in out.escalation_summary:
+            out.escalation_summary = "EMERGENCY: " + out.escalation_summary
     return {"reply": out.reply.strip()[:1200], "signals": clean_signals(out, build), "answered": out.answered,
             "escalate": bool(out.escalate_to_human), "escalation_reason": reason if out.escalate_to_human else "",
             "escalation_summary": out.escalation_summary.strip()[:500] if out.escalate_to_human else ""}

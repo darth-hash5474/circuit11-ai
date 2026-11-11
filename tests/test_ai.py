@@ -500,3 +500,23 @@ def test_emergency_summaries_are_flagged_and_job_rules_require_call_time():
     assert is_emergency("Reason: custom request.\nWants: EMERGENCY burst pipe, 316-555-0100")
     assert not is_emergency("Wants: water heater leak, not an emergency")
     assert "always ask it" in SKILL_RULES["job_requests"] and "EMERGENCY" in SKILL_RULES["job_requests"]
+
+
+def test_emergency_words_force_a_job_request_handoff_with_the_emergency_flag():
+    from shelf.demo import demo_reply
+    from shelf.handoff import looks_like_emergency
+    from shelf.trades import SAMPLE, trade_build
+    assert looks_like_emergency(["My water heater is leaking all over the floor and I can't stop it"])
+    assert looks_like_emergency(["I smell gas"]) and not looks_like_emergency(["Do you service Newton?"])
+
+    seen = {}
+
+    class Fake:
+        def ask(self, system, messages, schema, task=None):
+            seen["system"] = system
+            return schema(reply="Alerting the team.", used_knowledge=[], skills_used=[], guardrails_triggered=[], answered=True, escalate_to_human=True,
+                          escalation_reason="policy_rule", escalation_summary="Water heater flooding, 630 N Topeka")
+    build = {"base": "support", "name": "Prairie", "skills": ["answer_questions", "job_requests"], "knowledge": [], "guardrails": []}
+    out = demo_reply(build, [{"role": "user", "content": "It's flooding and I can't shut it off"}], Fake(), live=True)
+    assert "Do not ask for the best time to call" in seen["system"]
+    assert out["escalation_reason"] == "custom_request" and out["escalation_summary"].startswith("EMERGENCY")
