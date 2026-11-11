@@ -21,12 +21,13 @@ from typing import Callable, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from shelf.accounts import MFA_REQUIRED_MESSAGE, AccountError, Store
+from shelf.accounts import MFA_REQUIRED_MESSAGE, AccountError, Store, normalize_email
+from shelf.sso import check_token as sso_check
 from shelf.catalog import Build, PRICING, can_hand_off, catalog, quote, readiness, validate
 from shelf.demo import demo_reply
 from shelf.emailer import EmailDeliveryError, resend_configured, send_email, send_go_live_code
@@ -809,6 +810,34 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         return {"available": ai_available()}
 
     # ------------------------------------------------------------- accounts
+    # ------------------------------------------------------------- staff sign-in through devforgeict.com
+    sso_secret = os.environ.get("DESKFLYAI_SSO_SECRET", "")
+    sso_audience = os.environ.get("DESKFLYAI_SSO_AUDIENCE", "deskflyai")
+    staff_email = normalize_email(os.environ.get("DESKFLYAI_OPERATOR_EMAIL", ""))
+    staff_login_url = os.environ.get("DESKFLYAI_STAFF_LOGIN_URL", "https://devforgeict.com/dashboard")
+    if sso_secret and (len(sso_secret) < 32 or not staff_email):
+        raise RuntimeError("DESKFLYAI_SSO_SECRET (32+ characters) and DESKFLYAI_OPERATOR_EMAIL must both be set "
+                           "to use staff sign-in through devforgeict.com.")
+
+    @app.get("/staff")
+    def staff_entry():
+        """The 'Staff sign-in' link: staff sign in on devforgeict.com, then come back through /sso."""
+        return RedirectResponse(staff_login_url, status_code=303)
+
+    @app.get("/sso")
+    def staff_sso(request: Request, token: str = ""):
+        ip = client_ip(request)
+        if login_limits.blocked(ip):
+            raise HTTPException(429, "Too many tries. Please wait 15 minutes and try again.")
+        claims = sso_check(token, sso_secret, sso_audience, staff_email) if sso_secret else None
+        if claims is None or not db.use_sso_token(str(claims["jti"]), float(claims["exp"])):
+            login_limits.allow(ip)
+            return RedirectResponse("/staff", status_code=303)
+        value, ttl = db.staff_session(claims["sub"], float(claims["sx"]))
+        resp = RedirectResponse("/app", status_code=303)
+        resp.set_cookie(SESSION_COOKIE, value, httponly=True, samesite="lax", secure=secure_cookie, max_age=ttl, path="/")
+        return resp
+
     @app.post("/api/auth/signup")
     def signup(request: Request, body: AuthIn):
         if not signup_limits.allow(client_ip(request)):
@@ -824,6 +853,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         ip = client_ip(request)
         if login_limits.blocked(ip):
             raise HTTPException(429, "Too many tries. Please wait 15 minutes and try again.")
+        if sso_secret and normalize_email(body.email) == staff_email:
+            raise HTTPException(403, "Staff sign in through devforgeict.com. Use the Staff sign-in link.")
         user_id = db.authenticate(body.email, body.password)
         if user_id is None:
             login_limits.allow(ip)  # count the failure

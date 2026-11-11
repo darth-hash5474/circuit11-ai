@@ -604,6 +604,37 @@ class Store:
         access.set_session(row["id"], hashlib.sha256(token.encode()).hexdigest())
         return {"id": row["id"], "email": row["email"]}
 
+    # ----------------------------------------------------------------- staff sign-in (devforgeict.com bridge)
+    def use_sso_token(self, jti: str, exp: float, now: float | None = None) -> bool:
+        """Mark a bridge token used. False if it was already used, so a token works exactly once."""
+        now = now or time.time()
+        with self._conn() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS sso_used (jti TEXT PRIMARY KEY, exp REAL NOT NULL)")
+            c.execute("DELETE FROM sso_used WHERE exp < ?", (now - 60,))
+            return c.execute("INSERT OR IGNORE INTO sso_used (jti, exp) VALUES (?, ?)", (jti, exp)).rowcount == 1
+
+    def staff_session(self, email: str, sx: float, now: float | None = None) -> tuple[str, int]:
+        """Start the operator's session after a valid bridge token. Returns (session token, seconds it lasts).
+
+        The account is created on first use with a random password nobody knows. The session lasts as long as the
+        authenticator unlock would (DESKFLYAI_MFA_WINDOW_S, 4 hours by default), and never past the access key's
+        expiry, and it is already unlocked for operator powers: the emailed code and the access key were the factors."""
+        now = now or time.time()
+        email = normalize_email(email)
+        with self._conn() as c:
+            row = c.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        user_id = row["id"] if row else self.create_user(email, secrets.token_urlsafe(32))
+        self.sync_operator_memberships()
+        ttl = max(0, int(min(self._mfa_window_s(), float(sx) - now)))
+        token = secrets.token_urlsafe(32)
+        with self._conn() as c:
+            c.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
+            c.execute("UPDATE sessions SET mfa_at = NULL WHERE user_id = ? AND mfa_at IS NOT NULL", (user_id,))
+            c.execute("INSERT INTO sessions (token_hash, user_id, expires_at, mfa_at) VALUES (?, ?, ?, ?)",
+                      (hashlib.sha256(token.encode()).hexdigest(), user_id, now + ttl, now))
+        self._mfa_audit(user_id, "staff.signed_in_via_devforgeict", {})
+        return token, ttl
+
     # ----------------------------------------------------------------- authenticator (operator step-up)
     # The password gets you a session. The authenticator code unlocks operator powers on that
     # session for MFA_WINDOW_S, then the operator is asked again. Logging out ends it immediately.

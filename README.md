@@ -256,3 +256,21 @@ recomputes it on the server, which is what checkout will trust.
 
 **Privacy:** accounts, sessions, assistants, and billing metadata are stored in the local SQLite
 database (`data/shelf.db`). Keep the database file private and back it up securely.
+
+## Staff sign-in through devforgeict.com
+
+Staff (the operator) sign in on the devforgeict.com dashboard with the emailed code and the rotating access key, then
+click "Open DeskFlyAI". That hands this app a signed token (60 seconds, single use) at `/sso`, which starts an
+operator session already unlocked for operator powers. No password and no authenticator app for staff.
+Customers keep their normal email-and-password accounts.
+
+Set these (Fly secrets) to turn it on:
+
+| Variable | What |
+| --- | --- |
+| `DESKFLYAI_SSO_SECRET` | 32+ characters; the same value as this app's `secret` in devforgeict's `SSO_APPS` |
+| `DESKFLYAI_OPERATOR_EMAIL` | the operator's email (already used for operator access) |
+| `DESKFLYAI_STAFF_LOGIN_URL` | optional; defaults to `https://devforgeict.com/dashboard` (`/staff` redirects there) |
+
+On devforgeict.com add to `SSO_APPS`: `"deskflyai": {"url": "https://deskflyai.com/sso", "secret": "<same secret>"}`.
+Once the secret is set, the operator's password login is refused, so devforgeict.com is the only way in as staff.
