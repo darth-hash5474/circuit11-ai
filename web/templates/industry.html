@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d1828">
+  <title>{{ p.title }} | DeskFlyAI</title>
+  <meta name="description" content="{{ p.description }}">
+  {% if site %}<link rel="canonical" href="{{ site }}/for/{{ slug }}">{% endif %}
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{ p.title }}">
+  <meta property="og:description" content="{{ p.description }}">
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/b612-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/home.css">
+  <script src="/static/home.js" defer></script>
+</head>
+<body>
+<header class="h-top">
+  <div class="h-top-in">
+    <a class="h-brand" href="/"><img src="/static/logo.svg" alt="" width="34" height="34"> <span>DeskFly<b>AI</b></span></a>
+    <nav class="h-nav" aria-label="Main">
+      <a href="/#how">How it works</a>
+      <a href="/#pricing">Pricing</a>
+      <a href="/app#/login">Log in</a>
+      <a class="h-btn h-btn-small" href="/app#/signup">Try it free</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <section class="h-hero-band" aria-labelledby="hero-h">
+    <div class="h-hero">
+      <div class="h-hero-copy">
+        <p class="h-fine">For {{ p.who }}</p>
+        <h1 id="hero-h">{{ p.headline }}</h1>
+        <p class="h-lede">{{ p.lede }}</p>
+        <div class="h-cta-row">
+          <a class="h-btn h-btn-gold" href="/app#/signup">Try it free</a>
+          <a class="h-btn h-btn-ghost" href="/demos">See a sample</a>
+        </div>
+        <p class="h-fine">Free to set up and test. No credit card.</p>
+      </div>
+      <div class="h-chat" role="img" aria-label="Sample conversation with {{ p.business }}'s assistant">
+        <div class="h-chat-head"><b>{{ p.business }}</b><small>Sample business &middot; AI assistant</small></div>
+        {% for who, text in p.chat %}<p class="h-msg {{ 'h-you' if who == 'you' else 'h-bot' }}">{{ text }}</p>{% endfor %}
+        <p class="h-chat-note">Example only. {{ p.business }} is not a real customer.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="h-section" aria-labelledby="two-h">
+    <h2 id="two-h">What it collects and what it answers</h2>
+    <div class="h-two">
+      <div><h3>It collects</h3><ul class="h-list h-yes">{% for i in p.collects %}<li>{{ i }}</li>{% endfor %}</ul></div>
+      <div><h3>It answers, from your information</h3><ul class="h-list h-yes">{% for i in p.answers %}<li>{{ i }}</li>{% endfor %}</ul></div>
+    </div>
+    <h3>It hands these to you instead</h3>
+    <ul class="h-list">{% for i in p.flag %}<li>{{ i }}</li>{% endfor %}</ul>
+    <p class="h-fine">It is a website chat. It does not answer phone calls, send texts, book your calendar or take payments, and it always says it is an AI.</p>
+  </section>
+
+  <section class="h-section h-alt" aria-labelledby="faq-h">
+    <h2 id="faq-h">Questions from {{ p.name|lower }}</h2>
+    <div class="h-faq">{% for q, a in p.faq %}<details><summary>{{ q }}</summary><p>{{ a }}</p></details>{% endfor %}</div>
+  </section>
+
+  <section class="h-section" aria-labelledby="more-h">
+    <h2 id="more-h">Other trades we set it up for</h2>
+    <ul class="h-demos">{% for k, i in industries.items() if k != slug %}<li><a href="/for/{{ k }}"><b>{{ i.name }}</b><span>{{ i.who }}</span></a></li>{% endfor %}</ul>
+  </section>
+
+  <section class="h-final" aria-labelledby="end-h">
+    <h2 id="end-h">Have the details waiting when you open.</h2>
+    <a class="h-btn h-btn-gold" href="/app#/signup">Try it free</a>
+    <p class="h-fine">Made in Wichita by DevForge ICT. Questions? <a href="mailto:{{ contact }}">{{ contact }}</a></p>
+  </section>
+</main>
+<footer class="h-foot">
+  <span>DeskFlyAI &middot; a DevForge ICT product &middot; Wichita, Kansas</span>
+  <nav aria-label="Footer"><a href="/demos">Samples</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:{{ contact }}">Contact</a></nav>
+</footer>
+</body>
+</html>

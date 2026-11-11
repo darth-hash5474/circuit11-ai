@@ -69,3 +69,18 @@ def test_widget_greets_once_per_visit_and_can_be_turned_off():
     js = (Path(__file__).resolve().parent.parent / "web" / "static" / "widget.js").read_text()
     assert 'data-greet="off"' in js and "sessionStorage" in js and "AI assistant" in js
     assert 'script.getAttribute("data-greet") !== "off"' in js      # on by default, opt-out per site
+
+
+def test_industry_pages():
+    from fastapi.testclient import TestClient
+    from web.industries import INDUSTRIES
+    from web.main import create_app
+    from shelf.accounts import Store
+    import tempfile, os
+    client = TestClient(create_app(store=Store(os.path.join(tempfile.mkdtemp(), "t.db"))))
+    for slug in INDUSTRIES:
+        r = client.get(f"/for/{slug}")
+        assert r.status_code == 200 and "AI" in r.text
+        assert f"/for/{slug}" in client.get("/sitemap.xml").text
+    assert client.get("/for/nope").status_code == 404
+    assert "HIPAA compliant" not in client.get("/for/dental-medical").text.replace("Is it HIPAA compliant?", "")

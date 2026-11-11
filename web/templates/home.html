@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0d1828">
-  <title>DeskFlyAI | Website assistant that catches job requests after hours</title>
+  <title>DeskFlyAI | Automated receptionist for your website, day and night</title>
   <meta name="description" content="DeskFlyAI answers customer questions on your website from your own information, says it is an AI, and emails you the details when someone wants a job done. Made in Wichita, Kansas. Free to try.">
   {% if site %}<link rel="canonical" href="{{ site }}/">{% endif %}
   <meta property="og:type" content="website">
@@ -43,7 +43,7 @@
   <section class="h-hero-band" aria-labelledby="hero-h">
     <div class="h-hero">
       <div class="h-hero-copy">
-        <h1 id="hero-h">Catch the job request that comes in after you have gone home.</h1>
+        <h1 id="hero-h">An automated receptionist for your website that works after hours.</h1>
         <p class="h-lede">DeskFlyAI is a chat assistant for your website. It answers customers from the information you give it, tells them plainly that it is an AI, and when someone wants work done, it collects the details and emails them to you.</p>
         <div class="h-cta-row">
           <a class="h-btn h-btn-gold" href="/app#/signup">Try it free</a>
@@ -62,7 +62,15 @@
     </div>
   </section>
 
-  <section class="h-section" aria-labelledby="does-h">
+  <section class="h-section" aria-labelledby="ind-h">
+    <h2 id="ind-h">Set up for your kind of business</h2>
+    <p class="h-sub">Pick your trade to see how the chat handles the questions and requests you get after hours.</p>
+    <ul class="h-demos">
+      {% for k, i in industries.items() %}<li><a href="/for/{{ k }}"><b>{{ i.name }}</b><span>{{ i.who }}</span></a></li>{% endfor %}
+    </ul>
+  </section>
+
+  <section class="h-section h-alt" aria-labelledby="does-h">
     <h2 id="does-h">What it does, and what it does not</h2>
     <p class="h-sub">We would rather you know exactly what you are getting.</p>
     <div class="h-two">

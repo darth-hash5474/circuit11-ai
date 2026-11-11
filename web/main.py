@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 
 from shelf.accounts import MFA_REQUIRED_MESSAGE, AccountError, Store, normalize_email
 from shelf.sso import check_token as sso_check
+from web.industries import INDUSTRIES
 from shelf.catalog import Build, PRICING, can_hand_off, catalog, quote, readiness, validate
 from shelf.demo import demo_reply
 from shelf.emailer import EmailDeliveryError, resend_configured, send_email, send_go_live_code
@@ -722,7 +723,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         return {"site": public_url() or "", "contact": contact_email(), "from_price": prices[0],
                 "to_price": prices[-1], "free_messages": FREE_MONTHLY_MESSAGES, "paid_messages": PAID_MONTHLY_MESSAGES,
                 "bases": catalog()["bases"], "offer": next(b for b in catalog()["bases"] if b["id"] == "support"), "scenarios": [{"id": k, **v} for k, v in SCENARIOS.items()],
-                "pricing": PRICING}
+                "pricing": PRICING, "industries": INDUSTRIES}
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
@@ -730,6 +731,13 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         if current_user(request):
             return templates.TemplateResponse(request, "index.html", {})
         return templates.TemplateResponse(request, "home.html", home_context())
+
+    @app.get("/for/{slug}", response_class=HTMLResponse)
+    def industry_page(request: Request, slug: str):
+        page = INDUSTRIES.get(slug)
+        if not page:
+            raise HTTPException(404, "Not found")
+        return templates.TemplateResponse(request, "industry.html", {**home_context(), "p": page, "slug": slug, "industries": INDUSTRIES})
 
     @app.get("/app", response_class=HTMLResponse)
     def app_page(request: Request):
@@ -749,7 +757,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     @app.get("/sitemap.xml")
     def sitemap(request: Request):
         base = site_base(request)
-        paths = ["/", "/demos", *[f"/demos/{k}" for k in SCENARIOS], "/privacy", "/terms"]
+        paths = ["/", *[f"/for/{k}" for k in INDUSTRIES], "/demos", *[f"/demos/{k}" for k in SCENARIOS], "/privacy", "/terms"]
         urls = "".join(f"<url><loc>{base}{p}</loc></url>" for p in paths)
         return Response('<?xml version="1.0" encoding="UTF-8"?>'
                         f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>',
