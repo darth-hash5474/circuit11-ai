@@ -3,170 +3,178 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#0b1220">
-  <title>DeskFlyAI · An AI assistant for your website that knows when to get a person</title>
-  <meta name="description" content="Build an AI chat assistant for your small business in the browser. It answers from your own info, says it's an AI, and hands tricky questions to you. Start free, no card needed.">
+  <meta name="theme-color" content="#0d1828">
+  <title>DeskFlyAI | Website assistant that catches job requests after hours</title>
+  <meta name="description" content="DeskFlyAI answers customer questions on your website from your own information, says it is an AI, and emails you the details when someone wants a job done. Made in Wichita, Kansas. Free to try.">
   {% if site %}<link rel="canonical" href="{{ site }}/">{% endif %}
   <meta property="og:type" content="website">
-  <meta property="og:title" content="DeskFlyAI · AI website assistant for small businesses">
-  <meta property="og:description" content="Answers customer questions from your own info, says it's an AI, and passes tricky ones to you. Start free.">
+  <meta property="og:title" content="DeskFlyAI | Website assistant for Kansas small businesses">
+  <meta property="og:description" content="Answers customer questions from your own information and emails you the job details. Always says it is an AI. Free to try.">
   {% if site %}<meta property="og:url" content="{{ site }}/">{% endif %}
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="DeskFlyAI · AI website assistant for small businesses">
-  <meta name="twitter:description" content="Answers customer questions from your own info and passes tricky ones to you. Start free.">
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/b612-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/home.css">
   <script src="/static/home.js" defer></script>
   <script type="application/ld+json">
   {"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "DeskFlyAI",
    "applicationCategory": "BusinessApplication", "operatingSystem": "Web",
-   "description": "Build an AI chat assistant for your small business website. It answers from your own information, discloses that it is an AI, and hands conversations to a person when needed.",
+   "description": "A chat assistant for small business websites. It answers from the business's own information, says it is an AI, and emails the owner the details when a customer wants a job done.",
    "offers": [{"@type": "Offer", "price": "0", "priceCurrency": "USD", "name": "Free"},
-              {"@type": "Offer", "price": "{{ from_price }}", "priceCurrency": "USD", "name": "Paid, per assistant per month (from)"}]}
+              {"@type": "Offer", "price": "{{ offer.price_usd }}", "priceCurrency": "USD", "name": "Per month"}]}
   </script>
 </head>
 <body>
 <header class="h-top">
-  <a class="h-brand" href="/"><img src="/static/logo.svg" alt="" width="36" height="36"> <span>DeskFly <b>AI</b></span></a>
-  <nav class="h-nav" aria-label="Main">
-    <a href="#how">How it works</a>
-    <a href="#pricing">Pricing</a>
-    <a href="/demos">Live demos</a>
-    <a href="/app#/login">Log in</a>
-    <a class="h-btn h-btn-small" href="/app#/signup">Build yours free</a>
-  </nav>
+  <div class="h-top-in">
+    <a class="h-brand" href="/"><img src="/static/logo.svg" alt="" width="34" height="34"> <span>DeskFly<b>AI</b></span></a>
+    <nav class="h-nav" aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#samples">Samples</a>
+      <a href="#faq">Questions</a>
+      <a href="/app#/login">Log in</a>
+      <a class="h-btn h-btn-small" href="/app#/signup">Try it free</a>
+    </nav>
+  </div>
 </header>
 
 <main>
-  <section class="h-hero-band">
-  <div class="h-hero">
-    <div class="h-hero-copy">
-      <p class="h-eyebrow">For local shops, clinics, salons, trades, and service businesses</p>
-      <h1>Stop answering the same questions all day.</h1>
-      <p class="h-lede">Build an AI assistant for your website in your browser. It answers customers from the information
-        <em>you</em> give it, says up front that it's an AI, and hands anything tricky to you, with a short summary waiting in your inbox.</p>
-      <div class="h-cta-row">
-        <a class="h-btn" href="/app#/signup">Build yours free</a>
-        <a class="h-btn h-btn-ghost" href="/demos">Try a live demo first</a>
+  <section class="h-hero-band" aria-labelledby="hero-h">
+    <div class="h-hero">
+      <div class="h-hero-copy">
+        <h1 id="hero-h">Catch the job request that comes in after you have gone home.</h1>
+        <p class="h-lede">DeskFlyAI is a chat assistant for your website. It answers customers from the information you give it, tells them plainly that it is an AI, and when someone wants work done, it collects the details and emails them to you.</p>
+        <div class="h-cta-row">
+          <a class="h-btn h-btn-gold" href="/app#/signup">Try it free</a>
+          <a class="h-btn h-btn-ghost" href="#samples">See a sample conversation</a>
+        </div>
+        <p class="h-fine">Free to set up and test, with {{ free_messages }} customer messages a month. No credit card.</p>
       </div>
-      <p class="h-fine">Free to build, test, and put on your website ({{ free_messages }} customer messages a month). No credit card.</p>
-    </div>
-    <div class="h-hero-demo" aria-label="Example conversation">
-      <div class="h-chat">
-        <div class="h-chat-head"><span class="h-dot"></span><div><b>Bella's Grooming</b><small>AI assistant</small></div></div>
-        <p class="h-msg h-you">Do you take large dogs on Saturdays?</p>
-        <p class="h-msg h-bot">We do! Saturday grooms for big dogs start at $60, and we're open 8 to 5. Want me to note a time you'd like?</p>
-        <p class="h-msg h-you">My dog bit a groomer last time. Is that a problem?</p>
-        <p class="h-msg h-bot">That's one for the team, so I've passed it to them. They reply during business hours (Tue-Sat 8 AM-5 PM CT).</p>
-        <p class="h-chat-note">Example conversation. Try a real one in the <a href="/demos">Demo Lab</a>.</p>
+      <div class="h-chat" role="img" aria-label="Sample conversation with a plumbing company's assistant">
+        <div class="h-chat-head"><b>Prairie Plumbing</b><small>Sample business &middot; AI assistant</small></div>
+        <p class="h-msg h-you">Our water heater is leaking. Can someone come tomorrow?</p>
+        <p class="h-msg h-bot">I'm an AI assistant, so I can't schedule a visit, but I can pass this to the team right now. What's your name, phone number and address?</p>
+        <p class="h-msg h-you">Dan, 316-555-0142, on Elm Street in Derby.</p>
+        <p class="h-msg h-bot">Thanks, Dan. I've sent this to the team. They reply during business hours (Mon to Fri, 7 AM to 5 PM).</p>
+        <p class="h-chat-note">Example only. Prairie Plumbing is not a real customer.</p>
       </div>
     </div>
-  </div>
   </section>
 
-  <section class="h-strip" aria-label="Highlights">
-    <div><b>Your info, your answers</b><span>It answers from what you give it and says "I'm not sure" instead of guessing.</span></div>
-    <div><b>Always says it's an AI</b><span>Never pretends to be a person, with a "Talk to a person" button in every chat.</span></div>
-    <div><b>You stay in control</b><span>Risky topics like refunds, pricing, legal, and medical go to you, not the AI.</span></div>
+  <section class="h-section" aria-labelledby="does-h">
+    <h2 id="does-h">What it does, and what it does not</h2>
+    <p class="h-sub">We would rather you know exactly what you are getting.</p>
+    <div class="h-two">
+      <div>
+        <h3>It will</h3>
+        <ul class="h-list h-yes">
+          <li>Answer questions about your hours, services, areas and policies, using only what you wrote down</li>
+          <li>Say it does not know, rather than guess</li>
+          <li>Tell customers it is an AI, and offer a "Talk to a person" button</li>
+          <li>Collect a name, phone number and what the job is, then email you the details</li>
+          <li>Send topics you flag, such as pricing, refunds, legal and medical, to you instead of answering</li>
+          <li>Tell customers when you will actually reply, based on your business hours</li>
+        </ul>
+      </div>
+      <div>
+        <h3>It will not</h3>
+        <ul class="h-list h-no">
+          <li>Book into your calendar or confirm an appointment</li>
+          <li>Send text messages, answer phone calls or take payments</li>
+          <li>Quote a price you have not given it</li>
+          <li>Pretend to be a person</li>
+          <li>Make changes to its own rules without your approval</li>
+        </ul>
+        <p class="h-fine">Calendar, text and payment support are on the list. We will not promise a date.</p>
+      </div>
+    </div>
   </section>
 
-  <section id="how" class="h-section">
-    <p class="h-kicker">// Flight plan</p>
-    <h2>Live on your website in four steps</h2>
+  <section id="how" class="h-section h-alt" aria-labelledby="how-h">
+    <h2 id="how-h">Live on your website in four steps</h2>
     <ol class="h-steps">
-      <li><b>Pick a job and a personality.</b> Front desk, booking requests, sales questions, internal FAQ.</li>
-      <li><b>Teach it your business.</b> Paste your hours, prices, policies, and FAQs. Nothing to install.</li>
-      <li><b>Test drive it.</b> Chat with it like a customer would. The parts it used light up so you can see why it answered.</li>
-      <li><b>Paste one line on your site.</b> A chat bubble appears. No website? Share your hosted chat page link or a QR code.</li>
+      <li><b>Tell it about your business.</b> Paste your hours, services, areas you cover and common questions. Plain language, nothing to install.</li>
+      <li><b>Test it like a customer.</b> Ask it the questions your customers ask, and the awkward ones. It shows which of your information it used.</li>
+      <li><b>Add one line to your site.</b> A chat bubble appears. No website? Share a hosted chat link or a QR code.</li>
+      <li><b>Check your email.</b> Each request arrives with the customer's details and a short summary, and you decide what to do next.</li>
     </ol>
-    <a class="h-btn" href="/app#/signup">Start building, free</a>
   </section>
 
-  <section class="h-section h-navy">
-    <p class="h-kicker">// Systems</p>
-    <h2>Everything a small business needs. Nothing it doesn't.</h2>
+  <section class="h-section" aria-labelledby="ctl-h">
+    <h2 id="ctl-h">You stay in control</h2>
     <div class="h-grid">
-      <article><h3>Hands off to a person</h3><p>When a customer asks for a human, hits a topic you've flagged, or the AI isn't sure, the chat goes to your team inbox with a short summary, and you get an email.</p></article>
-      <article><h3>Honest about wait times</h3><p>Customers are told exactly when you'll reply, based on the business hours you set. It never makes up a response time.</p></article>
-      <article><h3>Approve before it emails</h3><p>When a customer leaves a message, the AI drafts a reply. You approve it, edit it, or toss it before anything is sent.</p></article>
-      <article><h3>Learns from your corrections</h3><p>Mark a reply as wrong and add a note. DeskFlyAI suggests a new rule, and nothing changes until you accept it.</p></article>
-      <article><h3>Test it before customers do</h3><p>Built-in trick questions check that it won't reveal its setup, give medical or legal advice, or wander off topic. Add your own questions too.</p></article>
-      <article><h3>See what customers ask</h3><p>Every question, which ones it couldn't answer, and the gaps worth adding to its info.</p></article>
-      <article><h3>Built-in cost limits</h3><p>Monthly message allowances and daily spending caps mean no surprise bills, ever.</p></article>
-      <article><h3>Private by default</h3><p>Conversations are encrypted at rest and deleted on a schedule you choose. Export or delete everything with one click.</p></article>
+      <article><h3>Your information only</h3><p>It answers from what you provide. Add to it or correct it any time.</p></article>
+      <article><h3>Approve before it emails</h3><p>When a customer leaves a message, it drafts a reply. You approve, edit or discard it before anything is sent.</p></article>
+      <article><h3>Built-in cost limits</h3><p>Monthly message allowances and daily spending caps mean no surprise bills.</p></article>
+      <article><h3>Private by default</h3><p>Conversations are encrypted at rest and deleted on a schedule you choose. You can export or delete everything.</p></article>
     </div>
   </section>
 
-  <section class="h-section">
-    <p class="h-kicker">// Mission types</p>
-    <h2>Pick a starting point</h2>
-    <div class="h-grid h-jobs">
-      {% for b in bases %}
-      <article><h3>{{ b.name }}</h3><p>{{ b.tagline }}</p><p class="h-price">${{ b.price_usd }}/month when you upgrade</p></article>
-      {% endfor %}
-    </div>
-  </section>
-
-  <section id="pricing" class="h-section h-alt">
-    <p class="h-kicker">// Pricing</p>
-    <h2>Simple pricing. Start free.</h2>
+  <section id="pricing" class="h-section h-alt" aria-labelledby="price-h">
+    <h2 id="price-h">Simple pricing</h2>
+    <p class="h-sub">One assistant, one price. Try it free first.</p>
     <div class="h-plans">
       <article class="h-plan">
-        <h3>Free</h3>
+        <h3>Free to try</h3>
         <p class="h-amount">$0</p>
         <ul>
-          <li>Build and test as many assistants as you like (up to 25)</li>
-          <li>Put them on your website or a hosted chat page</li>
-          <li>{{ free_messages }} customer messages a month per assistant</li>
-          <li>Team inbox, handoffs, and email alerts</li>
+          <li>Set it up and test it as much as you like</li>
+          <li>Put it on your website or a hosted chat page</li>
+          <li>{{ free_messages }} customer messages a month</li>
+          <li>Team inbox, handoffs and email alerts</li>
         </ul>
         <a class="h-btn h-btn-ghost" href="/app#/signup">Start free</a>
       </article>
       <article class="h-plan h-plan-main">
-        <h3>Paid, per assistant</h3>
-        <p class="h-amount">${{ from_price }}<small>-${{ to_price }}/month</small></p>
+        <h3>{{ offer.name }}</h3>
+        <p class="h-amount">${{ offer.price_usd }}<small> a month</small></p>
         <ul>
           <li>{{ paid_messages }} customer messages a month</li>
-          <li>Higher daily test-drive allowance</li>
-          <li>Price shown in the workshop before you pay: the job's price, plus ${{ pricing.extra_skill_usd }} per extra skill and ${{ pricing.extra_knowledge_usd }} per extra piece of info beyond what's included</li>
-          <li>Billed monthly and renews automatically. Cancel any time online from Manage billing.</li>
+          <li>A higher daily test allowance</li>
+          <li>The price is shown before you pay. Extra skills and extra information cost ${{ pricing.extra_skill_usd }} and ${{ pricing.extra_knowledge_usd }} each beyond what is included.</li>
+          <li>Month to month. Cancel online any time from Manage billing.</li>
         </ul>
-        <a class="h-btn" href="/app#/signup">Build yours free, upgrade later</a>
+        <a class="h-btn" href="/app#/signup">Start free, upgrade later</a>
       </article>
     </div>
   </section>
 
-  <section class="h-section">
-    <p class="h-kicker">// Test flights</p>
-    <h2>See it with a real business</h2>
-    <p class="h-center">Six sample businesses, each with its own assistant. Ask them anything.</p>
-    <div class="h-demos">
-      {% for s in scenarios %}<a href="/demos/{{ s.id }}"><b>{{ s.business }}</b><span>{{ s.category }}</span></a>{% endfor %}
+  <section id="samples" class="h-section" aria-labelledby="samp-h">
+    <h2 id="samp-h">Try it on a sample business</h2>
+    <p class="h-sub">These are made-up businesses so you can see how it behaves. Ask them anything, including things it should not answer.</p>
+    <ul class="h-demos">
+      {% for s in scenarios %}<li><a href="/demos/{{ s.id }}"><b>{{ s.business }}</b><span>{{ s.category }}</span></a></li>{% endfor %}
+    </ul>
+  </section>
+
+  <section class="h-section h-alt" aria-labelledby="who-h">
+    <h2 id="who-h">Made in Wichita</h2>
+    <p class="h-prose">DeskFlyAI is a product of DevForge ICT, a small web studio in Wichita, Kansas. We are a small business too, and we built this for the kind of owner who is on a job site or behind the chair when the phone rings. We work with you by Zoom, phone and email, and you can reach us directly at <a href="mailto:{{ contact }}">{{ contact }}</a>.</p>
+  </section>
+
+  <section class="h-section" id="faq" aria-labelledby="faq-h">
+    <h2 id="faq-h">Questions owners ask</h2>
+    <div class="h-faq">
+      <details><summary>Do I need to be technical?</summary><p>No. You fill in plain-language steps. Putting it on your site means pasting one line, or sharing a link if you do not have a website. If you would rather we do it, ask.</p></details>
+      <details><summary>Will it make things up?</summary><p>It is told to answer only from your information and to say it is not sure otherwise. Topics you flag go straight to a person, and you can test it with trick questions before it goes live.</p></details>
+      <details><summary>Will customers know it is an AI?</summary><p>Yes, always. The chat is labeled "AI assistant", it says so when asked, and there is a "Talk to a person" button.</p></details>
+      <details><summary>What can it not do yet?</summary><p>It does not book into your calendar, send text messages, take payments or answer phone calls. It collects requests and passes them to you by email.</p></details>
+      <details><summary>What happens if I go over my messages?</summary><p>Nothing is charged. Once the month's messages are used, customers are asked to contact you directly until next month, and you get an email before that happens.</p></details>
+      <details><summary>How do I cancel?</summary><p>Online, any time, from Manage billing. Your free plan stays.</p></details>
     </div>
   </section>
 
-  <section class="h-section h-alt" id="faq">
-    <p class="h-kicker">// Pre-flight questions</p>
-    <h2>Questions owners ask</h2>
-    <details><summary>Do I need to be technical?</summary><p>No. You fill in plain-language steps. Putting it on your site means pasting one line, or sharing a link if you don't have a website.</p></details>
-    <details><summary>Will it make things up?</summary><p>It's told to answer only from your info and to say it isn't sure otherwise. Topics you flag go straight to a person, and you can test it with trick questions before it goes live.</p></details>
-    <details><summary>Will customers know it's an AI?</summary><p>Yes, always. The chat is labeled "AI assistant", it says so when asked, and there's a "Talk to a person" button.</p></details>
-    <details><summary>What can't it do yet?</summary><p>It doesn't book into your calendar, send text messages, take payments, or connect to your email inbox. It collects requests and passes them to you. Calendar, text messages, and payments are coming; you can Join the waitlist inside the workshop.</p></details>
-    <details><summary>What happens if I go over my messages?</summary><p>Nothing is charged. Once the month's messages are used, customers are asked to contact you directly until next month, and you get an email before that happens.</p></details>
-    <details><summary>How do I cancel?</summary><p>Online, any time, from Manage billing on your shelf. Your free plan stays.</p></details>
-  </section>
-
-  <section class="h-final h-navy">
-    <h2>Let your website answer the easy questions.</h2>
-    <a class="h-btn" href="/app#/signup">Build yours free</a>
+  <section class="h-final" aria-labelledby="end-h">
+    <h2 id="end-h">Let your website answer the easy questions.</h2>
+    <a class="h-btn h-btn-gold" href="/app#/signup">Try it free</a>
     <p class="h-fine">No credit card. Questions? <a href="mailto:{{ contact }}">{{ contact }}</a></p>
   </section>
 </main>
 
 <footer class="h-foot">
-  <span><span class="h-mono">// Wichita, KS · The Air Capital</span><br>© DeskFlyAI</span>
-  <nav><a href="/demos">Demos</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:{{ contact }}">Contact</a></nav>
+  <span>DeskFlyAI &middot; a DevForge ICT product &middot; Wichita, Kansas</span>
+  <nav aria-label="Footer"><a href="/demos">Samples</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:{{ contact }}">Contact</a></nav>
 </footer>
 </body>
 </html>

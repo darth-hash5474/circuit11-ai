@@ -22,7 +22,7 @@ def test_page_and_assets():
     js = client.get("/static/app.js").text
     assert "/api/waitlist" in js and "limit_reached" in js and "simulateReply" in js
     assert "FREE_TEST_TURNS" not in js and "/api/checkout" not in js
-    page = client.get("/").text
+    page = client.get("/app").text
     assert "booth-paywall" not in page and "activate your live shelf space" not in page
     assert "Join the waitlist" in page and "blur" not in page.lower()
 

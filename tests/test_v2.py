@@ -389,7 +389,7 @@ def test_homepage_for_visitors_app_for_members_and_seo_files(tmp_path):
     env = Env(tmp_path)
     visitor = TestClient(env.app)
     home = visitor.get("/")
-    assert "Build yours free" in home.text and 'application/ld+json' in home.text and "ratingValue" not in home.text
+    assert "Try it free" in home.text and "It will not" in home.text and 'application/ld+json' in home.text and "ratingValue" not in home.text
     assert 'id="auth-view"' in env.owner.get("/").text                     # signed in: straight to the app
     assert "Sitemap:" in visitor.get("/robots.txt").text and "Disallow: /api/" in visitor.get("/robots.txt").text
     assert "<loc>" in visitor.get("/sitemap.xml").text

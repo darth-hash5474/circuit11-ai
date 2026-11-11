@@ -721,7 +721,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         prices = sorted(b["price_usd"] for b in catalog()["bases"])
         return {"site": public_url() or "", "contact": contact_email(), "from_price": prices[0],
                 "to_price": prices[-1], "free_messages": FREE_MONTHLY_MESSAGES, "paid_messages": PAID_MONTHLY_MESSAGES,
-                "bases": catalog()["bases"], "scenarios": [{"id": k, **v} for k, v in SCENARIOS.items()],
+                "bases": catalog()["bases"], "offer": next(b for b in catalog()["bases"] if b["id"] == "support"), "scenarios": [{"id": k, **v} for k, v in SCENARIOS.items()],
                 "pricing": PRICING}
 
     @app.get("/", response_class=HTMLResponse)
