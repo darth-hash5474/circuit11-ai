@@ -310,7 +310,9 @@ def test_per_visitor_limit(tmp_path):
 
 
 def test_no_ai_means_friendly_unavailable_and_nothing_counted(tmp_path, monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "")   # blank, not deleted: deleting would let .env refill it
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    monkeypatch.setenv("AGENT_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "")   # blank, not deleted: deleting would let .env refill it
     env = Env(tmp_path, llm_factory=None)
     aid = env.assistant()
     key = env.live(aid)

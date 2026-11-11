@@ -393,6 +393,8 @@ def test_ai_endpoints_need_the_header(tmp_path):
 
 def test_no_key_means_friendly_fallback(tmp_path, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    monkeypatch.setenv("AGENT_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
     c = logged_in(create_app(budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=5), store=Store(tmp_path / "shelf.db")))
     assert c.get("/api/ai").json() == {"available": False}
     r = c.post("/api/tech", json=chat(), headers=H)
@@ -449,3 +451,37 @@ def test_demo_failure_refunds_daily_test_drive_reservation(tmp_path):
     with sqlite3.connect(tmp_path / "shelf.db") as db:
         reservations = db.execute("SELECT status FROM test_drive_reservations").fetchall()
     assert reservations == [("refunded",)]
+
+
+def test_gemini_llm_parses_reply_and_settles_cost(tmp_path, monkeypatch):
+    import io, json as _json
+    from shelf.llm import GeminiLLM
+    monkeypatch.setenv("DESKFLYAI_MODEL", "gemini-2.5-flash")
+    seen = {}
+    def opener(req, timeout=0):
+        seen["body"] = _json.loads(req.data)
+        seen["key"] = req.get_header("X-goog-api-key")
+        payload = {"candidates": [{"content": {"parts": [{"text": _json.dumps({"reply": "hi", "action": "none"})}]}}],
+                   "usageMetadata": {"promptTokenCount": 1000, "candidatesTokenCount": 100}}
+        return io.BytesIO(_json.dumps(payload).encode())
+    from pydantic import BaseModel
+    class R(BaseModel):
+        reply: str
+        action: str = "none"
+    led = SpendLedger(tmp_path / "s.db", 5.0)
+    llm = GeminiLLM(budget=led, key="K", opener=opener)
+    out = llm.ask("sys", [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "yo"}], R)
+    assert out.reply == "hi" and seen["key"] == "K"
+    assert [c["role"] for c in seen["body"]["contents"]] == ["user", "model"]
+    assert llm.last_cost > 0 and led.spent_today() == llm.last_cost
+
+
+def test_agent_key_and_provider_resolution(monkeypatch):
+    from shelf.llm import agent_key, provider
+    for n in ("AGENT_API_KEY", "AGENT_PROVIDER", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(n, raising=False)
+    assert provider() == "gemini" and agent_key() == ""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "old")
+    assert provider() == "anthropic" and agent_key() == "old"
+    monkeypatch.setenv("AGENT_API_KEY", "new")
+    assert provider() == "gemini" and agent_key() == "new"

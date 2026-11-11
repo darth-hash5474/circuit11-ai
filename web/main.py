@@ -37,7 +37,7 @@ from shelf.execution import (
     execute_logged,
 )
 from shelf.llm import (
-    LLM, BudgetExceeded, ClaudeLLM, LLMError, SpendLedger, model_for_task, request_reserve_usd,
+    LLM, BudgetExceeded, ClaudeLLM, GeminiLLM, LLMError, SpendLedger, agent_key, model_for_task, provider, request_reserve_usd,
 )
 from shelf.evals import Evals
 from shelf.handoff import looks_like_contact, rule_phrases
@@ -319,7 +319,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     exempt_ledger = SpendLedger(ledger.path.with_name("spend-exempt.db"), exempt_daily_usd())   # its own allowance
 
     def ai_available(task: str = "test_drive", exempt: bool = False) -> bool:
-        if llm_factory is None and not os.environ.get("ANTHROPIC_API_KEY"):
+        if llm_factory is None and not agent_key():
             return False
         if llm_factory is None:
             if not model_for_task(task):
@@ -363,9 +363,11 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     def make_llm(exempt: bool = False) -> LLM:
         if llm_factory:
             return llm_factory()
+        if provider() == "gemini":
+            return GeminiLLM(budget=exempt_ledger if exempt else ledger, key=agent_key())
         if "client" not in shared:
             import anthropic
-            shared["client"] = anthropic.Anthropic(timeout=60.0, max_retries=0)
+            shared["client"] = anthropic.Anthropic(api_key=agent_key(), timeout=60.0, max_retries=0)
         return ClaudeLLM(budget=exempt_ledger if exempt else ledger, client=shared["client"])
 
     def public_url() -> str | None:

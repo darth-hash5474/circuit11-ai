@@ -127,7 +127,7 @@ Before deploying:
    Stripe **test-mode** keys and keep `DESKFLYAI_ENABLE_LIVE_BILLING=0`. Set
    `DESKFLYAI_PUBLIC_URL` to the HTTPS Fly hostname (or to a custom domain only after confirming
    its DNS and certificate are intended for this app). Configure Resend and an optional
-   `ANTHROPIC_API_KEY` separately.
+   `AGENT_API_KEY` separately.
 4. Deploy and verify `/health`, account signup/login, and the sample demos. Use Stripe test mode
    and confirm a webhook reaches `/api/stripe/webhook` before considering the billing flow tested.
 5. Do not attach `deskflyai.com` until confirming it should serve DeskFlyAI rather than an
@@ -191,7 +191,7 @@ separately; the current skills describe capabilities but do not perform those ac
 - Test-drive messages are counted per account and reset at midnight UTC. Failed AI calls don't
   consume an allowance. Provider model, token, cache, and cost metadata are logged without message
   text. The setup helper has its own usage kind and does not consume test-drive messages.
-- Without `ANTHROPIC_API_KEY` (or once the daily budget is used up), the setup helper takes a
+- Without `AGENT_API_KEY` (or once the daily budget is used up), the setup helper takes a
   break and the test drive switches to clearly labeled practice replies.
 
 **Cost controls** (every visitor's message costs API money): a daily spend cap

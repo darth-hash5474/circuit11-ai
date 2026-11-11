@@ -9,7 +9,7 @@ Set secrets with `fly secrets set NAME=value -a deskflyai` (this restarts the ma
 
 | Variable | Needed for | Notes |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | Real AI replies | Without it, practice replies are used and live chats are handed to a person. |
+| `AGENT_API_KEY` (and `AGENT_PROVIDER`, default `gemini`) | Real AI replies | Without it, practice replies are used and live chats are handed to a person. |
 | `MODEL_PREMIUM`, `MODEL_CHEAP` | Model routing | Cheap: greetings, classification, formatting (handoff summaries, eval judging). Premium: everything else. Legacy `DESKFLYAI_MODEL*` are fallbacks. |
 | `DESKFLYAI_DAILY_BUDGET_USD` | Whole-service AI ceiling | Fails closed. Default $3. |
 | `DESKFLYAI_USER_DAILY_BUDGET_USD` | Per-account / workspace ceiling | Fails closed. |

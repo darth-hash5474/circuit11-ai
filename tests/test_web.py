@@ -7,6 +7,8 @@ import tempfile
 
 os.environ["DESKFLYAI_DATA_DIR"] = tempfile.mkdtemp(prefix="shelf-test-")
 os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["AGENT_API_KEY"] = ""
+os.environ["GEMINI_API_KEY"] = ""
 
 from web.main import create_app  # noqa: E402
 

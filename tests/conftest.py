@@ -6,6 +6,8 @@ import tempfile
 os.environ["DESKFLYAI_SKIP_DOTENV"] = "1"
 os.environ["DESKFLYAI_DATA_DIR"] = tempfile.mkdtemp(prefix="shelf-test-")
 os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["AGENT_API_KEY"] = ""
+os.environ["GEMINI_API_KEY"] = ""
 os.environ["DESKFLYAI_PUBLIC_URL"] = ""
 os.environ["DESKFLYAI_SECURE_COOKIES"] = "0"
 os.environ["STRIPE_SECRET_KEY"] = ""
