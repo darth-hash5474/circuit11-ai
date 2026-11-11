@@ -470,13 +470,22 @@ function renderShelf() {
         verificationAssistantId = null;
         renderShelf();
       });
-      form.append(label, code, submit, cancel);
+      const term = document.createElement("select");
+      term.setAttribute("aria-label", "Plan length");
+      [["monthly", "Monthly"], ["quarterly", "3 months, save 5%"], ["semiannual", "6 months, save 10%"],
+       ["yearly", "12 months, save 17%"]].forEach(([value, text]) => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = text;
+        term.append(option);
+      });
+      form.append(label, code, term, submit, cancel);
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         submit.disabled = true;
         try {
           const result = await apiJSON(`/api/assistants/${encodeURIComponent(item.id)}/go-live/verify`, {
-            method: "POST", body: { code: code.value },
+            method: "POST", body: { code: code.value, term: term.value },
           });
           window.location.assign(result.checkout_url);
         } catch (err) {

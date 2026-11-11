@@ -23,7 +23,7 @@
       <a href="/#how">How it works</a>
       <a href="/#pricing">Pricing</a>
       <a href="/app#/login">Log in</a>
-      <a class="h-btn h-btn-small" href="/app#/signup">Try it free</a>
+      <a class="h-btn h-btn-small" href="/app#/signup">Start free trial</a>
     </nav>
   </div>
 </header>
@@ -35,10 +35,10 @@
         <h1 id="hero-h">{{ p.headline }}</h1>
         <p class="h-lede">{{ p.lede }}</p>
         <div class="h-cta-row">
-          <a class="h-btn h-btn-gold" href="/app#/signup">Try it free</a>
+          <a class="h-btn h-btn-gold" href="/app#/signup">Start free trial</a>
           <a class="h-btn h-btn-ghost" href="/demos">See a sample</a>
         </div>
-        <p class="h-fine">Free to set up and test. No credit card.</p>
+        <p class="h-fine">{{ trial_days }}-day free trial. Cancel before it ends and you pay nothing.</p>
       </div>
       <div class="h-chat" role="img" aria-label="Sample conversation with {{ p.business }}'s assistant">
         <div class="h-chat-head"><b>{{ p.business }}</b><small>Sample business &middot; AI assistant</small></div>
@@ -66,7 +66,7 @@
 
   <section class="h-final" aria-labelledby="end-h">
     <h2 id="end-h">Have the details waiting when you open.</h2>
-    <a class="h-btn h-btn-gold" href="/app#/signup">Try it free</a>
+    <a class="h-btn h-btn-gold" href="/app#/signup">Start free trial</a>
     <p class="h-fine">Made in Wichita by DevForge ICT. Questions? <a href="mailto:{{ contact }}">{{ contact }}</a></p>
   </section>
 </main>

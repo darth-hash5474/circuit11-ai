@@ -29,7 +29,7 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from .catalog import Build, validate
+from .catalog import TRIAL_DAYS, Build, validate
 
 FREE_MONTHLY_MESSAGES = 50       # free tier: enough to try it with real customers
 PAID_MONTHLY_MESSAGES = 2000     # with an active subscription
@@ -411,19 +411,34 @@ class Publisher:
             row = c.execute("SELECT site_key FROM publications WHERE assistant_id = ?", (aid,)).fetchone()
         return bool(row and row["site_key"] in listed)
 
-    def monthly_limit(self, aid: str) -> int:
+    def trial(self, aid: str, now: float | None = None) -> dict | None:
+        """The free trial's state for an unpaid assistant: days left, and whether it has ended. None when paid or exempt."""
+        if self.exempt(aid):
+            return None
+        with self._conn() as c:
+            paid = c.execute("SELECT 1 FROM assistant_billing WHERE assistant_id = ? AND status = 'active'", (aid,)).fetchone()
+            pub = c.execute("SELECT published_at FROM publications WHERE assistant_id = ?", (aid,)).fetchone()
+        if paid or not pub:
+            return None
+        left = pub["published_at"] + TRIAL_DAYS * 86400 - (now if now is not None else time.time())
+        return {"ended": left <= 0, "days_left": max(0, math.ceil(left / 86400))}
+
+    def monthly_limit(self, aid: str, now: float | None = None) -> int:
         if self.exempt(aid):
             return EXEMPT_MONTHLY_MESSAGES
         with self._conn() as c:
             paid = c.execute("SELECT 1 FROM assistant_billing WHERE assistant_id = ? AND status = 'active'", (aid,)).fetchone()
-        return PAID_MONTHLY_MESSAGES if paid else FREE_MONTHLY_MESSAGES
+        if paid:
+            return PAID_MONTHLY_MESSAGES
+        trial = self.trial(aid, now)
+        return 0 if trial and trial["ended"] else FREE_MONTHLY_MESSAGES   # the 14-day trial is over: subscribe to continue
 
     def usage(self, aid: str, now: float | None = None) -> dict:
         with self._conn() as c:
             r = c.execute("SELECT messages FROM publication_usage WHERE assistant_id = ? AND month = ?",
                           (aid, _month(now))).fetchone()
-        used, limit = (r["messages"] if r else 0), self.monthly_limit(aid)
-        return {"used": used, "limit": limit, "left": max(0, limit - used)}
+        used, limit = (r["messages"] if r else 0), self.monthly_limit(aid, now)
+        return {"used": used, "limit": limit, "left": max(0, limit - used), "trial": self.trial(aid, now)}
 
     def summary_for_user(self, user_id: int) -> dict:
         """{assistant_id: {"status", "version"}} for the shelf list."""
@@ -452,7 +467,7 @@ class Publisher:
 
     def take_message(self, aid: str, now: float | None = None) -> bool:
         """Atomically count one customer message against this month's allowance."""
-        month, limit = _month(now), self.monthly_limit(aid)
+        month, limit = _month(now), self.monthly_limit(aid, now)
         with self._conn() as c:
             c.execute("BEGIN IMMEDIATE")
             r = c.execute("SELECT messages FROM publication_usage WHERE assistant_id = ? AND month = ?", (aid, month)).fetchone()
@@ -544,6 +559,8 @@ class Publisher:
         """80 or 100 if this assistant just reached that share of its monthly messages and the owner hasn't
         been told yet this month. Claims the notice, so it's only ever returned once per month."""
         u = self.usage(aid, now)
+        if u["limit"] == 0:   # trial over: nothing to count
+            return None
         level = 100 if u["used"] >= u["limit"] else 80 if u["used"] >= 0.8 * u["limit"] else None
         if level is None:
             return None

@@ -20,7 +20,7 @@
   {"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "DeskFlyAI",
    "applicationCategory": "BusinessApplication", "operatingSystem": "Web",
    "description": "A chat assistant for small business websites. It answers from the business's own information, says it is an AI, and emails the owner the details when a customer wants a job done.",
-   "offers": [{"@type": "Offer", "price": "0", "priceCurrency": "USD", "name": "Free"},
+   "offers": [{"@type": "Offer", "price": "0", "priceCurrency": "USD", "name": "{{ trial_days }}-day free trial"},
               {"@type": "Offer", "price": "{{ offer.price_usd }}", "priceCurrency": "USD", "name": "Per month"}]}
   </script>
 </head>
@@ -34,7 +34,7 @@
       <a href="#samples">Samples</a>
       <a href="#faq">Questions</a>
       <a href="/app#/login">Log in</a>
-      <a class="h-btn h-btn-small" href="/app#/signup">Try it free</a>
+      <a class="h-btn h-btn-small" href="/app#/signup">Start free trial</a>
     </nav>
   </div>
 </header>
@@ -46,10 +46,10 @@
         <h1 id="hero-h">An automated receptionist for your website that works after hours.</h1>
         <p class="h-lede">DeskFlyAI is a chat assistant for your website. It answers customers from the information you give it, tells them plainly that it is an AI, and when someone wants work done, it collects the details and emails them to you.</p>
         <div class="h-cta-row">
-          <a class="h-btn h-btn-gold" href="/app#/signup">Try it free</a>
+          <a class="h-btn h-btn-gold" href="/app#/signup">Start free trial</a>
           <a class="h-btn h-btn-ghost" href="#samples">See a sample conversation</a>
         </div>
-        <p class="h-fine">Free to set up and test, with {{ free_messages }} customer messages a month. No credit card.</p>
+        <p class="h-fine">{{ trial_days }}-day free trial. You can build and test it first. A card is needed to put it on your website, and you can cancel before the trial ends and pay nothing.</p>
       </div>
       <div class="h-chat" role="img" aria-label="Sample conversation with a plumbing company's assistant">
         <div class="h-chat-head"><b>Prairie Plumbing</b><small>Sample business &middot; AI assistant</small></div>
@@ -118,35 +118,24 @@
 
   <section id="pricing" class="h-section h-alt" aria-labelledby="price-h">
     <h2 id="price-h">Simple pricing</h2>
-    <p class="h-sub">One assistant, one price. Try it free first.</p>
-    <div class="h-plans">
-      <article class="h-plan">
-        <h3>Free to try</h3>
-        <p class="h-amount">$0</p>
-        <ul>
-          <li>Set it up and test it as much as you like</li>
-          <li>Put it on your website or a hosted chat page</li>
-          <li>{{ free_messages }} customer messages a month</li>
-          <li>Team inbox, handoffs and email alerts</li>
-        </ul>
-        <a class="h-btn h-btn-ghost" href="/app#/signup">Start free</a>
-      </article>
-      <article class="h-plan h-plan-main">
-        <h3>{{ offer.name }}</h3>
-        <p class="h-amount">${{ offer.price_usd }}<small> a month</small></p>
-        <ul>
-          <li>{{ paid_messages }} customer messages a month</li>
-          <li>A higher daily test allowance</li>
-          <li>The price is shown before you pay. Extra skills and extra information cost ${{ pricing.extra_skill_usd }} and ${{ pricing.extra_knowledge_usd }} each beyond what is included.</li>
-          <li>Month to month. Cancel online any time from Manage billing.</li>
-        </ul>
-        <a class="h-btn" href="/app#/signup">Start free, upgrade later</a>
-      </article>
+    <p class="h-sub">One assistant. Try it free for {{ trial_days }} days, then it renews on the plan you pick. We email you before the trial ends.</p>
+    <div class="h-plans h-terms">
+      {% for t in terms %}<article class="h-plan{% if t.term == 'monthly' %} h-plan-main{% endif %}">
+        <h3>{{ t.label }}</h3>
+        <p class="h-amount">${{ t.total_usd }}<small>{% if t.months == 1 %} a month{% elif t.months == 12 %} a year{% else %} every {{ t.months }} months{% endif %}</small></p>
+        {% if t.months > 1 %}<p class="h-fine">${{ '%.2f'|format(t.per_month_usd) }} a month. Saves ${{ t.saves_usd }}.</p>{% else %}<p class="h-fine">Cancel any time.</p>{% endif %}
+      </article>{% endfor %}
     </div>
+    <ul class="h-list h-terms-list">
+      <li>{{ paid_messages }} customer messages a month, with daily spending limits so there are no surprise bills</li>
+      <li>Your card is charged automatically when the trial ends. Cancel before then and you pay nothing</li>
+      <li>Extra skills and extra information cost ${{ pricing.extra_skill_usd }} and ${{ pricing.extra_knowledge_usd }} each beyond what is included, shown before you pay</li>
+    </ul>
+    <p><a class="h-btn" href="/app#/signup">Start free trial</a></p>
   </section>
 
   <section id="samples" class="h-section" aria-labelledby="samp-h">
-    <h2 id="samp-h">Try it on a sample business</h2>
+    <h2 id="samp-h">Try it on a sample trade business</h2>
     <p class="h-sub">These are made-up businesses so you can see how it behaves. Ask them anything, including things it should not answer.</p>
     <ul class="h-demos">
       {% for s in scenarios %}<li><a href="/demos/{{ s.id }}"><b>{{ s.business }}</b><span>{{ s.category }}</span></a></li>{% endfor %}
@@ -165,15 +154,16 @@
       <details><summary>Will it make things up?</summary><p>It is told to answer only from your information and to say it is not sure otherwise. Topics you flag go straight to a person, and you can test it with trick questions before it goes live.</p></details>
       <details><summary>Will customers know it is an AI?</summary><p>Yes, always. The chat is labeled "AI assistant", it says so when asked, and there is a "Talk to a person" button.</p></details>
       <details><summary>What can it not do yet?</summary><p>It does not book into your calendar, send text messages, take payments or answer phone calls. It collects requests and passes them to you by email.</p></details>
-      <details><summary>What happens if I go over my messages?</summary><p>Nothing is charged. Once the month's messages are used, customers are asked to contact you directly until next month, and you get an email before that happens.</p></details>
-      <details><summary>How do I cancel?</summary><p>Online, any time, from Manage billing. Your free plan stays.</p></details>
+      <details><summary>What happens if I go over my messages?</summary><p>Nothing extra is charged. Once the month's messages are used, customers are asked to contact you directly until next month, and you get an email before that happens.</p></details>
+      <details><summary>How does the free trial work?</summary><p>You get {{ trial_days }} days free. We take a card when you put the assistant on your website, email you before the trial ends, then charge the plan you chose. Cancel before then and you are not charged.</p></details>
+      <details><summary>How do I cancel?</summary><p>Online, any time, from Manage billing.</p></details>
     </div>
   </section>
 
   <section class="h-final" aria-labelledby="end-h">
     <h2 id="end-h">Let your website answer the easy questions.</h2>
-    <a class="h-btn h-btn-gold" href="/app#/signup">Try it free</a>
-    <p class="h-fine">No credit card. Questions? <a href="mailto:{{ contact }}">{{ contact }}</a></p>
+    <a class="h-btn h-btn-gold" href="/app#/signup">Start free trial</a>
+    <p class="h-fine">Questions? <a href="mailto:{{ contact }}">{{ contact }}</a></p>
   </section>
 </main>
 

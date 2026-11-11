@@ -58,8 +58,9 @@ def test_each_demo_site_chat_runs_its_matching_assistant(tmp_path):
         assert response.status_code == 200
         assert response.json() == {"reply": f"Sample answer for {scenario_id}.", "fallback": False}
     assert len(fake.calls) == len(SCENARIOS)
-    assert "Harbor & Pine" in fake.calls[0]["system"]
+    assert "Prairie Plumbing" in fake.calls[0]["system"]
     assert "Fieldnote Research" in fake.calls[-1]["system"]
+    assert any("Harbor & Pine" in c["system"] for c in fake.calls)
 
 
 def test_demo_site_uses_grounded_practice_reply_when_provider_fails(tmp_path):

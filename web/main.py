@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from shelf.accounts import MFA_REQUIRED_MESSAGE, AccountError, Store, normalize_email
 from shelf.sso import check_token as sso_check
 from web.industries import INDUSTRIES
-from shelf.catalog import Build, PRICING, can_hand_off, catalog, quote, readiness, validate
+from shelf.catalog import Build, PRICING, TERMS, TRIAL_DAYS, can_hand_off, catalog, quote, readiness, term_charge, validate
 from shelf.demo import demo_reply
 from shelf.emailer import EmailDeliveryError, resend_configured, send_email, send_go_live_code
 from shelf.execution import (
@@ -139,10 +139,12 @@ class ResetIn(BaseModel):
 
 class GoLiveCodeIn(BaseModel):
     code: str = Field(min_length=1, max_length=100)
+    term: Literal["monthly", "quarterly", "semiannual", "yearly"] = "monthly"
 
 
 class CheckoutIn(BaseModel):
     assistant_id: str = Field(min_length=1, max_length=64)
+    term: Literal["monthly", "quarterly", "semiannual", "yearly"] = "monthly"
 
 
 class WaitlistIn(BaseModel):
@@ -396,6 +398,13 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         if os.environ.get("DESKFLYAI_MANAGED_PAYMENTS", "1") == "0":
             return {}, {"managed_payments": {"enabled": False}}
         return {"tax_code": AGENT_TAX_CODE}, {"managed_payments": {"enabled": True}}
+
+    def trial_terms(billing: dict | None) -> dict:
+        """A card-on-file free trial that bills automatically when it ends. Only for a first subscription."""
+        if billing and billing.get("stripe_subscription_id"):
+            return {}
+        return {"trial_period_days": TRIAL_DAYS,
+                "trial_settings": {"end_behavior": {"missing_payment_method": "cancel"}}}
 
     def log_stripe_error(where: str, exc: Exception) -> None:
         """Say why Stripe refused (its own message describes the request, never card or chat data)."""
@@ -724,8 +733,9 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         prices = sorted(b["price_usd"] for b in catalog()["bases"])
         return {"site": public_url() or "", "contact": contact_email(), "from_price": prices[0],
                 "to_price": prices[-1], "free_messages": FREE_MONTHLY_MESSAGES, "paid_messages": PAID_MONTHLY_MESSAGES,
-                "bases": catalog()["bases"], "offer": next(b for b in catalog()["bases"] if b["id"] == "support"), "scenarios": [{"id": k, **v} for k, v in SCENARIOS.items()],
-                "pricing": PRICING, "industries": INDUSTRIES}
+                "bases": catalog()["bases"], "offer": next(b for b in catalog()["bases"] if b["id"] == "support"), "scenarios": [{"id": k, **v} for k, v in SCENARIOS.items() if v.get("listed")],
+                "pricing": PRICING, "industries": INDUSTRIES, "trial_days": TRIAL_DAYS,
+                "terms": [term_charge(next(b for b in catalog()["bases"] if b["id"] == "support")["price_usd"], k) for k in TERMS]}
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
@@ -759,7 +769,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     @app.get("/sitemap.xml")
     def sitemap(request: Request):
         base = site_base(request)
-        paths = ["/", *[f"/for/{k}" for k in INDUSTRIES], "/demos", *[f"/demos/{k}" for k in SCENARIOS], "/privacy", "/terms"]
+        paths = ["/", *[f"/for/{k}" for k in INDUSTRIES], "/demos", *[f"/demos/{k}" for k, v in SCENARIOS.items() if v.get("listed")], "/privacy", "/terms"]
         urls = "".join(f"<url><loc>{base}{p}</loc></url>" for p in paths)
         return Response('<?xml version="1.0" encoding="UTF-8"?>'
                         f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>',
@@ -790,7 +800,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
 
     @app.get("/demos", response_class=HTMLResponse)
     def demo_sites_index(request: Request):
-        scenarios = [{"id": key, **value} for key, value in SCENARIOS.items()]
+        scenarios = [{"id": key, **value} for key, value in SCENARIOS.items() if value.get("listed")]
         return templates.TemplateResponse(request, "demo_index.html", {"scenarios": scenarios})
 
     @app.get("/demos/{scenario_id}", response_class=HTMLResponse)
@@ -1133,16 +1143,17 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         if assistant["active"] or not flags["can_pay_web"]:
             raise HTTPException(409, "This assistant is already paid for"
                                 + (" through a payment link." if flags["paid_link"] else "."))
-        billing = db.billing_for(user["id"], body.assistant_id)
-        if billing and billing["status"] == "checkout_pending" and billing["checkout_url"] \
-                and billing["checkout_expires_at"] and billing["checkout_expires_at"] > time.time():
-            return {"checkout_url": billing["checkout_url"]}
-
         build = Build(**assistant["build"])
         problems = launch_problems(assistant["build"])
         if problems:
             raise HTTPException(400, "Finish setting up this assistant before checkout: " + " ".join(problems))
-        amount_cents = int(quote(build)["total_usd"] * 100)
+        charge = term_charge(quote(build)["total_usd"], body.term)
+        amount_cents = charge["total_usd"] * 100
+        billing = db.billing_for(user["id"], body.assistant_id)
+        if billing and billing["status"] == "checkout_pending" and billing["checkout_url"] \
+                and billing["checkout_expires_at"] and billing["checkout_expires_at"] > time.time() \
+                and billing["amount_cents"] == amount_cents:   # a different term has a different amount: start a new one
+            return {"checkout_url": billing["checkout_url"]}
         if amount_cents < 50:
             raise HTTPException(400, "Choose a paid assistant setup before starting checkout.")
         public = public_url()
@@ -1162,16 +1173,17 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                     "price_data": {
                         "currency": PRICING["currency"].lower(),
                         "unit_amount": amount_cents,
-                        "recurring": {"interval": "month"},
+                        "recurring": charge["recurring"],
                         "product_data": {
-                            "name": f"DeskFlyAI: {name}",
+                            "name": f"DeskFlyAI: {name} ({charge['label']})",
                             "description": base["tagline"] if base else "Custom AI assistant",
                             **agent_checkout_extras()[0],
                         },
                     },
                 }],
                 "metadata": metadata,
-                "subscription_data": {"metadata": metadata},
+                "subscription_data": {"metadata": metadata, **trial_terms(billing)},
+                "payment_method_collection": "always",
                 **checkout_session_urls(public),
                 **agent_checkout_extras()[1],
             })
@@ -1237,14 +1249,15 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         if not db.verify_go_live_code(user["id"], aid, body.code.strip()):
             raise HTTPException(400, "That code is invalid or expired. Request a new one and try again.")
 
-        billing = db.billing_for(user["id"], aid)
-        if billing and billing["status"] == "checkout_pending" and billing["checkout_url"] \
-                and billing["checkout_expires_at"] and billing["checkout_expires_at"] > time.time():
-            return {"checkout_url": billing["checkout_url"]}
-
         build = Build(**assistant["build"])
         price = quote(build)
-        amount_cents = int(price["total_usd"] * 100)
+        charge = term_charge(price["total_usd"], body.term)
+        amount_cents = charge["total_usd"] * 100
+        billing = db.billing_for(user["id"], aid)
+        if billing and billing["status"] == "checkout_pending" and billing["checkout_url"] \
+                and billing["checkout_expires_at"] and billing["checkout_expires_at"] > time.time() \
+                and billing["amount_cents"] == amount_cents:
+            return {"checkout_url": billing["checkout_url"]}
         if amount_cents < 50:
             raise HTTPException(400, "Choose a paid assistant setup before starting checkout.")
         public = public_url()
@@ -1266,19 +1279,20 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                     "price_data": {
                         "currency": PRICING["currency"].lower(),
                         "unit_amount": amount_cents,
-                        "recurring": {"interval": "month"},
+                        "recurring": charge["recurring"],
                         "product_data": {
-                            "name": f"DeskFlyAI: {name}",
+                            "name": f"DeskFlyAI: {name} ({charge['label']})",
                             "description": base["tagline"] if base else "Custom AI assistant",
                             **agent_checkout_extras()[0],
                         },
                     },
                 }],
                 "metadata": metadata,
-                "subscription_data": {"metadata": metadata},
+                "subscription_data": {"metadata": metadata, **trial_terms(billing)},
+                "payment_method_collection": "always",
                 **checkout_session_urls(public),
                 **agent_checkout_extras()[1],
-            }, {"idempotency_key": idempotency_key})
+            }, {"idempotency_key": idempotency_key + "-" + body.term})
         except stripe.StripeError as exc:
             log_stripe_error("go_live_checkout", exc)
             raise HTTPException(502, "Stripe couldn't start checkout. Please try again later.") from None
@@ -1545,7 +1559,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                 return {"received": True}
             metadata = field(data, "metadata", {}) or {}
             subscription_id = object_id(field(data, "subscription"))
-            if event_type == "checkout.session.async_payment_succeeded" or field(data, "payment_status") == "paid":
+            if event_type == "checkout.session.async_payment_succeeded" \
+                    or field(data, "payment_status") in ("paid", "no_payment_required"):   # no_payment_required: a free trial started
                 status = "active"
             elif event_type == "checkout.session.async_payment_failed":
                 status = "unpaid"
@@ -1573,6 +1588,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             metadata = field(data, "metadata", {}) or {}
             subscription_id = object_id(field(data, "id"))
             status = "canceled" if event_type.endswith(".deleted") else field(data, "status", "inactive")
+            if status == "trialing":
+                status = "active"   # a free trial has full access; Stripe charges the card when it ends
             wid = managed_workspace(metadata) or (inbox.workspace_by_subscription(subscription_id)
                                                   if subscription_id else None)
             if wid is not None:
@@ -1589,6 +1606,24 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                                                 subscription_id, status, event_created)
                 elif subscription_id:   # bought through a payment link: found by its subscription id
                     db.update_subscription_status(subscription_id, status, event_created)
+        elif event_type == "customer.subscription.trial_will_end":
+            metadata = field(data, "metadata", {}) or {}
+            try:
+                owner = db.get_user(int(field(metadata, "user_id")))
+            except (TypeError, ValueError):
+                owner = None
+            ends = field(data, "trial_end")
+            when = time.strftime("%B %d", time.gmtime(ends)) if ends else "soon"
+            if owner:
+                try:
+                    send_email(owner["email"], "Your DeskFlyAI free trial ends " + when,
+                               f"Your free trial of DeskFlyAI ends on {when}. Your card on file will be charged then and "
+                               "your assistant keeps answering customers with no interruption.\n\n"
+                               f"To change plans, update your card or cancel before then, open Billing: {public_url() or ''}/app\n\n"
+                               f"Questions? Reply to this email or write to {contact_email()}.")
+                except EmailDeliveryError:
+                    alerts.notify(f"trial-email:{event_id}", "A trial-ending email couldn't be sent",
+                                  f"Subscription {object_id(data)} for user {owner['id']} ends its trial {when}.")
         elif event_type in ("invoice.paid", "invoice.payment_failed"):
             subscription_id, metadata = invoice_subscription(data)
             wid = managed_workspace(metadata) or (inbox.workspace_by_subscription(subscription_id)

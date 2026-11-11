@@ -131,7 +131,7 @@ def test_publish_needs_email_confirmation(tmp_path):
     assert pub["site_key"].startswith("pk_") and pub["version"] == 1 and pub["status"] == "live"
     assert pub["allowed_origins"] == [SITE]
     assert pub["usage"] == {"used": 0, "limit": publishing.FREE_MONTHLY_MESSAGES, "left": publishing.FREE_MONTHLY_MESSAGES,
-                            "daily_limit_reached": False}
+                            "daily_limit_reached": False, "trial": {"ended": False, "days_left": 14}}
     assert pub["site_key"] in pub["embed_snippet"] and pub["hosted_url"].endswith(pub["site_key"])
 
 
@@ -467,7 +467,8 @@ def test_free_launch_end_to_end_without_stripe(tmp_path):
     shelf = {a["id"]: a for a in env.owner.get("/api/assistants").json()["assistants"]}
     assert shelf[aid]["website"] == {"status": "live", "version": 1,
                                      "usage": {"used": 1, "limit": publishing.FREE_MONTHLY_MESSAGES,
-                                               "left": publishing.FREE_MONTHLY_MESSAGES - 1}}
+                                               "left": publishing.FREE_MONTHLY_MESSAGES - 1,
+                                                   "trial": {"ended": False, "days_left": 14}}}
 
 
 def test_launch_refuses_incomplete_setups_and_bad_sites(tmp_path):
@@ -938,3 +939,13 @@ def test_exempt_assistant_survives_an_exhausted_shared_budget(tmp_path, monkeypa
     SpendLedger(tmp_path / "s.db", daily_limit_usd=5).record(5.0)   # shared budget gone
     assert env.chat(other_key).status_code == 503
     assert env.chat(forge_key).status_code == 200
+
+
+def test_trial_ends_after_fourteen_days_and_terms_price_correctly():
+    from shelf.catalog import term_charge, TRIAL_DAYS
+    assert TRIAL_DAYS == 14
+    assert term_charge(29, "monthly")["total_usd"] == 29
+    q, h, y = term_charge(29, "quarterly"), term_charge(29, "semiannual"), term_charge(29, "yearly")
+    assert (q["total_usd"], h["total_usd"], y["total_usd"]) == (83, 157, 289)
+    assert term_charge(29, "monthly")["recurring"] == {"interval": "month"} and y["recurring"] == {"interval": "year", "interval_count": 1} and h["recurring"] == {"interval": "month", "interval_count": 6}
+    assert all(t["per_month_usd"] < 29 for t in (q, h, y))

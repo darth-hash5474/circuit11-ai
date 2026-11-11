@@ -1,6 +1,72 @@
 """Fictional businesses used by the local end-to-end demo sites."""
 
 SCENARIOS = {
+    "plumbing": {
+        "base": "support", "listed": True,
+        "business": "Prairie Plumbing",
+        "category": "Plumbing",
+        "headline": "Leaks fixed. Drains cleared. Straight answers.",
+        "intro": "Family-run plumbers serving homes across the Wichita area.",
+        "offerings": [
+            ("Leaks and repairs", "Faucets, toilets, water lines and water heaters."),
+            ("Drain cleaning", "Slow drains and clogs, cleared and checked."),
+            ("Water heaters", "Repair or replacement, tank or tankless."),
+        ],
+        "look": {"theme": "home", "art": "toolbox", "nav": "Services", "cta": "Ask about a job",
+                 "info_title": "Before you call", "chat_title": "After-hours desk",
+                 "greeting": "Hi, I'm Prairie Plumbing's AI assistant. Tell me what's going on and I'll pass it to the team."},
+        "knowledge": [
+            ("faq", "Service area", "We serve Wichita, Derby, Haysville, Park City and Andover."),
+            ("faq", "Hours", "Office hours are Monday to Friday, 7am to 5pm. After hours, requests are answered the next business morning."),
+            ("policy", "Emergencies", "For a gas smell, call 911 and your gas company first. For a burst pipe, shut off the main water valve and send us the details."),
+        ],
+        "questions": ["Do you serve Derby?", "My water heater is leaking. Can someone come tomorrow?", "What are your hours?"],
+        "skills": ["answer_questions", "job_requests"],
+    },
+    "hvac": {
+        "base": "support", "listed": True,
+        "business": "Flint Hills Heating & Air",
+        "category": "Heating and cooling",
+        "headline": "Warm in winter. Cool in summer.",
+        "intro": "Furnace and air conditioning repair and installs for Kansas homes.",
+        "offerings": [
+            ("Furnace repair", "No heat? We diagnose and fix most makes."),
+            ("AC service", "Tune-ups and repairs before the summer heat."),
+            ("New systems", "Replacement and installation for your home."),
+        ],
+        "look": {"theme": "home", "art": "toolbox", "nav": "Services", "cta": "Ask about a job",
+                 "info_title": "Before you call", "chat_title": "After-hours desk",
+                 "greeting": "Hi, I'm the AI assistant for Flint Hills Heating & Air. What can I help with?"},
+        "knowledge": [
+            ("faq", "Service area", "We serve Wichita, Maize, Derby, Newton and El Dorado."),
+            ("faq", "Hours", "Open Monday to Friday, 8am to 5pm. Heating emergencies in winter are answered first thing the next morning."),
+            ("policy", "Emergencies", "If you smell gas or a burning smell, leave the house and call 911. For no heat, send us your details and we will call back as soon as the office opens."),
+        ],
+        "questions": ["My furnace won't turn on. Can you help?", "Do you work in Newton?", "Do you install new AC units?"],
+        "skills": ["answer_questions", "job_requests"],
+    },
+    "electrical": {
+        "base": "support", "listed": True,
+        "business": "Bright Line Electric",
+        "category": "Electrical",
+        "headline": "Safe wiring. Honest work.",
+        "intro": "Residential electricians for repairs, upgrades and new circuits.",
+        "offerings": [
+            ("Repairs", "Outlets, switches, breakers and lighting."),
+            ("Panel upgrades", "Replace older panels and add capacity."),
+            ("EV chargers", "Home charger circuits installed to code."),
+        ],
+        "look": {"theme": "home", "art": "toolbox", "nav": "Services", "cta": "Ask about a job",
+                 "info_title": "Before you call", "chat_title": "After-hours desk",
+                 "greeting": "Hi, I'm Bright Line Electric's AI assistant. What do you need help with?"},
+        "knowledge": [
+            ("faq", "Service area", "We serve Wichita, Goddard, Andover and Derby."),
+            ("faq", "Hours", "Open Monday to Friday, 7:30am to 4:30pm."),
+            ("policy", "Emergencies", "For sparks, smoke or burning smells, turn off the main breaker if it is safe, leave the area and call 911."),
+        ],
+        "questions": ["Half my outlets stopped working.", "Do you install EV chargers?", "Do you cover Goddard?"],
+        "skills": ["answer_questions", "job_requests"],
+    },
     "support": {
         "business": "Harbor & Pine",
         "category": "Outdoor shop",
@@ -136,7 +202,7 @@ def scenario_build(scenario_id: str) -> dict | None:
         return None
     return {
         "name": scenario["business"],
-        "base": scenario_id,
+        "base": scenario.get("base", scenario_id),
         "personality": "friendly",
         "skills": scenario["skills"],
         "knowledge": [
@@ -153,6 +219,15 @@ def offline_reply(scenario_id: str, message: str) -> str:
     scenario = SCENARIOS[scenario_id]
     query = message.casefold()
     topic_words = {
+        ("plumbing", "service area"): ("area", "serve", "cover", "derby", "haysville", "town", "location"),
+        ("plumbing", "hours"): ("hour", "open", "close", "tomorrow", "when", "monday", "weekend"),
+        ("plumbing", "emergencies"): ("emergency", "burst", "gas", "flood", "leak"),
+        ("hvac", "service area"): ("area", "serve", "cover", "newton", "town", "location"),
+        ("hvac", "hours"): ("hour", "open", "close", "when", "monday", "weekend"),
+        ("hvac", "emergencies"): ("emergency", "gas", "smell", "heat", "furnace", "won't"),
+        ("electrical", "service area"): ("area", "serve", "cover", "goddard", "town", "location"),
+        ("electrical", "hours"): ("hour", "open", "close", "when", "monday"),
+        ("electrical", "emergencies"): ("emergency", "spark", "smoke", "burning", "outlet", "breaker"),
         ("support", "store hours"): ("hour", "open", "close", "closed", "sunday", "monday", "tuesday",
                                      "wednesday", "thursday", "friday", "saturday"),
         ("support", "returns"): ("return", "refund", "exchange"),

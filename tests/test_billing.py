@@ -483,3 +483,17 @@ def test_restricted_stripe_keys_are_accepted_like_secret_keys(billing_app, monke
     monkeypatch.setenv("DESKFLYAI_ENABLE_LIVE_BILLING", "0")       # live keys stay off unless this is "1"
     sent = billing_app.client.post(f"/api/assistants/{billing_app.assistant_id}/go-live", headers=H)
     assert (sent.status_code == 200) is expected
+
+
+def test_go_live_starts_a_14_day_card_trial_and_prices_the_chosen_term(billing_app):
+    c, aid = billing_app.client, billing_app.assistant_id
+    c.post(f"/api/assistants/{aid}/go-live", headers=H)
+    code = billing_app.emails[-1][2]
+    started = c.post(f"/api/assistants/{aid}/go-live/verify", json={"code": code, "term": "yearly"}, headers=H)
+    assert started.status_code == 200
+    params = billing_app.checkout_calls[-1]
+    assert params["subscription_data"]["trial_period_days"] == 14
+    assert params["subscription_data"]["trial_settings"]["end_behavior"]["missing_payment_method"] == "cancel"
+    assert params["payment_method_collection"] == "always"
+    price = params["line_items"][0]["price_data"]
+    assert price["recurring"] == {"interval": "year", "interval_count": 1} and price["unit_amount"] == 38800

@@ -25,6 +25,27 @@ PRICING = {
 }
 
 
+# Prepaid terms: months billed at once, and the discount for paying ahead. Month to month is the default.
+TERMS = {
+    "monthly": {"label": "Monthly", "months": 1, "discount": 0.0},
+    "quarterly": {"label": "3 months", "months": 3, "discount": 0.05},
+    "semiannual": {"label": "6 months", "months": 6, "discount": 0.10},
+    "yearly": {"label": "12 months", "months": 12, "discount": 0.17},
+}
+TRIAL_DAYS = 14
+
+
+def term_charge(monthly_usd: float, term: str) -> dict:
+    """What a term costs: whole dollars charged each period, the Stripe interval, and the saving vs month to month."""
+    t = TERMS[term]
+    months = t["months"]
+    total = int(round(monthly_usd * months * (1 - t["discount"])))
+    interval = ({"interval": "month"} if months == 1 else {"interval": "year", "interval_count": 1} if months == 12
+                else {"interval": "month", "interval_count": months})
+    return {"term": term, "label": t["label"], "months": months, "total_usd": total, "per_month_usd": round(total / months, 2),
+            "saves_usd": int(round(monthly_usd * months)) - total, "recurring": interval}
+
+
 @dataclass(frozen=True)
 class Base:
     id: str
