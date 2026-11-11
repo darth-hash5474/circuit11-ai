@@ -816,8 +816,11 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     staff_email = normalize_email(os.environ.get("DESKFLYAI_OPERATOR_EMAIL", ""))
     staff_login_url = os.environ.get("DESKFLYAI_STAFF_LOGIN_URL", "https://devforgeict.com/dashboard")
     if sso_secret and (len(sso_secret) < 32 or not staff_email):
-        raise RuntimeError("DESKFLYAI_SSO_SECRET (32+ characters) and DESKFLYAI_OPERATOR_EMAIL must both be set "
-                           "to use staff sign-in through devforgeict.com.")
+        # A misconfigured optional feature must never take the whole site down: leave staff sign-in off and say why.
+        logging.getLogger("deskflyai").error(
+            "Staff sign-in through devforgeict.com is OFF: DESKFLYAI_SSO_SECRET must be 32+ characters and "
+            "DESKFLYAI_OPERATOR_EMAIL must be set. The site itself is running normally.")
+        sso_secret = ""
 
     @app.get("/staff")
     def staff_entry():

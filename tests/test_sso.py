@@ -73,3 +73,13 @@ def test_the_operator_cannot_use_a_password_when_the_bridge_is_on(client):
 
 def test_staff_link_goes_to_the_dashboard(client):
     assert client.get("/staff").headers["location"].startswith("https://devforgeict.com")
+
+
+@pytest.mark.parametrize("secret,email", [("short", OP), (SECRET, ""), ("short", "")])
+def test_a_bad_bridge_setup_leaves_the_site_running_with_staff_sign_in_off(tmp_path, monkeypatch, secret, email):
+    monkeypatch.setenv("DESKFLYAI_SSO_SECRET", secret)
+    monkeypatch.setenv("DESKFLYAI_OPERATOR_EMAIL", email)
+    c = TestClient(create_app(store=Store(tmp_path / "shelf.db")), follow_redirects=False)   # must not raise
+    assert c.get("/health").status_code == 200
+    assert c.get("/sso", params={"token": token(secret=secret)}).headers["location"] == "/staff"
+    assert c.get("/api/me", headers=H).status_code == 401
