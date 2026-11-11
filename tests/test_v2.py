@@ -455,7 +455,7 @@ def test_custom_request_becomes_a_ticket_due_in_24_hours_and_the_owner_is_emaile
     assert abs((t["due_at"] - t["created_at"]) - 24 * 3600) < 5 and t["overdue"] is False
     assert data["summary"]["stages"]["new"]["count"] == 1 and data["summary"]["overdue"] == 0
     subject = next(m[1] for m in env.mail if m[0] == "owner@example.com")
-    assert subject.startswith(f"New custom request {t['number']}")
+    assert subject.startswith(f"New job request {t['number']}")
 
 
 def test_ticket_stages_and_values_move_the_pipeline(tmp_path):
@@ -512,3 +512,15 @@ def test_performance_counts_what_chats_turned_into(tmp_path):
     assert env.owner.get(f"/api/workspaces/{env.wid}/performance").status_code == 200
     bob = env.signup("bob@example.com")
     assert bob.get(f"/api/workspaces/{env.wid}/performance").status_code in (403, 404)
+
+
+def test_emergency_job_request_is_flagged_in_tickets_and_the_owner_email(tmp_path):
+    env = Env(tmp_path, [say("Alerting the team now.", escalate_to_human=True, escalation_reason="custom_request",
+                            escalation_summary="EMERGENCY: burst pipe, Gavin, 316-555-0100, 630 N Topeka"),
+                        {"wants": "x", "tried": "y"}])
+    make_custom_request(env)
+    (t,) = env.owner.get(f"/api/workspaces/{env.wid}/tickets").json()["tickets"]
+    assert t["urgent"] is True
+    assert next(m[1] for m in env.mail if m[0] == "owner@example.com").startswith("EMERGENCY: New job request")
+    convo = env.owner.get(f"/api/workspaces/{env.wid}/conversations").json()["conversations"][0]
+    assert convo["urgent"] is True and convo["kind"] == "custom_request"

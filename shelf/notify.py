@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 
 from .emailer import EmailDeliveryError
+from .handoff import is_emergency
 
 
 class Notifier:
@@ -25,13 +26,14 @@ class Notifier:
     # ---------------------------------------------------------------- what we send
     def handoff(self, wid: int, cid: str, escalation_id: int, reason: str, summary: str, business: str) -> int:
         link = f"{self.site_url()}/console#/w/{wid}/c/{cid}"
+        urgent = "EMERGENCY: " if is_emergency(summary) else ""
         if reason == "custom_request":
-            subject = f"New custom request T-{escalation_id}: {business}"
-            body = (f"Someone asked {business}'s AI assistant for something custom.\n\n{summary}\n\n"
+            subject = f"{urgent}New job request T-{escalation_id}: {business}"
+            body = (f"Someone sent {business}'s AI assistant a job request.\n\n{summary}\n\n"
                     f"Open ticket T-{escalation_id} to read the chat, see their contact details and reply:\n{link}\n\n"
                     "Reply within 24 hours: the ticket turns overdue after that, and you'll get one reminder.")
         else:
-            subject = f"A customer needs a person: {business}"
+            subject = f"{urgent}A customer needs a person: {business}"
             body = (f"Your AI assistant handed a conversation to your team.\n\n{summary}\n\n"
                     f"Open it to read the full transcript and reply:\n{link}\n\n"
                     "The customer was told someone from the team will reply, using your business hours if set.")

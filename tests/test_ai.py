@@ -492,3 +492,11 @@ def test_agent_model_beats_every_older_model_setting(monkeypatch):
         monkeypatch.setenv(n, "claude-sonnet-5-5")
     monkeypatch.setenv("AGENT_MODEL", "gemini-3.1-flash-lite")
     assert model_for_task("live_chat") == "gemini-3.1-flash-lite" and model_for_task("test_drive") == "gemini-3.1-flash-lite"
+
+
+def test_emergency_summaries_are_flagged_and_job_rules_require_call_time():
+    from shelf.handoff import is_emergency
+    from shelf.demo import SKILL_RULES
+    assert is_emergency("Reason: custom request.\nWants: EMERGENCY burst pipe, 316-555-0100")
+    assert not is_emergency("Wants: water heater leak, not an emergency")
+    assert "always ask it" in SKILL_RULES["job_requests"] and "EMERGENCY" in SKILL_RULES["job_requests"]

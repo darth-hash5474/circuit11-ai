@@ -44,13 +44,17 @@ SKILL_RULES = {
                         "reason custom_request and tell them a person will follow up (use the reply time in the business info if there is one).",
     "job_requests": "when someone wants work done, collect these ONE short question at a time, acknowledging each answer: "
                     "what the problem or job is; how urgent it is; their name; the best phone number; the address or town; "
-                    "and the best time to call. If the business info lists the towns served and theirs isn't there, say so "
+                    "and the best time to call (always ask it; \"any time\" or \"now\" is a fine answer). If the business info lists the towns served and theirs isn't there, say so "
                     "kindly and still offer to pass the request on. If the business info has an emergency rule (for example "
                     "call a number, or call 911 for gas or fire), give it exactly as written the moment the problem sounds "
                     "like an emergency, before anything else. Never promise a visit, time, arrival window or price that isn't "
                     "in the business info; say the team will contact them (use the reply time in the business info if there "
-                    "is one). When you have the details, read them back in two lines and set escalate_to_human with reason "
-                    "custom_request and a summary containing: job, urgency, name, phone, address or town, best time to call.",
+                    "is one). Do not set escalate_to_human until you have all six answers, including the best time to call. "
+                    "The one exception is an emergency (flooding, no heat in freezing weather, sparks or burning smell, gas): "
+                    "set escalate_to_human as soon as you have a phone number and where they are, and say the team will be "
+                    "alerted at once. When you have the details, read them back in two lines and set escalate_to_human with "
+                    "reason custom_request and a summary containing: job, urgency, name, phone, address or town, best time to "
+                    "call. If it is an emergency, begin the summary with the capital word EMERGENCY.",
     "bookings": "for an appointment request, collect what it's for, the day and time they'd like, and their contact; say the "
                 "team will confirm, never that it's booked. If the business info has a booking page link, give it exactly as "
                 "written and never invent or alter a link.",

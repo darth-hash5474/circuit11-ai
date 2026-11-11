@@ -79,7 +79,7 @@
     active: "AI handling", needs_human: "Needs a person", human_active: "Person replying", resolved: "Resolved",
     held_for_review: "Waiting for approval", held: "Held", approved: "Approved", edited: "Edited", rejected: "Rejected",
     web_chat: "Website chat", offline: "Left a message", email: "Email", sms: "Text",
-    custom_request: "Custom request", support: "Support", new: "New", contacted: "Contacted", quoted: "Quoted", won: "Won", lost: "Lost",
+    custom_request: "Job request", emergency: "Emergency", support: "Support", new: "New", contacted: "Contacted", quoted: "Quoted", won: "Won", lost: "Lost",
     low_confidence: "AI unsure", restricted_topic: "Restricted topic", customer_request: "Asked for a person",
     policy_rule: "Rule matched", error: "AI unavailable", passed: "Passed", failed: "Failed", running: "Running",
     client_owner: "Owner", client_reviewer: "Reviewer", operator: "Operator",
@@ -238,7 +238,7 @@
           return h("li", null, h("a", { class: "conv", href: "#/w/" + wid + "/c/" + encodeURIComponent(c.id) },
             h("div", { class: "row between" },
               h("span", { class: "row" }, h("b", { text: c.agent_name }), pill(c.status), pill(c.channel, "channel"),
-                c.reason ? pill(c.reason, "reason") : null, c.held ? pill(c.held + " held", "held") : null,
+                c.urgent ? pill("emergency", "bad") : null, c.reason ? pill(c.kind === "custom_request" ? "custom_request" : c.reason, "reason") : null, c.held ? pill(c.held + " held", "held") : null,
                 c.has_contact ? pill("contact left", "") : null),
               h("span", { class: "c-muted small", text: when(c.updated_at) })),
             h("div", { class: "preview", text: c.preview ? "“" + c.preview + "”" : "(no customer text)" })));
@@ -293,7 +293,7 @@
       stage.addEventListener("change", save);
       value.addEventListener("change", save);
       return h("li", { class: "ticket" + (t.overdue ? " overdue" : "") },
-        h("div", { class: "row" }, h("b", { text: t.number }), pill(t.kind, t.kind === "custom_request" ? "role" : null),
+        h("div", { class: "row" }, h("b", { text: t.number }), t.urgent ? pill("emergency", "bad") : null, pill(t.kind, t.kind === "custom_request" ? "role" : null),
           pill(t.stage, "stage-" + t.stage), due ? h("span", { class: "due" + (t.overdue ? " late" : ""), text: due }) : null,
           h("span", { class: "c-muted small", text: t.agent_name + " · " + when(t.created_at) })),
         h("p", { class: "tsum", text: t.summary }),
@@ -434,7 +434,7 @@
             act(api("/api/workspaces/" + wid + "/conversations/" + encodeURIComponent(cid), { method: "DELETE" }), "Deleted").then(function () { go("#/w/" + wid); });
           } }) : null),
         c.escalations.length ? card("Why it was handed off", c.escalations.map(function (e) {
-          return h("div", { class: "stack" }, h("p", null, pill(e.reason, "reason"), " ", pill(e.status), " ", h("span", { class: "c-muted small", text: when(e.created_at) })),
+          return h("div", { class: "stack" }, h("p", null, e.urgent ? pill("emergency", "bad") : null, " ", pill(e.kind === "custom_request" ? "custom_request" : e.reason, "reason"), " ", pill(e.status), " ", h("span", { class: "c-muted small", text: when(e.created_at) })),
             h("div", { class: "summary", text: e.summary || "(no summary)" }));
         })) : null);
 

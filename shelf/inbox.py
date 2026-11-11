@@ -14,7 +14,7 @@ import time
 
 from .catalog import Build, quote
 from .crypto import Cipher
-from .handoff import ESCALATION_REASONS, RISK_CATEGORIES, RISK_MODES
+from .handoff import ESCALATION_REASONS, is_emergency, RISK_CATEGORIES, RISK_MODES
 from .migrations import REPLY_WITHIN_S, TICKET_STAGES
 from .hours import clean_hours, parse as parse_hours
 
@@ -417,7 +417,7 @@ class Inbox:
         done = r["status"] == "resolved" or r["stage"] in ("won", "lost")
         return {
             "id": r["id"], "number": f"T-{r['id']}", "workspace_id": r["workspace_id"], "conversation_id": r["conversation_id"], "kind": r["kind"],
-            "reason": r["reason"], "summary": self._dec(r["summary"]) or "", "stage": r["stage"],
+            "reason": r["reason"], "summary": self._dec(r["summary"]) or "", "urgent": is_emergency(self._dec(r["summary"]) or ""), "stage": r["stage"],
             "value_usd": r["value_usd"], "status": r["status"], "created_at": r["created_at"],
             "due_at": r["due_at"], "overdue": bool(not done and r["stage"] == "new" and r["due_at"] and now > r["due_at"]),
             "agent_name": json.loads(r["build_json"]).get("name") or "Assistant",
@@ -571,6 +571,8 @@ class Inbox:
                 "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count, "
                 "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.review_status = 'held') AS held, "
                 "(SELECT e.reason FROM escalations e WHERE e.conversation_id = c.id ORDER BY e.id DESC LIMIT 1) AS reason, "
+                "(SELECT e.kind FROM escalations e WHERE e.conversation_id = c.id ORDER BY e.id DESC LIMIT 1) AS esc_kind, "
+                "(SELECT e.summary FROM escalations e WHERE e.conversation_id = c.id ORDER BY e.id DESC LIMIT 1) AS esc_summary, "
                 "(SELECT content FROM messages m WHERE m.conversation_id = c.id AND m.sender = 'end_customer' "
                 " ORDER BY m.id DESC LIMIT 1) AS last_customer "
                 f"FROM conversations c JOIN assistants a ON a.id = c.agent_id WHERE {' AND '.join(where)} "
@@ -579,7 +581,8 @@ class Inbox:
             "id": r["id"], "agent_id": r["agent_id"], "agent_name": json.loads(r["build_json"]).get("name") or "Assistant",
             "channel": r["channel"], "status": r["status"], "created_at": r["created_at"], "updated_at": r["updated_at"],
             "has_contact": bool(r["has_contact"]), "message_count": r["message_count"], "held": r["held"],
-            "reason": r["reason"], "preview": (self._dec(r["last_customer"]) or "")[:140],
+            "reason": r["reason"], "kind": r["esc_kind"], "urgent": is_emergency(self._dec(r["esc_summary"]) or ""),
+            "preview": (self._dec(r["last_customer"]) or "")[:140],
         } for r in rows]
 
     def conversation(self, wid: int, cid: str) -> dict | None:
@@ -588,7 +591,7 @@ class Inbox:
             if not row:
                 return None
             messages = self._messages(c, cid)
-            escalations = c.execute("SELECT id, reason, summary, assigned_to, status, created_at, resolved_at "
+            escalations = c.execute("SELECT id, reason, kind, summary, assigned_to, status, created_at, resolved_at "
                                     "FROM escalations WHERE conversation_id = ? ORDER BY id", (cid,)).fetchall()
             agent = c.execute("SELECT build_json, delivery_mode FROM assistants WHERE id = ?", (row["agent_id"],)).fetchone()
             reviewers = {r["id"]: r["email"] for r in c.execute(
@@ -602,7 +605,8 @@ class Inbox:
             "contact": self._dec(row["end_customer_contact"]) if row["end_customer_contact"] else None,
             "created_at": row["created_at"], "closed_at": row["closed_at"], "updated_at": row["updated_at"],
             "messages": [{**m, "reviewed_by_email": reviewers.get(m["reviewed_by"])} for m in messages],
-            "escalations": [{**dict(e), "summary": self._dec(e["summary"])} for e in escalations],
+            "escalations": [{**dict(e), "summary": self._dec(e["summary"]), "urgent": is_emergency(self._dec(e["summary"]) or "")}
+                            for e in escalations],
         }
 
     def human_reply(self, actor: int, wid: int, cid: str, text: str) -> dict:

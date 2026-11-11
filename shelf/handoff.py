@@ -7,6 +7,13 @@ import re
 from pydantic import BaseModel, Field
 
 ESCALATION_REASONS = ("low_confidence", "restricted_topic", "customer_request", "policy_rule", "custom_request", "error")
+
+
+def is_emergency(summary: str) -> bool:
+    """True when the assistant marked a job request as an emergency (its summary says EMERGENCY in capitals)."""
+    return bool(re.search(r"\bEMERGENCY\b", summary or ""))
+
+
 RISK_CATEGORIES = ("pricing", "refunds", "legal", "medical", "commitments", "custom")
 RISK_MODES = ("escalate", "hold_for_approval")
 LOW_CONFIDENCE_LIMIT = 2      # this many unanswered AI replies in a row hands the chat to a person
