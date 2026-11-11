@@ -611,4 +611,4 @@ body::before, body::after { display: none; }
 /* builder: no robot, one calm column */
 .bench { display: none; }
 .assistant-thumb { display: none; }
-.assistant { grid-template-columns: 1fr auto; }
+.assistant-row { grid-template-columns: minmax(0, 1fr) minmax(140px, 190px); }
