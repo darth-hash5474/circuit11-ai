@@ -362,6 +362,8 @@ class GeminiLLM:
                     continue
                 if exc.code == 429:
                     raise LLMError("the AI is busy; try again in a minute") from None
+                if exc.code == 404:
+                    raise LLMError(f"AI error 404: Google has no model named {model!r}. Check the model secrets") from None
                 raise LLMError(f"AI error {exc.code}") from None
             except TimeoutError:
                 ai_log.error("AI CALL FAILED model=%s Gemini timeout", model)
