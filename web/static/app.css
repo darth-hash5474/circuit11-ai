@@ -39,7 +39,7 @@ a { color: var(--blue); }
 .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
 .brand img { display: block; width: 36px; height: 36px; }
 .word { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 20px; letter-spacing: -0.02em; }
-.word b { padding: 2px 7px; border-radius: 6px; background: #0B1220; color: var(--sky); font: 700 11px/1.5 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+.word b { padding: 2px 7px; border-radius: 6px; background: #1F66E0; color: #fff; font: 700 11px/1.5 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
 .tag { margin: 0; color: var(--muted); font-size: 13px; flex: 1; }
 .account { display: flex; align-items: center; gap: 10px; }
 .account[hidden], .tech-btn[hidden] { display: none; }

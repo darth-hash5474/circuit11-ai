@@ -1,22 +1,14 @@
 /* Team console: same tokens as the workshop (app.css) and DevForge ICT, calmer layout for daily work. */
 :root {
-  --bg: #F3F6FA; --surface: #FFFFFF; --surface-2: #F6F8FB; --ink: #18212F; --muted: #4D5E75;
-  --line: #D3DBE6; --line-strong: #B0BDCD; --accent: #1F66E0; --accent-ink: #FFFFFF; --accent-deep: #1A52B8;
+  --bg: #f6f4ee; --surface: #FFFFFF; --surface-2: #faf8f3; --ink: #18212F; --muted: #4D5E75;
+  --line: #ddd8c9; --line-strong: #c3bca8; --accent: #1F66E0; --accent-ink: #FFFFFF; --accent-deep: #1A52B8;
   --signal: #FBBF24; --sky: #8EC3FF;
   --blue: #1F66E0; --ok: #1AAE7A; --warn: #C27A00; --bad: #D64545;
-  --grid: rgba(24, 33, 47, 0.04);
+  --grid: transparent;
   --shadow: 0 4px 22px -6px rgba(11, 18, 32, .10);
   --radius: 14px;
   --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0B1220; --surface: #131C2C; --surface-2: #18212F; --ink: #E9EDF3; --muted: #9AA9BD;
-    --line: #2A3546; --line-strong: #3D4B5F; --blue: #3482F6; --warn: #F2B340; --bad: #FF7676;
-    --grid: rgba(142, 195, 255, 0.05);
-    --shadow: 0 1px 0 rgba(0, 0, 0, .3), 0 14px 34px -18px rgba(0, 0, 0, .8);
-  }
 }
 * { box-sizing: border-box; }
 html { background: var(--bg); }

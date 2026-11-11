@@ -6,9 +6,6 @@
   position: fixed; right: 20px; bottom: 20px; z-index: 2147483000;
   font: 15px/1.45 var(--cm-font, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); color: var(--cm-ink);
 }
-@media (prefers-color-scheme: dark) {
-  .cm { --cm-ink: #E9EDF3; --cm-muted: #9AA9BD; --cm-line: #2A3546; --cm-bg: #131C2C; --cm-soft: #18212F; }
-}
 /* Automatic styling (widget.js) matches the host page's own light or dark background. */
 .cm.cm-light { --cm-ink: #18212F; --cm-muted: #4D5E75; --cm-line: #D3DBE6; --cm-bg: #FFFFFF; --cm-soft: #F3F6FA; }
 .cm.cm-dark { --cm-ink: #E9EDF3; --cm-muted: #9AA9BD; --cm-line: #2A3546; --cm-bg: #131C2C; --cm-soft: #18212F; }
