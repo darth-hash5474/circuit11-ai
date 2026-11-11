@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="light">
   <title>{{ scenario.business }} · Sample business</title>
   <link rel="stylesheet" href="/static/demo.css">
   <script src="/static/demo.js" defer></script>
 </head>
 {% set look = scenario.look %}
 <body class="biz" data-scenario="{{ scenario.id }}" data-theme="{{ look.theme }}">
-  <div class="demo-ribbon">Sample website for a made-up business · <a href="/demos">See all demos</a> · <a href="/#/new/{{ scenario.id }}">Build one like this, free</a></div>
+  <div class="demo-ribbon">Sample website for a made-up business · <a href="/demos">See all demos</a> · <a href="/#/new/{{ scenario.id }}">Start a free trial for my business</a></div>
   <header class="business-header">
     <a class="business-brand" href="/demos/{{ scenario.id }}"><span class="business-mark" aria-hidden="true">{{ scenario.business[:1] }}</span>{{ scenario.business }}</a>
     <nav aria-label="Sample business navigation">
@@ -27,7 +27,7 @@
         <p class="hero-intro">{{ scenario.intro }}</p>
         <div class="hero-actions">
           <a class="hero-cta" href="#assistant">{{ look.cta }} <span aria-hidden="true">→</span></a>
-          <a class="build-like" href="/#/new/{{ scenario.id }}">Build one like this for my business</a>
+          <a class="build-like" href="/#/new/{{ scenario.id }}">Start a free trial for my business</a>
         </div>
       </div>
       <div class="hero-art art-{{ look.art }}" aria-hidden="true">
@@ -46,7 +46,7 @@
         <div class="art-tag">{{ scenario.offerings[1][0] }}</div>
         {% elif look.art == "toolbox" %}
         <div class="stripe"></div>
-        <div class="tool-card"><b>{{ scenario.offerings[0][0] }}</b><span>Gutters · Filters · Caulk</span><span class="tool-ok">Checklist ready</span></div>
+        <div class="tool-card"><b>{{ scenario.offerings[0][0] }}</b><span>{{ scenario.offerings[0][1] }}</span><span class="tool-ok">Request sent to the team</span></div>
         {% else %}
         <div class="note note-a"><mark>"We almost built the wrong thing."</mark></div>
         <div class="note note-b">12 interviews · 3 themes</div>
@@ -101,7 +101,7 @@
   </main>
   <footer class="business-footer">
     <span><b>{{ scenario.business }}</b> · {{ scenario.category }} · a fictional business</span>
-    <span class="footer-links"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/#/new/{{ scenario.id }}">Build one like this, free →</a></span>
+    <span class="footer-links"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/#/new/{{ scenario.id }}">Start a free trial →</a></span>
   </footer>
 </body>
 </html>

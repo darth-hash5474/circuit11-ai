@@ -593,3 +593,5 @@ body::before, body::after { display: none; }
 .assistant-thumb { display: none; }
 .assistant-row { grid-template-columns: minmax(0, 1fr) minmax(140px, 190px); }
 .shelf-head-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+#booth-box, .bench, .tech-btn { display: none !important; }
+#ed-info { display: grid; gap: 4px; }

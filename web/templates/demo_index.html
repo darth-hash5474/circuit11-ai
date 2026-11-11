@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#0b1220">
-  <title>Business demos · DeskFlyAI</title>
+  <title>Sample trade businesses · DeskFlyAI</title>
   <link rel="stylesheet" href="/static/demo.css">
 </head>
 <body>
   <header class="demo-header">
-    <a class="demo-brand" href="/"><img src="/static/logo.svg" alt="" width="32" height="32">DeskFlyAI <span>DEMO LAB</span></a>
-    <a href="/">Back to workshop</a>
+    <a class="demo-brand" href="/"><img src="/static/logo.svg" alt="" width="32" height="32">DeskFlyAI <span>Samples</span></a>
+    <a href="/">Back to DeskFlyAI</a>
   </header>
   <main class="demo-index">
-    <p class="eyebrow">Six fictional businesses · local test environment</p>
-    <h1>See an AI assistant at work.</h1>
-    <p class="intro">Each sample business has its own website and assistant. Try the suggested questions, then ask your own. These are demonstrations only; actions like booking and sending messages are not performed.</p>
+    <p class="eyebrow">Three made-up trade businesses</p>
+    <h1>See a receptionist at work.</h1>
+    <p class="intro">Each made-up company has its own website and AI receptionist. Ask it what a customer would, including things it should not answer. These are demonstrations only. Nothing is booked or sent.</p>
     <div class="scenario-grid">
       {% for scenario in scenarios %}
       <a class="scenario-card" href="/demos/{{ scenario.id }}" data-theme="{{ scenario.look.theme }}">

@@ -97,10 +97,11 @@ function showView(view) {
   $("shelf-view").hidden = view !== "shelf";
   $("workshop-view").hidden = view !== "workshop";
   $("start-view").hidden = view !== "start";
+  $("edit-view").hidden = view !== "edit";
   $("to-shelf").hidden = view !== "workshop";
   $("save-state").hidden = view !== "workshop";
   $("tech-open").hidden = view !== "workshop";
-  if (view !== "workshop") {   // leaving the workshop closes the review card and test drive, so they don't cover the next page
+  if (view !== "workshop" && view !== "edit") {   // leaving the workshop closes the review card and test drive, so they don't cover the next page
     $("box-overlay").hidden = true;
     $("booth").hidden = true;
     document.body.classList.remove("no-scroll");
@@ -253,8 +254,8 @@ async function route() {
       if (openStepAfterLoad != null && openStepAfterLoad >= 0) state.step = openStepAfterLoad;
       openStepAfterLoad = null;
       figureKeys = null;
-      showView("workshop");
-      render();
+      showView("edit");
+      renderEdit();
       checkAI();
       if (openBoothAfterLoad) {
         openBoothAfterLoad = false;
@@ -541,6 +542,43 @@ async function addSample() {
     await loadShelf();
     return item;
   } catch (err) { toast(err.message); }
+}
+
+const DEFAULT_INFO = [["faq", "Services and towns"], ["faq", "Hours and reply time"], ["policy", "Emergencies and pricing"]];
+
+function renderEdit() {
+  $("ed-name").value = state.name;
+  $("ed-error").textContent = "";
+  $("ed-status").textContent = "";
+  if (!state.knowledge.length) state.knowledge = DEFAULT_INFO.map(([type, label]) => ({ type, label, text: "" }));
+  $("ed-info").replaceChildren(...state.knowledge.map((item, i) => {
+    const wrap = document.createElement("div");
+    const label = document.createElement("label");
+    label.className = "label";
+    label.htmlFor = `ed-k${i}`;
+    label.textContent = item.label || "Info";
+    const box = document.createElement("textarea");
+    box.id = `ed-k${i}`;
+    box.rows = 5;
+    box.maxLength = 4000;
+    box.value = item.text;
+    box.addEventListener("input", () => { state.knowledge[i].text = box.value; $("ed-status").textContent = "Unsaved changes"; });
+    wrap.append(label, box);
+    return wrap;
+  }));
+}
+
+async function saveEdit() {
+  state.name = $("ed-name").value.trim().slice(0, 40);
+  const payload = buildPayload();
+  payload.knowledge = payload.knowledge.filter((k) => k.text.trim());
+  if (!payload.name || !payload.knowledge.length) { $("ed-error").textContent = "Add a company name and some info first."; return false; }
+  $("ed-error").textContent = "";
+  try {
+    await apiJSON(`/api/assistants/${encodeURIComponent(assistantId)}`, { method: "PUT", body: { build: payload } });
+    $("ed-status").textContent = "Saved";
+    return true;
+  } catch (err) { $("ed-error").textContent = err.message; return false; }
 }
 
 function addAssistant() {
@@ -1264,6 +1302,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
   $("add-btn").addEventListener("click", addAssistant);
+  $("ed-save").addEventListener("click", saveEdit);
+  $("ed-test").addEventListener("click", async () => { if (await saveEdit()) { boothFromShelf = false; openBooth(); } });
+  $("ed-site").addEventListener("click", async () => { if (await saveEdit()) openLaunch(assistantId, state.name); });
   $("sample-btn").addEventListener("click", addSample);
   $("start-form").addEventListener("submit", submitReceptionist);
   $("to-shelf").addEventListener("click", async (event) => {

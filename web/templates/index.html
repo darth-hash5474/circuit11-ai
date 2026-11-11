@@ -91,6 +91,25 @@
       <button type="button" class="text-action danger" id="delete-account-open">Delete my account</button></p>
   </section>
 
+  <!-- Edit the receptionist: name, business info, test, put on website -->
+  <section class="start-view" id="edit-view" hidden>
+    <div class="panel start-card" id="edit-card">
+      <h1>Your receptionist</h1>
+      <p class="muted">This is everything it knows. It answers only from what you write here. Your plan is managed from the main page.</p>
+      <label class="label" for="ed-name">Company name</label>
+      <input id="ed-name" maxlength="40">
+      <div id="ed-info"></div>
+      <p class="auth-error" id="ed-error" role="alert"></p>
+      <div class="start-actions">
+        <button class="btn" id="ed-save" type="button">Save changes</button>
+        <button class="btn ghost" id="ed-test" type="button">Test it</button>
+        <button class="btn ghost" id="ed-site" type="button">Put it on my website</button>
+        <a class="btn ghost" href="#/shelf">Back</a>
+      </div>
+      <p class="muted tiny" id="ed-status" role="status"></p>
+    </div>
+  </section>
+
   <!-- Set up the receptionist -->
   <section class="start-view" id="start-view" hidden>
     <form class="panel start-card" id="start-form" autocomplete="off">
