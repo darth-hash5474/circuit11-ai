@@ -83,4 +83,5 @@ def test_industry_pages():
         assert r.status_code == 200 and "AI" in r.text
         assert f"/for/{slug}" in client.get("/sitemap.xml").text
     assert client.get("/for/nope").status_code == 404
-    assert "HIPAA compliant" not in client.get("/for/dental-medical").text.replace("Is it HIPAA compliant?", "")
+    assert "/for/dental-medical" not in client.get("/sitemap.xml").text
+    assert client.get("/for/dental-medical").status_code == 404

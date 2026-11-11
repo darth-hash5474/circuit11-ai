@@ -83,11 +83,11 @@ class Integration:
 
 
 BASES = (
-    Base("support", "Website FAQ & Lead Handoff",
-         "Answers from the business info you provide and lets customers leave a message for follow-up.",
+    Base("support", "After-Hours Receptionist for Home Services",
+         "Answers from the business info you provide and collects job requests when you are closed, then emails you the details.",
          "#2F6FED", "headset", 29,
-         ("answer_questions", "orders"), "Hi! How can I help you today?",
-         ("What are your hours?", "My order arrived damaged. What now?", "Can I talk to a real person?")),
+         ("answer_questions", "job_requests"), "Hi! I'm the company's AI assistant. How can I help?",
+         ("Do you serve my town?", "My water heater is leaking. Can someone come tomorrow?", "Can I talk to a real person?")),
     Base("sales", "Inbound Sales Qualification Assistant",
          "Answers product questions and asks qualifying questions of visitors who contact your business.",
          "#E8553D", "chart", 49,
@@ -141,6 +141,10 @@ SKILLS = (
     Skill("answer_questions", "Answer questions and pass to a person",
           "Answers from the info you give it. When it can't, when the customer wants a person, or when they ask for "
           "something custom (like connecting another app), it passes the chat to you with a summary.", "chat"),
+    Skill("job_requests", "Take job requests after hours",
+          "For home service companies. When someone wants work done, it asks what is wrong, how urgent it is, their name, "
+          "phone number and address or town, and the best time to call, then sends you a clear summary. It doesn't "
+          "schedule, dispatch or quote a price you haven't given it.", "wrench"),
     Skill("bookings", "Bookings",
           "Takes appointment requests and sends customers to your own booking page (add the link under Info). "
           "It doesn't check a calendar or book anything itself.", "calendar"),

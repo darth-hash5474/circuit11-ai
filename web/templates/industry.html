@@ -64,11 +64,6 @@
     <div class="h-faq">{% for q, a in p.faq %}<details><summary>{{ q }}</summary><p>{{ a }}</p></details>{% endfor %}</div>
   </section>
 
-  <section class="h-section" aria-labelledby="more-h">
-    <h2 id="more-h">Other trades we set it up for</h2>
-    <ul class="h-demos">{% for k, i in industries.items() if k != slug %}<li><a href="/for/{{ k }}"><b>{{ i.name }}</b><span>{{ i.who }}</span></a></li>{% endfor %}</ul>
-  </section>
-
   <section class="h-final" aria-labelledby="end-h">
     <h2 id="end-h">Have the details waiting when you open.</h2>
     <a class="h-btn h-btn-gold" href="/app#/signup">Try it free</a>

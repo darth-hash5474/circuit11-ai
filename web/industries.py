@@ -1,6 +1,6 @@
 """Industry landing pages. Plain facts only: what the chat does today (web chat, collects requests, emails the owner)."""
 
-INDUSTRIES = {
+_ALL = {
     "home-services": {
         "name": "Home services",
         "who": "plumbers, HVAC, electricians, roofers, cleaners and landscapers",
@@ -82,3 +82,8 @@ INDUSTRIES = {
                 ("Can it book a drop-off?", "Not yet. It collects the request, and you confirm the time.")],
     },
 }
+
+
+# One pain point at a time: only home services is live. The others stay written but unpublished until it earns its keep.
+LIVE = ("home-services",)
+INDUSTRIES = {k: v for k, v in _ALL.items() if k in LIVE}

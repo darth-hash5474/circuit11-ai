@@ -42,6 +42,15 @@ SKILL_RULES = {
                         "escalate_to_human. When someone asks for something you can't do (connecting another app, a custom "
                         "feature, a project), ask 2 or 3 short questions about what they need, then set escalate_to_human with "
                         "reason custom_request and tell them a person will follow up (use the reply time in the business info if there is one).",
+    "job_requests": "when someone wants work done, collect these ONE short question at a time, acknowledging each answer: "
+                    "what the problem or job is; how urgent it is; their name; the best phone number; the address or town; "
+                    "and the best time to call. If the business info lists the towns served and theirs isn't there, say so "
+                    "kindly and still offer to pass the request on. If the business info has an emergency rule (for example "
+                    "call a number, or call 911 for gas or fire), give it exactly as written the moment the problem sounds "
+                    "like an emergency, before anything else. Never promise a visit, time, arrival window or price that isn't "
+                    "in the business info; say the team will contact them (use the reply time in the business info if there "
+                    "is one). When you have the details, read them back in two lines and set escalate_to_human with reason "
+                    "custom_request and a summary containing: job, urgency, name, phone, address or town, best time to call.",
     "bookings": "for an appointment request, collect what it's for, the day and time they'd like, and their contact; say the "
                 "team will confirm, never that it's booked. If the business info has a booking page link, give it exactly as "
                 "written and never invent or alter a link.",

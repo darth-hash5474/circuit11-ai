@@ -70,7 +70,7 @@ def test_retired_connections_are_ignored_and_never_charged():
 
 def test_agent_actions_are_skills_and_links_are_info():
     skills = {s.id for s in c.SKILLS}
-    assert {"answer_questions", "bookings", "orders", "leads", "drafting", "summaries", "teaching"} == skills
+    assert {"answer_questions", "bookings", "orders", "leads", "drafting", "summaries", "teaching", "job_requests"} == skills
     assert {"booking_link", "payment_link"} <= {k.id for k in c.KNOWLEDGE_TYPES}
     assert not any("text message" in s.name.lower() or "sms" in s.id for s in c.SKILLS)
 
@@ -103,9 +103,18 @@ def test_bookings_and_orders_stay_separate():
     assert "reminder" not in SKILL_RULES["bookings"] and "payment" not in SKILL_RULES["bookings"]
     assert "booking" not in SKILL_RULES["orders"]
     assert "appointment reminder" in SKILL_RULES["drafting"]
-    assert "orders" in next(b for b in c.BASES if b.id == "support").suggested_skills
+    assert "job_requests" in next(b for b in c.BASES if b.id == "support").suggested_skills
 
 
 def test_orders_rule_picks_the_payment_link_by_label():
     from shelf.demo import SKILL_RULES
     assert "one per line" in SKILL_RULES["orders"] and "ask which one" in SKILL_RULES["orders"]
+
+
+def test_job_requests_skill_collects_details_and_never_promises():
+    from shelf.demo import system_prompt
+    build = {"name": "Prairie Plumbing", "base": "support", "personality": "friendly",
+             "skills": ["answer_questions", "job_requests"], "knowledge": [], "guardrails": ["privacy", "spend_cap"]}
+    text = system_prompt(build, live=True).lower()
+    for needed in ("best phone number", "address or town", "urgent", "emergency rule", "never promise a visit"):
+        assert needed in text
