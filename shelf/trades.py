@@ -34,3 +34,19 @@ def trade_build(*, business: str, trade: str, services: str, not_services: str, 
         "guardrails": ["privacy", "spend_cap", "on_topic", "handoff_when_unsure"],
         "integrations": [],
     }
+
+
+SAMPLE = dict(
+    business="Prairie Plumbing", trade="Plumbing",
+    services="Leaks and burst pipes, clogged drains and drain cleaning, water heater repair and replacement, "
+             "toilet and faucet repair and installation, sump pumps and garbage disposals.",
+    not_services="Commercial or industrial work, septic systems and well pumps.",
+    towns="Wichita, Derby, Haysville, Park City, Maize, Andover and Goddard.",
+    hours="Monday to Friday, 7am to 5pm. Closed weekends and holidays.",
+    reply_time="First thing the next business morning, usually by 8am.",
+    emergency="For a gas smell, leave the house and call 911 first. For a burst pipe or flooding, shut off the main "
+              "water valve if you can do it safely, then tell us your address and phone number and we will call you "
+              "back as soon as the office opens.",
+    pricing="Service calls start at $89, which covers the visit and the first 30 minutes. We give a written estimate "
+            "before any work begins. We do not quote final prices in chat.",
+)

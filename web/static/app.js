@@ -534,6 +534,15 @@ function renderShelf() {
   }));
 }
 
+async function addSample() {
+  try {
+    const item = await apiJSON("/api/assistants/sample", { method: "POST", body: {} });
+    toast("Added the sample plumbing receptionist.");
+    await loadShelf();
+    return item;
+  } catch (err) { toast(err.message); }
+}
+
 function addAssistant() {
   window.location.hash = "#/start";
 }
@@ -1255,6 +1264,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
   $("add-btn").addEventListener("click", addAssistant);
+  $("sample-btn").addEventListener("click", addSample);
   $("start-form").addEventListener("submit", submitReceptionist);
   $("to-shelf").addEventListener("click", async (event) => {
     event.preventDefault();

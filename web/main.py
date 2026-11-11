@@ -51,7 +51,7 @@ from shelf.publishing import (FREE_MONTHLY_MESSAGES, PAID_MONTHLY_MESSAGES, Publ
                              pages_for_origin, site_allows)
 from shelf.runtime import ChatRuntime
 from shelf.vault import VaultAgents
-from shelf.trades import TRADES, trade_build
+from shelf.trades import SAMPLE, TRADES, trade_build
 from shelf.scenarios import SCENARIOS, offline_reply, scenario_build, starter_from_scenario
 from shelf.tech import ask_tech
 
@@ -1098,6 +1098,15 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             data["trade"] = "Other home service"
         try:
             return db.create_assistant(user["id"], trade_build(**{**data, "business": data["business"], }))
+        except AccountError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    @app.post("/api/assistants/sample", status_code=201)
+    def create_sample_receptionist(request: Request):
+        """One click: a ready-made sample home-services receptionist, for testing and demos."""
+        user = require_user(request)
+        try:
+            return db.create_assistant(user["id"], trade_build(**SAMPLE))
         except AccountError as exc:
             raise HTTPException(400, str(exc)) from None
 

@@ -106,3 +106,16 @@ def test_receptionist_setup_builds_a_launch_ready_assistant():
     assert build["base"] == "support" and "job_requests" in build["skills"] and len(build["knowledge"]) == 3
     assert launch_problems(build) == []
     assert "Gas smell: call 911" in build["knowledge"][2]["text"]
+
+
+def test_sample_receptionist_is_one_click_and_launch_ready():
+    import os, tempfile
+    from fastapi.testclient import TestClient
+    from shelf.accounts import Store
+    from shelf.publishing import launch_problems
+    from web.main import create_app
+    client = TestClient(create_app(store=Store(os.path.join(tempfile.mkdtemp(), "t.db"))), base_url="https://testserver")
+    assert client.post("/api/auth/signup", json={"email": "s@example.com", "password": "correct horse battery"}, headers=H).status_code in (200, 201)
+    made = client.post("/api/assistants/sample", json={}, headers=H)
+    assert made.status_code == 201 and made.json()["build"]["name"] == "Prairie Plumbing"
+    assert launch_problems(made.json()["build"]) == []
