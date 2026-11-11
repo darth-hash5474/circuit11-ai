@@ -96,6 +96,7 @@ function showView(view) {
   $("auth-view").hidden = view !== "auth";
   $("shelf-view").hidden = view !== "shelf";
   $("workshop-view").hidden = view !== "workshop";
+  $("start-view").hidden = view !== "start";
   $("to-shelf").hidden = view !== "workshop";
   $("save-state").hidden = view !== "workshop";
   $("tech-open").hidden = view !== "workshop";
@@ -231,6 +232,13 @@ async function route() {
       showView("auth");
       return;
     }
+    if (parts[0] === "start") {
+      assistantId = null;
+      state = null;
+      showView("start");
+      $("st-business").focus();
+      return;
+    }
     if (parts[0] === "new" && parts[1]) {
       takeDemo();
       await startFromDemo(parts[1]);
@@ -338,15 +346,15 @@ function renderShelf() {
     const empty = document.createElement("div");
     empty.className = "shelf-empty panel";
     const title = document.createElement("h2");
-    title.textContent = shelfItems.length ? "No assistants here" : "Your shelf is empty";
+    title.textContent = shelfItems.length ? "No assistants here" : "No receptionist yet";
     const copy = document.createElement("p");
     copy.className = "muted";
     copy.textContent = shelfItems.length ? "Try another filter, or add a new assistant." :
-      "Add an assistant to make it your own. You can customize it and test it before you pay anything.";
+      "Answer a few questions about your company and we will build it. You can test it before it goes on your website.";
     const add = document.createElement("button");
     add.type = "button";
     add.className = "btn";
-    add.textContent = "Add new assistant";
+    add.textContent = "Set up a receptionist";
     add.addEventListener("click", addAssistant);
     empty.append(title, copy, add);
     list.replaceChildren(empty);
@@ -526,11 +534,29 @@ function renderShelf() {
   }));
 }
 
-async function addAssistant() {
+function addAssistant() {
+  window.location.hash = "#/start";
+}
+
+async function submitReceptionist(event) {
+  event.preventDefault();
+  const submit = $("start-submit");
+  submit.disabled = true;
+  $("start-error").textContent = "";
+  const value = (id) => $(id).value.trim();
   try {
-    const item = await apiJSON("/api/assistants", { method: "POST", body: {} });
-    window.location.hash = `#/build/${encodeURIComponent(item.id)}`;
-  } catch (err) { toast(err.message); }
+    const item = await apiJSON("/api/assistants/receptionist", { method: "POST", body: {
+      business: value("st-business"), trade: $("st-trade").value, services: value("st-services"),
+      not_services: value("st-not"), towns: value("st-towns"), hours: value("st-hours"),
+      reply_time: value("st-reply"), emergency: value("st-emergency"), pricing: value("st-pricing"),
+    } });
+    openBoothAfterLoad = true;   // straight to a test chat, so they see it work first
+    window.location.replace(`#/build/${encodeURIComponent(item.id)}`);
+    toast("Your receptionist is ready to test. Ask it what a customer would.", 6000);
+  } catch (err) {
+    $("start-error").textContent = err.message;
+    submit.disabled = false;
+  }
 }
 
 // ------------------------------------------------------------------ rendering
@@ -922,7 +948,7 @@ function personaWrap(text) {
 }
 
 const PRACTICE_LEADS = {
-  friendly: ["Good question! ", "", "Sure thing. ", "Ah, glad you asked. ", ""],
+  friendly: [""],
   professional: ["Of course. ", "", "Good question. ", "Happy to clarify. "],
   playful: ["Ooh, I know this one. ", "", "Easy one! ", "Ask and you shall receive: "],
 };
@@ -1229,6 +1255,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
   $("add-btn").addEventListener("click", addAssistant);
+  $("start-form").addEventListener("submit", submitReceptionist);
   $("to-shelf").addEventListener("click", async (event) => {
     event.preventDefault();
     await saveNow();

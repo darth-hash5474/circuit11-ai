@@ -575,3 +575,40 @@ body.no-scroll { overflow: hidden; }
 .bill-row:last-child { border-bottom: 0; }
 .bill-row strong { font-variant-numeric: tabular-nums; }
 .bill-link { color: var(--blue); font-size: 13px; font-weight: 650; margin-left: 10px; }
+
+.start-view { max-width: 640px; margin: 0 auto; padding: 24px 16px 64px; }
+.start-card { display: grid; gap: 6px; padding: 24px; }
+.start-card h1 { margin: 0 0 4px; }
+.start-card .label { margin-top: 10px; }
+.start-card input, .start-card textarea, .start-card select { width: 100%; font: inherit; }
+.start-actions { display: flex; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+.start-card select { background: var(--surface-2); border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+
+/* ---- Business skin: the test chat and builder read as a work tool, not a toy. Overrides the dark game look above. ---- */
+body { background: #f6f4ee; }
+body::before, body::after { display: none; }
+.booth { color: var(--ink); background: #f6f4ee; animation: none; grid-template-rows: auto 1fr; }
+.booth-bar { background: #fff; border-bottom: 1px solid var(--line); }
+.booth-bar b { font-size: 18px; }
+.eyebrow.light { color: var(--muted); }
+.btn.on-dark { color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.btn.on-dark:hover:not(:disabled) { background: #e8eef7; box-shadow: inset 0 0 0 1.5px var(--accent); }
+.booth-stage { grid-template-columns: 1fr; max-width: 760px; }
+.spotlight, .parts-in-use { display: none; }
+.booth-chat { background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(13, 24, 40, .08); }
+.booth-turn-count { color: var(--muted); }
+.booth .bubble.agent { background: #eef2f7; border-color: #d8d3c4; border-left: 3px solid #e0a53a; color: var(--ink); }
+.booth .bubble.you { background: var(--accent); color: #fff; }
+.booth .bubble.note { color: var(--muted); border-color: var(--line); }
+.booth .typing i { background: var(--muted); }
+.samples { border-top: 1px solid var(--line); }
+.samples-label { color: var(--muted); font: 700 12px/1.5 var(--font); letter-spacing: 0; text-transform: none; }
+.chip.sample { background: #fff; border-color: var(--line-strong); color: var(--ink); }
+.chip.sample:hover { border-color: var(--accent); }
+.booth-form { border-top: 1px solid var(--line); }
+.booth-form input { background: #fff; border-color: var(--line-strong); color: var(--ink); }
+.eyebrow { font-family: var(--font); letter-spacing: 0; text-transform: none; font-size: 12px; }
+/* builder: no robot, one calm column */
+.bench { display: none; }
+.assistant-thumb { display: none; }
+.assistant { grid-template-columns: 1fr auto; }

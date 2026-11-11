@@ -51,6 +51,7 @@ from shelf.publishing import (FREE_MONTHLY_MESSAGES, PAID_MONTHLY_MESSAGES, Publ
                              pages_for_origin, site_allows)
 from shelf.runtime import ChatRuntime
 from shelf.vault import VaultAgents
+from shelf.trades import TRADES, trade_build
 from shelf.scenarios import SCENARIOS, offline_reply, scenario_build, starter_from_scenario
 from shelf.tech import ask_tech
 
@@ -182,6 +183,18 @@ class PublicationUpdateIn(BaseModel):
     allowed_websites: list[str] | None = Field(default=None, max_length=50)
     status: Literal["live", "paused"] | None = None
     greeting_b: str | None = Field(default=None, max_length=400)      # "" ends the greeting test
+
+
+class TradeSetupIn(BaseModel):
+    business: str = Field(min_length=2, max_length=40)
+    trade: str = Field(default="Other home service", max_length=40)
+    services: str = Field(min_length=3, max_length=600)
+    not_services: str = Field(default="", max_length=400)
+    towns: str = Field(min_length=2, max_length=400)
+    hours: str = Field(min_length=3, max_length=200)
+    reply_time: str = Field(default="", max_length=200)
+    emergency: str = Field(default="", max_length=400)
+    pricing: str = Field(default="", max_length=400)
 
 
 class FromDemoIn(BaseModel):
@@ -734,7 +747,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         return {"site": public_url() or "", "contact": contact_email(), "from_price": prices[0],
                 "to_price": prices[-1], "free_messages": FREE_MONTHLY_MESSAGES, "paid_messages": PAID_MONTHLY_MESSAGES,
                 "bases": catalog()["bases"], "offer": next(b for b in catalog()["bases"] if b["id"] == "support"), "scenarios": [{"id": k, **v} for k, v in SCENARIOS.items() if v.get("listed")],
-                "pricing": PRICING, "industries": INDUSTRIES, "trial_days": TRIAL_DAYS,
+                "pricing": PRICING, "industries": INDUSTRIES, "trades": TRADES, "trial_days": TRIAL_DAYS,
                 "terms": [term_charge(next(b for b in catalog()["bases"] if b["id"] == "support")["price_usd"], k) for k in TERMS]}
 
     @app.get("/", response_class=HTMLResponse)
@@ -1073,6 +1086,18 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         user = require_user(request)
         try:
             return db.create_assistant(user["id"], body.build_dict())
+        except AccountError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    @app.post("/api/assistants/receptionist", status_code=201)
+    def create_receptionist(request: Request, body: TradeSetupIn):
+        """The one offer: a home-services after-hours receptionist built from a plain-language form."""
+        user = require_user(request)
+        data = body.model_dump()
+        if data["trade"] not in TRADES:
+            data["trade"] = "Other home service"
+        try:
+            return db.create_assistant(user["id"], trade_build(**{**data, "business": data["business"], }))
         except AccountError as exc:
             raise HTTPException(400, str(exc)) from None
 

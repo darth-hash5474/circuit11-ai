@@ -20,7 +20,7 @@
       <img src="/static/logo.svg" alt="" width="36" height="36">
       <span class="word">DeskFly<b>AI</b></span>
     </a>
-    <p class="tag">Build your own AI assistant</p>
+    <p class="tag">After-hours receptionist for home services</p>
     <a class="btn ghost small" id="to-shelf" href="#/shelf" hidden>← My shelf</a>
     <span class="save-state" id="save-state" hidden aria-live="polite"></span>
     <button class="btn small tech-btn" id="tech-open" type="button" aria-controls="tech" aria-expanded="false" hidden>
@@ -36,12 +36,12 @@
   <!-- Log in / sign up -->
   <section class="auth-view" id="auth-view" hidden>
     <div class="auth-pitch">
-      <h1>Build a business-ready <span class="hl">AI assistant</span> without code.</h1>
-      <p class="lead">Build a business assistant without code, add the information it needs, and try it with AI each day.</p>
+      <h1>Catch the job requests that come in <span class="hl">after hours</span>.</h1>
+      <p class="lead">Answer a few questions about your company. We build your chat receptionist, you test it, then put it on your website.</p>
       <ul class="auth-points">
-        <li>No tech skills needed</li>
-        <li>Practice replies remain available when AI testing is limited</li>
-        <li>Clear monthly pricing before checkout</li>
+        <li>No tech skills needed. Setup takes about ten minutes</li>
+        <li>Free for 14 days. Cancel before it ends and you pay nothing</li>
+        <li>It always says it is an AI, and emails you each request</li>
       </ul>
     </div>
     <div class="panel auth-card">
@@ -76,16 +76,51 @@
   <section class="shelf-view" id="shelf-view" hidden>
     <div class="shelf-head">
       <div>
-        <h1>My Shelf</h1>
-        <p class="muted">Your AI assistants. Customize them, test them, and manage each subscription.</p>
+        <h1>Your receptionist</h1>
+        <p class="muted">Test it, put it on your website and manage your plan.</p>
       </div>
-      <button class="btn" id="add-btn" type="button">+ Add new assistant</button>
+      <button class="btn" id="add-btn" type="button">Set up a receptionist</button>
     </div>
-    <p class="billing-notice">Stripe is in test mode. <a href="/demos">Explore six sample business websites</a> to see assistants at work.</p>
+    <p class="billing-notice">Stripe is in test mode. <a href="/demos">See sample trade businesses</a> to watch one at work.</p>
     <div class="shelf-filters" role="tablist" id="shelf-filters"></div>
     <div class="shelf-list" id="shelf-list" aria-live="polite"></div>
     <p class="shelf-foot"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> ·
       <button type="button" class="text-action danger" id="delete-account-open">Delete my account</button></p>
+  </section>
+
+  <!-- Set up the receptionist -->
+  <section class="start-view" id="start-view" hidden>
+    <form class="panel start-card" id="start-form" autocomplete="off">
+      <h1>Set up your receptionist</h1>
+      <p class="muted">Plain answers are fine. It only knows what you write here, and you can change it any time.</p>
+      <label class="label" for="st-business">Company name</label>
+      <input id="st-business" maxlength="40" required placeholder="Prairie Plumbing">
+      <label class="label" for="st-trade">What kind of work?</label>
+      <select id="st-trade">
+        <option>Plumbing</option><option>Heating and air</option><option>Electrical</option><option>Roofing</option>
+        <option>Cleaning</option><option>Landscaping</option><option>Other home service</option>
+      </select>
+      <label class="label" for="st-services">What jobs do you do?</label>
+      <textarea id="st-services" rows="3" maxlength="600" required placeholder="Leaks, drain cleaning, water heater repair and replacement"></textarea>
+      <label class="label" for="st-not">What do you not do? (optional)</label>
+      <textarea id="st-not" rows="2" maxlength="400" placeholder="Commercial work, septic systems"></textarea>
+      <label class="label" for="st-towns">Which towns do you serve?</label>
+      <textarea id="st-towns" rows="2" maxlength="400" required placeholder="Wichita, Derby, Haysville, Andover"></textarea>
+      <label class="label" for="st-hours">Office hours</label>
+      <input id="st-hours" maxlength="200" required placeholder="Monday to Friday, 7am to 5pm">
+      <label class="label" for="st-reply">When do you answer after-hours requests? (optional)</label>
+      <input id="st-reply" maxlength="200" placeholder="First thing the next business morning">
+      <label class="label" for="st-emergency">What should it say in an emergency? (optional)</label>
+      <textarea id="st-emergency" rows="2" maxlength="400" placeholder="For a gas smell, leave the house and call 911. For a burst pipe, shut off the main valve and tell us."></textarea>
+      <label class="label" for="st-pricing">What can it say about prices? (optional)</label>
+      <textarea id="st-pricing" rows="2" maxlength="400" placeholder="Service calls start at $89. We give a written estimate before work."></textarea>
+      <p class="muted tiny">If you leave prices blank, it will not quote any and will pass the request to you.</p>
+      <p class="auth-error" id="start-error" role="alert"></p>
+      <div class="start-actions">
+        <button class="btn" id="start-submit" type="submit">Build my receptionist</button>
+        <a class="btn ghost" href="#/shelf">Cancel</a>
+      </div>
+    </form>
   </section>
 
   <dialog class="panel confirm-dialog" id="delete-dialog" aria-labelledby="delete-title">

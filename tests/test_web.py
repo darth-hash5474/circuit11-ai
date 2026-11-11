@@ -87,3 +87,22 @@ def test_industry_pages():
     assert client.get("/for/nope").status_code == 404
     assert "/for/dental-medical" not in client.get("/sitemap.xml").text
     assert client.get("/for/dental-medical").status_code == 404
+
+
+def test_receptionist_setup_builds_a_launch_ready_assistant():
+    import os, tempfile
+    from fastapi.testclient import TestClient
+    from shelf.accounts import Store
+    from shelf.publishing import launch_problems
+    from web.main import create_app
+    client = TestClient(create_app(store=Store(os.path.join(tempfile.mkdtemp(), "t.db"))), base_url="https://testserver")
+    r = client.post("/api/auth/signup", json={"email": "o@example.com", "password": "correct horse battery"}, headers=H)
+    assert r.status_code in (200, 201), r.text
+    body = {"business": "Prairie Plumbing", "trade": "Plumbing", "services": "leaks, drains, water heaters",
+            "towns": "Wichita, Derby", "hours": "Mon to Fri 7am to 5pm", "emergency": "Gas smell: call 911"}
+    made = client.post("/api/assistants/receptionist", json=body, headers=H)
+    assert made.status_code == 201, made.text
+    build = made.json()["build"]
+    assert build["base"] == "support" and "job_requests" in build["skills"] and len(build["knowledge"]) == 3
+    assert launch_problems(build) == []
+    assert "Gas smell: call 911" in build["knowledge"][2]["text"]
