@@ -138,6 +138,10 @@ class ResetIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class VerifyIn(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+
+
 class GoLiveCodeIn(BaseModel):
     code: str = Field(min_length=1, max_length=100)
     term: Literal["monthly", "quarterly", "semiannual", "yearly"] = "monthly"
@@ -471,6 +475,11 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         else:
             send_email(to, subject, text)
 
+    def verification_on() -> bool:
+        """Email confirmation runs only when DESKFLYAI_EMAIL_VERIFICATION=1 and email can really be sent,
+        so a server without email set up never asks people to confirm an address it can't mail."""
+        return os.environ.get("DESKFLYAI_EMAIL_VERIFICATION", "0") == "1" and mail_ready()
+
     def send_alert(subject: str, text: str) -> None:
         to = contact_email()
         if to and mail_ready():
@@ -706,6 +715,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         ai_available=ai_available, run_internal=run_internal, start_evals=start_evals, eval_limits=eval_limits,
         mail_ready=mail_ready, stripe_configured=stripe_configured, make_stripe_client=make_stripe_client,
         public_url=public_url, managed_checkout=managed_checkout, send_invite=send_invite,
+        verification_on=verification_on,
         vault=VaultAgents(db, inbox), run_agent=run_console_agent,
         operator_unlocked=lambda request: db.operator_unlocked(request.cookies.get(SESSION_COOKIE)),
     ))
@@ -875,6 +885,25 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         resp.set_cookie(SESSION_COOKIE, value, httponly=True, samesite="lax", secure=secure_cookie, max_age=ttl, path="/")
         return resp
 
+    verify_limits = RateLimiter(per_window=5, window_s=3600, per_day=20)   # confirmation emails per account
+
+    def send_verification(request: Request, user_id: int) -> bool:
+        """Email the confirmation link. Never raises, so a mail problem can't break signup (they can ask again)."""
+        found_verification = db.create_email_verification(user_id)
+        if not found_verification:
+            return False
+        email, token = found_verification
+        link = f"{site_base(request)}/app#/verify/{token}"
+        try:
+            send_mail(email, "Confirm your email for DeskFlyAI",
+                      f"Welcome to DeskFlyAI! Please confirm that {email} is your email address.\n\n"
+                      f"Open this link (it works for 24 hours, once):\n{link}\n\n"
+                      "If you didn't create a DeskFlyAI account, you can ignore this email.")
+        except EmailDeliveryError:
+            logging.getLogger("deskflyai").warning("A confirmation email couldn't be sent.")
+            return False
+        return True
+
     @app.post("/api/auth/signup")
     def signup(request: Request, body: AuthIn):
         if not signup_limits.allow(client_ip(request)):
@@ -883,6 +912,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             user_id = db.create_user(body.email, body.password)
         except AccountError as exc:
             raise HTTPException(400, str(exc)) from None
+        if verification_on():
+            send_verification(request, user_id)
         return with_session({"user": db.get_user(user_id)}, db.create_session(user_id), 201)
 
     @app.post("/api/auth/login")
@@ -931,6 +962,38 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             login_limits.allow(ip)
             raise HTTPException(400, str(exc)) from None
         return with_session({"user": db.get_user(user_id)}, db.create_session(user_id))
+
+    @app.get("/api/auth/verify")
+    def verify_status(request: Request):
+        """Does the shelf need to nag? `enabled` is false when confirmation is switched off on this server."""
+        user = require_user(request)
+        on = verification_on()
+        return {"enabled": on, "verified": (not on) or db.is_email_verified(user["id"]), "email": user["email"]}
+
+    @app.post("/api/auth/verify")
+    def confirm_email(request: Request, body: VerifyIn):
+        ip = client_ip(request)
+        if login_limits.blocked(ip):
+            raise HTTPException(429, "Too many tries. Please wait 15 minutes and try again.")
+        try:
+            db.verify_email(body.token)
+        except AccountError as exc:
+            login_limits.allow(ip)
+            raise HTTPException(400, str(exc)) from None
+        return {"ok": True, "message": "Thanks, your email is confirmed."}
+
+    @app.post("/api/auth/verify/resend")
+    def resend_verification(request: Request):
+        user = require_user(request)
+        if not verification_on():
+            raise HTTPException(503, "Email confirmation isn't available right now.")
+        if db.is_email_verified(user["id"]):
+            return {"ok": True, "verified": True, "message": "Your email is already confirmed."}
+        if not verify_limits.allow(f"user:{user['id']}"):
+            raise HTTPException(429, "Too many requests. Please wait an hour and try again.")
+        if not send_verification(request, user["id"]):
+            raise HTTPException(502, "We couldn't send the email. Please try again in a few minutes.")
+        return {"ok": True, "verified": False, "message": f"We sent a new link to {user['email']}."}
 
     @app.post("/api/auth/logout")
     def logout(request: Request):
@@ -1039,7 +1102,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         if body.role == "operator" and not db.operator_unlocked(request.cookies.get(SESSION_COOKIE)):
             raise HTTPException(403, MFA_REQUIRED_MESSAGE)     # handing out operator access is an operator power
         try:
-            added = db.add_member(require_user(request)["id"], workspace_id, body.email, body.role)
+            added = db.add_member(require_user(request)["id"], workspace_id, body.email, body.role,
+                                  require_verified=verification_on())
         except AccountError as exc:
             raise HTTPException(400, str(exc)) from None
         if not added:

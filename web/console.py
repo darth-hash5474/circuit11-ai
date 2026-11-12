@@ -606,7 +606,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     def operator_new_client(request: Request, body: NewClientIn):
         user = operator(request)
         try:
-            wid, new_account = db.create_managed_workspace(user["id"], body.name, body.owner_email)
+            wid, new_account = db.create_managed_workspace(user["id"], body.name, body.owner_email,
+                                                           require_verified=ctx.verification_on())
         except AccountError as exc:
             bad(exc)
         invited = False

@@ -67,6 +67,8 @@ a { color: var(--blue); }
 .shelf-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
 .shelf-head h1 { font-size: 30px; }
 .shelf-head p { margin: 4px 0 0; }
+.verify-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 16px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: 14px; }
+.verify-banner[hidden] { display: none; }
 .billing-notice { margin: 0 0 16px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--muted); font-size: 13px; }
 .shelf-filters { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 12px; border-bottom: 1px solid var(--line); }
 .shelf-filter { flex: none; border: 1px solid transparent; border-radius: 999px; padding: 7px 13px; background: transparent; color: var(--muted); font-weight: 700; cursor: pointer; }

@@ -75,8 +75,23 @@ on your own shelf, ready to customize, test, or turn on and off.
 - Managed workspaces have atomic credit reservations, a ledger, and failure refunds. Existing
   self-serve accounts keep their current per-assistant monthly message limits until managed billing
   is introduced; workspace credit enforcement is applied only to operator-managed workspaces.
-- Account email verification and password reset are not available yet. Do not use this prototype
-  as an account system for sensitive or production data.
+- Password reset by emailed link is available. Email confirmation is available when
+  `DESKFLYAI_EMAIL_VERIFICATION=1` and Resend is configured (see below); with it off, nothing changes.
+- This prototype is still not cleared as an account system for sensitive or production data.
+
+### Email confirmation
+
+When switched on, each new account is emailed a single-use link (valid 24 hours; only a hash is stored).
+Signed-in users see a banner with a "send again" button (5 sends per hour). Confirmation is deliberately
+light: it does **not** block trying the workshop, going live, or paying. It is required only where an
+address could otherwise be used to put someone into a workspace they did not agree to: adding a member
+by email, and an operator creating a managed workspace for an existing account. An address also counts
+as confirmed once the person uses a password-reset link, a go-live code, or staff sign-in. Accounts
+created before this feature existed are treated as confirmed when the database upgrades.
+
+Switch it on with `DESKFLYAI_EMAIL_VERIFICATION=1` (set in `fly.toml`). It needs a working
+`RESEND_API_KEY` and a verified sender domain; without them the switch silently does nothing.
+Endpoints: `GET /api/auth/verify` (status), `POST /api/auth/verify` (token), `POST /api/auth/verify/resend`.
 
 ## Set up Stripe and go-live email (test mode)
 

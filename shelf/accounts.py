@@ -32,6 +32,7 @@ MAX_ASSISTANTS = 25
 MIN_PASSWORD = 10
 MAX_PASSWORD = 200
 RESET_TTL_S = 30 * 60      # a password reset link works for 30 minutes
+VERIFY_TTL_S = 24 * 3600   # an email confirmation link works for 24 hours
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
 
 SCHEMA = """
@@ -86,6 +87,11 @@ CREATE TABLE IF NOT EXISTS password_resets (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS email_verifications (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS go_live_codes (
     assistant_id TEXT PRIMARY KEY REFERENCES assistants(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -126,6 +132,7 @@ CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
 ADDED_COLUMNS = {
     "assistant_billing": {"amount_cents": "INTEGER", "paid_via": "TEXT"},   # paid_via: 'web' or 'link' 
     "sessions": {"mfa_at": "REAL"},      # when this login last entered an authenticator code
+    "users": {"email_verified_at": "REAL"},   # when the person proved they own the address (NULL = not yet)
 }
 
 
@@ -135,6 +142,10 @@ def upgrade_old_tables(c) -> None:
         for name, kind in columns.items():
             if name not in have:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                if (table, name) == ("users", "email_verified_at"):
+                    # Accounts that exist when this column first appears were never checked and can't be checked
+                    # now, so they count as verified rather than being locked out. Later sign-ups start unverified.
+                    c.execute("UPDATE users SET email_verified_at = created_at")
 
 
 def payment_flags(status: str | None, paid_via: str | None) -> dict:
@@ -289,7 +300,8 @@ class Store:
         with self._conn() as c:
             return [r["id"] for r in c.execute("SELECT id FROM workspaces ORDER BY id").fetchall()]
 
-    def create_managed_workspace(self, operator_id: int, name: str, owner_email: str) -> tuple[int, bool]:
+    def create_managed_workspace(self, operator_id: int, name: str, owner_email: str,
+                                 require_verified: bool = False) -> tuple[int, bool]:
         """Operator onboarding: a managed client workspace plus its client owner. Returns (id, new account?).
 
         A new owner account gets an unusable random password; they choose their own through the
@@ -304,8 +316,11 @@ class Store:
             raise AccountError("Only the platform operator can create client workspaces.")
         created_account = False
         with self._conn() as c:
-            existing = c.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+            existing = c.execute("SELECT id, email_verified_at FROM users WHERE email = ?", (email,)).fetchone()
         if existing:
+            if require_verified and not existing["email_verified_at"]:
+                raise AccountError("That email already has an account that hasn't confirmed its address. "
+                                   "Ask the owner to confirm it first, or use a different email.")
             owner_id = existing["id"]
         else:
             owner_id = self.create_user(email, secrets.token_urlsafe(32))
@@ -400,7 +415,8 @@ class Store:
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def add_member(self, actor_user_id: int, workspace_id: int, email: str, role: str) -> bool:
+    def add_member(self, actor_user_id: int, workspace_id: int, email: str, role: str,
+                   require_verified: bool = False) -> bool:
         if role not in {"operator", "client_owner", "client_reviewer"}:
             raise AccountError("Choose a valid workspace role.")
         email = normalize_email(email)
@@ -416,10 +432,15 @@ class Store:
             if "operator" not in actor_roles and role != "client_reviewer":
                 c.execute("ROLLBACK")
                 raise AccountError("Workspace owners can add client reviewers only.")
-            member = c.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+            member = c.execute("SELECT id, email_verified_at FROM users WHERE email = ?", (email,)).fetchone()
             if not member:
                 c.execute("ROLLBACK")
                 raise AccountError("That email doesn't have an account yet.")
+            if require_verified and not member["email_verified_at"]:
+                # An email address is what grants access here, so it has to be proven to belong to that person.
+                c.execute("ROLLBACK")
+                raise AccountError("That person hasn't confirmed their email address yet. Ask them to open the "
+                                   "confirmation link we emailed them, then try again.")
             inserted = c.execute(
                 "INSERT OR IGNORE INTO memberships (workspace_id, user_id, role, created_at) "
                 "VALUES (?, ?, ?, ?)",
@@ -559,9 +580,52 @@ class Store:
             raise AccountError("This reset link has expired or was already used. Please request a new one.")
         self._check_new_password(row["email"], password)
         with self._conn() as c:
-            c.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(password), row["user_id"]))
+            # Opening the reset link also proves they own the inbox, so the address counts as confirmed.
+            c.execute("UPDATE users SET password_hash = ?, email_verified_at = COALESCE(email_verified_at, ?) "
+                      "WHERE id = ?", (hash_password(password), time.time(), row["user_id"]))
             c.execute("DELETE FROM sessions WHERE user_id = ?", (row["user_id"],))
             c.execute("DELETE FROM password_resets WHERE user_id = ?", (row["user_id"],))
+        return row["user_id"]
+
+    # ----------------------------------------------------------------- email confirmation
+    def is_email_verified(self, user_id: int) -> bool:
+        with self._conn() as c:
+            row = c.execute("SELECT email_verified_at FROM users WHERE id = ?", (user_id,)).fetchone()
+        return bool(row and row["email_verified_at"])
+
+    def mark_email_verified(self, user_id: int) -> None:
+        """Record that this person proved they own the address. Only the first time counts."""
+        with self._conn() as c:
+            c.execute("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?",
+                      (time.time(), user_id))
+
+    def create_email_verification(self, user_id: int) -> tuple[str, str] | None:
+        """(email, one-time token) for an account that still has to confirm its address, or None if it already has.
+        Only the token's hash is stored, and asking again replaces the earlier link."""
+        with self._conn() as c:
+            row = c.execute("SELECT id, email, email_verified_at FROM users WHERE id = ?", (user_id,)).fetchone()
+            if not row or row["email_verified_at"]:
+                return None
+            token = secrets.token_urlsafe(32)
+            c.execute("DELETE FROM email_verifications WHERE user_id = ? OR expires_at < ?", (user_id, time.time()))
+            c.execute("INSERT INTO email_verifications (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+                      (hashlib.sha256(token.encode()).hexdigest(), user_id, time.time() + VERIFY_TTL_S))
+        return row["email"], token
+
+    def verify_email(self, token: str) -> int:
+        """Use a confirmation link: mark the address as confirmed and use up the link. Returns the user id."""
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT user_id FROM email_verifications WHERE token_hash = ? AND expires_at > ?",
+                            (hashlib.sha256((token or "").encode()).hexdigest(), time.time())).fetchone()
+            if not row:
+                c.execute("COMMIT")
+                raise AccountError("This confirmation link has expired or was already used. "
+                                   "Log in and ask for a new one.")
+            c.execute("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?",
+                      (time.time(), row["user_id"]))
+            c.execute("DELETE FROM email_verifications WHERE user_id = ?", (row["user_id"],))
+            c.execute("COMMIT")
         return row["user_id"]
 
     # ----------------------------------------------------------------- sessions
@@ -624,6 +688,7 @@ class Store:
         with self._conn() as c:
             row = c.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
         user_id = row["id"] if row else self.create_user(email, secrets.token_urlsafe(32))
+        self.mark_email_verified(user_id)   # the emailed code on devforgeict.com already proved this address
         self.sync_operator_memberships()
         ttl = max(0, int(min(self._mfa_window_s(), float(sx) - now)))
         token = secrets.token_urlsafe(32)
@@ -1291,6 +1356,9 @@ class Store:
             if row["verified_at"] is None:
                 c.execute("UPDATE go_live_codes SET verified_at = ? WHERE assistant_id = ? AND user_id = ?",
                           (now, aid, user_id))
+            # The code was emailed to the account's address, so entering it proves they own that address.
+            c.execute("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?",
+                      (now, user_id))
             c.execute("COMMIT")
         return True
 

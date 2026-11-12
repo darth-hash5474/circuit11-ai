@@ -215,6 +215,17 @@ async function route() {
       history.replaceState(null, "", currentUser ? "#/shelf" : "#/login");
       return route();
     }
+    if (parts[0] === "verify" && parts[1]) {   // the link in the confirmation email
+      const token = parts[1];
+      history.replaceState(null, "", currentUser ? "#/shelf" : "#/login");   // keep the one-time link out of history
+      try {
+        await apiJSON("/api/auth/verify", { method: "POST", body: { token } });
+        toast("Your email is confirmed. Thank you!", 4000);
+      } catch (err) {
+        toast(err.message, 6000);
+      }
+      return route();
+    }
     if (parts[0] === "reset" && parts[1]) {
       resetToken = parts[1];
       history.replaceState(null, "", "#/reset");   // keep the one-time link out of history
@@ -328,6 +339,21 @@ async function loadShelf() {
   const data = await apiJSON("/api/assistants");
   shelfItems = data.assistants;
   renderShelf();
+  refreshVerifyBanner();
+}
+
+// Ask whether this account still has to confirm its email, and show the banner if so.
+async function refreshVerifyBanner() {
+  const banner = $("verify-banner");
+  banner.hidden = true;
+  if (!currentUser) return;
+  try {
+    const status = await apiJSON("/api/auth/verify");
+    if (status.enabled && !status.verified) {
+      $("verify-text").textContent = `Please confirm ${status.email}. We emailed you a link when you signed up.`;
+      banner.hidden = false;
+    }
+  } catch (_) { /* the banner is a convenience: never let it get in the way of the shelf */ }
 }
 
 function renderShelf() {
@@ -1308,6 +1334,18 @@ document.addEventListener("DOMContentLoaded", async () => {
       showAuthError(err.message);
     } finally {
       $("auth-submit").disabled = false;
+    }
+  });
+  $("verify-resend").addEventListener("click", async () => {
+    $("verify-resend").disabled = true;
+    try {
+      const out = await apiJSON("/api/auth/verify/resend", { method: "POST", body: {} });   // a body makes the API header go along
+      toast(out.message, 4000);
+      if (out.verified) $("verify-banner").hidden = true;
+    } catch (err) {
+      toast(err.message, 5000);
+    } finally {
+      $("verify-resend").disabled = false;
     }
   });
   $("add-btn").addEventListener("click", addAssistant);
