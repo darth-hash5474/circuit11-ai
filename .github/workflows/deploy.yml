@@ -1,0 +1,40 @@
+# Deploy deskflyai to Fly. Manual only: run it from the Actions tab, or let devforgeict's "Deploy all" run it for you.
+# One-time setup: add a repository secret named FLY_API_TOKEN, made with: fly tokens create deploy -a deskflyai
+name: Deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-deskflyai
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: superfly/flyctl-actions/setup-flyctl@fc53c09e1bc3be6f54706524e3b82c4f462f77be # 1.5
+      - name: Deploy to Fly
+        run: flyctl deploy --remote-only -a deskflyai
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      - name: Check the live site answers
+        run: |
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' https://deskflyai.com/health || true)
+            case " 200 " in *" ${code:-000} "*) echo "deskflyai is up ($code)"; exit 0 ;; esac
+            sleep 10
+          done
+          echo "::error::deskflyai is not answering after the deploy"; exit 1
