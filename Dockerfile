@@ -18,4 +18,4 @@ USER app
 EXPOSE 8080
 
 # --no-access-log: the sign-in link carries a token in its query string.
-CMD ["uvicorn", "receptionist.app:make_app", "--factory", "--host", "0.0.0.0", "--port", "8080", "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "*"]
+CMD ["uvicorn", "receptionist.app:make_app", "--factory", "--host", "::", "--port", "8080", "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "*"]
