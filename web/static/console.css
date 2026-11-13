@@ -1,11 +1,12 @@
 /* Team console: same tokens as the workshop (app.css) and DevForge ICT, calmer layout for daily work. */
 :root {
-  --bg: #f6f4ee; --surface: #FFFFFF; --surface-2: #faf8f3; --ink: #18212F; --muted: #4D5E75;
-  --line: #ddd8c9; --line-strong: #c3bca8; --accent: #1F66E0; --accent-ink: #FFFFFF; --accent-deep: #1A52B8;
-  --signal: #FBBF24; --sky: #8EC3FF;
-  --blue: #1F66E0; --ok: #1AAE7A; --warn: #C27A00; --bad: #D64545;
+  color-scheme: dark;
+  --bg: #0d1828; --surface: #162235; --surface-2: #1c2b40; --ink: #e8ecf1; --muted: #a9b6c6;
+  --line: #2f3f55; --line-strong: #5b6e86; --accent: #2f66c8; --accent-ink: #FFFFFF; --accent-deep: #2757a8;
+  --signal: #FBBF24; --sky: #8EC3FF; --link: #6ea2f0;
+  --blue: #2f66c8; --ok: #34c796; --warn: #f2c14e; --bad: #ff7b72; --bad-solid: #c9342b;
   --grid: transparent;
-  --shadow: 0 4px 22px -6px rgba(11, 18, 32, .10);
+  --shadow: 0 4px 22px -6px rgba(0, 0, 0, .5);
   --radius: 14px;
   --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
@@ -16,7 +17,7 @@ body { min-height: 100vh; background-color: var(--bg); background-image: linear-
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 body { margin: 0; color: var(--ink); font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
 button, input, textarea, select { font: inherit; color: inherit; }
-a { color: var(--blue); }
+a { color: var(--link); }
 [hidden] { display: none !important; }
 
 .c-top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; max-width: 1240px; margin: 0 auto; padding: 16px 20px 8px; }
@@ -50,7 +51,7 @@ h3 { font-size: 15px; margin: 14px 0 6px; }
 .ticket .tsum { margin: 8px 0; }
 .ticket .tools input { width: 130px; }
 .ticket .tools select { width: auto; }
-.ticket .due { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted, #6b7a90); }
+.ticket .due { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted, #a9b6c6); }
 .ticket .due.late { color: #d97706; font-weight: 600; }
 .stat b { display: block; font-size: 26px; letter-spacing: -.03em; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -118,7 +119,7 @@ a.conv:hover .preview { color: var(--ink); }
 .hours { display: grid; grid-template-columns: 60px auto auto auto; gap: 6px 10px; align-items: center; margin-bottom: 10px; }
 
 .c-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: min(560px, 92vw); padding: 10px 16px; border-radius: 10px; background: var(--ink); color: var(--bg); box-shadow: var(--shadow); z-index: 10; }
-.c-toast.err { background: var(--bad); color: #fff; }
+.c-toast.err { background: var(--bad-solid); color: #fff; }
 
 @media (max-width: 640px) {
   .c-top { padding: 12px; }
@@ -128,7 +129,7 @@ a.conv:hover .preview { color: var(--ink); }
 }
 
 .perf { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0 14px; }
-.perf th, .perf td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line, #d8dde6); }
+.perf th, .perf td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line, #2f3f55); }
 .perf th:first-child, .perf td:first-child { text-align: left; }
 .perf-agent textarea { flex: 1 1 280px; min-height: 52px; }
 @media (max-width: 640px) { .perf { display: block; overflow-x: auto; } }

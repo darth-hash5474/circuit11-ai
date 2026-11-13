@@ -1,7 +1,7 @@
-:root { --bg: #f6f4ee; --panel: #ffffff; --line: #ddd8c9; --ink: #0d1828; --muted: #475569; --accent: #1F66E0; --accent-ink: #fff; color-scheme: light; }
+:root { --bg: #0d1828; --panel: #162235; --line: #2f3f55; --ink: #e8ecf1; --muted: #a9b6c6; --accent: #2f66c8; --accent-ink: #fff; --link: #6ea2f0; color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-a { color: var(--accent); }
+a { color: var(--link); }
 .pay-top { display: flex; justify-content: space-between; align-items: center; max-width: 1040px; margin: 0 auto; padding: 18px 20px; }
 .pay-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 750; color: var(--ink); text-decoration: none; }
 .pay-back { color: var(--muted); font-size: 14px; text-decoration: none; }
@@ -18,11 +18,11 @@ a { color: var(--accent); }
 .pay-total strong { font-size: 34px; letter-spacing: -.03em; }
 .pay-total small { font-size: 15px; color: var(--muted); font-weight: 600; margin-left: 2px; }
 .pay-perks { margin: 0 0 18px; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 15px; }
-.pay-perks li::before { content: "✓"; color: var(--accent); font-weight: 800; margin-right: 8px; }
+.pay-perks li::before { content: "✓"; color: var(--link); font-weight: 800; margin-right: 8px; }
 .pay-note { margin: 0; color: var(--muted); font-size: 13px; }
 .pay-form { min-height: 420px; }
 .pay-loading { color: var(--muted); margin: 0; }
-.pay-error { color: #b3261e; margin: 0; }
+.pay-error { color: #ff7b72; margin: 0; }
 .pay-missing { max-width: 520px; margin: 60px auto; padding: 0 20px; text-align: center; }
 .pay-btn { display: inline-block; margin-top: 12px; padding: 11px 22px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-weight: 700; text-decoration: none; }
 @media (max-width: 820px) { .pay { grid-template-columns: 1fr; } .pay-summary, .pay-form { padding: 20px; } }
