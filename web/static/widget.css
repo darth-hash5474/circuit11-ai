@@ -1,4 +1,4 @@
-/* DeskFlyAI chat bubble. Loaded inside the widget's shadow root, so it never touches the host
+/* Circuit11 AI chat bubble. Loaded inside the widget's shadow root, so it never touches the host
    site's styles. --cm-accent, the corner radii, the font, and light/dark are matched to the host site by widget.js. */
 :host { all: initial; }
 .cm {

@@ -92,7 +92,7 @@ def system_prompt(build: dict, live: bool = False, restricted_topics: list[str] 
     parts = [
         f"You are {name}, an AI {base.name.lower()} for a small business ({base.tagline.lower()}).",
         *((LIVE_RULES + (LIVE_HANDOFF if can_hand_off(build.get("skills", [])) else LIVE_NO_HANDOFF)) if live else
-          ["This is a test drive in DeskFlyAI: the business owner is playing the role of a customer."]),
+          ["This is a test drive in Circuit11 AI: the business owner is playing the role of a customer."]),
         (f"Personality: {persona.name.lower()}. {persona.voice or persona.description}" if persona
          else "Personality: clear, warm, and helpful."),
         ("Skills you have (you can't take actions yet: explain the next step instead, never claim it's done):" if live

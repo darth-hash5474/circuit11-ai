@@ -544,8 +544,8 @@ def test_branded_email_html_has_button_and_selectable_code(monkeypatch):
         return Resp()
     monkeypatch.setenv("RESEND_API_KEY", "k"); monkeypatch.setenv("DESKFLYAI_FROM_EMAIL", "a@b.c")
     monkeypatch.setattr(emailer, "urlopen", fake)
-    emailer.send_go_live_code("o@x.com", "Prairie Plumbing", "CODE123abc", "https://deskflyai.com/app#/golive/a1/CODE123abc")
-    assert "CODE123abc" in sent["text"] and "https://deskflyai.com/app#/golive/a1/CODE123abc" in sent["text"]
+    emailer.send_go_live_code("o@x.com", "Prairie Plumbing", "CODE123abc", "https://ai.circuit11.com/app#/golive/a1/CODE123abc")
+    assert "CODE123abc" in sent["text"] and "https://ai.circuit11.com/app#/golive/a1/CODE123abc" in sent["text"]
     assert "Confirm and put it online" in sent["html"] and "user-select:all" in sent["html"] and "DeskFly" in sent["html"]
     emailer.send_go_live_code("o@x.com", "Prairie Plumbing", "CODE123abc")        # no link: code only, still branded
     assert "Confirm and put it online" not in sent["html"] and "CODE123abc" in sent["html"]

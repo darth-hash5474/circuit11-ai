@@ -1,6 +1,6 @@
-# DeskFlyAI runbook
+# Circuit11 AI runbook
 
-Short, practical steps for running DeskFlyAI on Fly.io (app `deskflyai`, one machine, volume
+Short, practical steps for running Circuit11 AI on Fly.io (app `deskflyai`, one machine, volume
 `deskflyai_data` mounted at `/data`).
 
 ## Environment variables

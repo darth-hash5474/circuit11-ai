@@ -668,7 +668,7 @@ class Store:
         access.set_session(row["id"], hashlib.sha256(token.encode()).hexdigest())
         return {"id": row["id"], "email": row["email"]}
 
-    # ----------------------------------------------------------------- staff sign-in (devforgeict.com bridge)
+    # ----------------------------------------------------------------- staff sign-in (circuit11.com bridge)
     def use_sso_token(self, jti: str, exp: float, now: float | None = None) -> bool:
         """Mark a bridge token used. False if it was already used, so a token works exactly once."""
         now = now or time.time()
@@ -688,7 +688,7 @@ class Store:
         with self._conn() as c:
             row = c.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
         user_id = row["id"] if row else self.create_user(email, secrets.token_urlsafe(32))
-        self.mark_email_verified(user_id)   # the emailed code on devforgeict.com already proved this address
+        self.mark_email_verified(user_id)   # the emailed code on circuit11.com already proved this address
         self.sync_operator_memberships()
         ttl = max(0, int(min(self._mfa_window_s(), float(sx) - now)))
         token = secrets.token_urlsafe(32)
@@ -1473,7 +1473,7 @@ class Store:
     def match_link_payment(self, email: str, base: str, reference: str | None = None) -> tuple[str, int] | str:
         """The (assistant id, user id) a payment-link purchase is for, or a plain-words reason it can't be told.
 
-        Matches on the buyer's email to a DeskFlyAI account. A `client_reference_id` (the assistant id, when a link
+        Matches on the buyer's email to a Circuit11 AI account. A `client_reference_id` (the assistant id, when a link
         was built for one assistant) picks which assistant if the account has several."""
         email = normalize_email(email or "")
         if not email:
@@ -1481,7 +1481,7 @@ class Store:
         with self._conn() as c:
             user = c.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
             if not user:
-                return "no DeskFlyAI account uses that email"
+                return "no Circuit11 AI account uses that email"
             rows = c.execute(
                 "SELECT a.id, a.build_json, (b.status = 'active') AS paid FROM assistants a "
                 "LEFT JOIN assistant_billing b ON b.assistant_id = a.id WHERE a.user_id = ?",

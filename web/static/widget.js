@@ -1,4 +1,4 @@
-/* DeskFlyAI chat bubble. Businesses paste one line into their website:
+/* Circuit11 AI chat bubble. Businesses paste one line into their website:
  *
  *   <script src="https://YOUR-HOST/static/widget.js" data-deskflyai-key="pk_..." async></script>
  *
@@ -16,7 +16,7 @@
   if (!script) return;
   var key = script.getAttribute("data-deskflyai-key");
   var pageMode = script.getAttribute("data-mode") === "page";
-  if (!key) { console.warn("DeskFlyAI: missing data-deskflyai-key"); return; }
+  if (!key) { console.warn("Circuit11 AI: missing data-deskflyai-key"); return; }
   var API = new URL(script.src, location.href).origin;
   var history = [];
   var busy = false;
@@ -112,8 +112,8 @@
 
     var foot = null;
     if (!profile.hide_branding) {
-      foot = el("a", "cm-foot", "Powered by DeskFlyAI");
-      foot.href = "https://deskflyai.com";
+      foot = el("a", "cm-foot", "Powered by Circuit11 AI");
+      foot.href = "https://ai.circuit11.com";
       foot.target = "_blank";
       foot.rel = "noopener noreferrer";
     }
@@ -592,7 +592,7 @@
       else document.addEventListener("DOMContentLoaded", function () { mount(profile); });
     })
     .catch(function (status) {
-      console.warn("DeskFlyAI: assistant not available on this website (" + status + "). " +
+      console.warn("Circuit11 AI: assistant not available on this website (" + status + "). " +
         "Check the key and the allowed websites in your shelf.");
     });
 })();

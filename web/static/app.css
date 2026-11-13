@@ -1,7 +1,7 @@
-/* DeskFlyAI: flight-deck workshop in night-sky navy.
-   Palette matches DevForge ICT: Air Capital sky blue, navy-slate neutrals, runway-light amber used sparingly. */
+/* Circuit11 AI: flight-deck workshop in night-sky navy.
+   Palette matches Circuit11: Air Capital sky blue, navy-slate neutrals, runway-light amber used sparingly. */
 :root {
-  /* DevForge dark palette (shared with devforgeict.com and the outreach tool). Text pairings are all >= 4.5:1. */
+  /* Circuit11 dark palette (shared with circuit11.com and the outreach tool). Text pairings are all >= 4.5:1. */
   color-scheme: dark;
   --bg: #06140e;
   --surface: #0d2f20;

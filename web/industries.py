@@ -7,7 +7,7 @@ _ALL = {
         "title": "After-hours chat receptionist for home service companies",
         "description": "A website chat that answers questions, collects the job details and emails them to you when a homeowner reaches out after hours. For Kansas plumbers, HVAC, electricians and other trades.",
         "headline": "The leak starts at 9 PM. Your chat can take the call details.",
-        "lede": "Homeowners search when something breaks, which is often after you have closed. DeskFlyAI is a chat receptionist on your website. It answers from your information, tells people it is an AI, and collects the job details so you can call back first thing.",
+        "lede": "Homeowners search when something breaks, which is often after you have closed. Circuit11 AI is a chat receptionist on your website. It answers from your information, tells people it is an AI, and collects the job details so you can call back first thing.",
         "business": "Prairie Plumbing",
         "chat": [
             ("you", "Our water heater is leaking. Can someone come tomorrow?"),
@@ -27,7 +27,7 @@ _ALL = {
         "title": "After-hours chat receptionist for dental and medical offices",
         "description": "A website chat for front-desk questions and appointment requests after hours. It answers from your office information and passes requests to your team. Not for medical details.",
         "headline": "Let new patients ask the front-desk questions after you close.",
-        "lede": "Patients look up hours, insurance and new-patient info in the evening. DeskFlyAI answers those from your own office information and collects appointment requests for your team to follow up on. It is built for front-desk questions, not for health details.",
+        "lede": "Patients look up hours, insurance and new-patient info in the evening. Circuit11 AI answers those from your own office information and collects appointment requests for your team to follow up on. It is built for front-desk questions, not for health details.",
         "business": "Cottonwood Family Dental",
         "chat": [
             ("you", "Are you taking new patients? Do you take Delta Dental?"),
@@ -47,7 +47,7 @@ _ALL = {
         "title": "After-hours chat receptionist for real estate and property managers",
         "description": "A website chat that answers listing and rental questions and collects tour and maintenance requests after hours, then emails them to you. For Kansas agents and property managers.",
         "headline": "Buyers browse at night. Tenants report problems at night.",
-        "lede": "A showing request or a leaking-ceiling report does not wait for office hours. DeskFlyAI answers from the listing and policy information you give it, and collects the request so you can respond in the morning.",
+        "lede": "A showing request or a leaking-ceiling report does not wait for office hours. Circuit11 AI answers from the listing and policy information you give it, and collects the request so you can respond in the morning.",
         "business": "Midtown Property Management",
         "chat": [
             ("you", "Is the 2 bedroom on Hillside still available? Do you allow cats?"),
@@ -67,7 +67,7 @@ _ALL = {
         "title": "After-hours chat receptionist for auto repair and detailing shops",
         "description": "A website chat that answers shop questions and collects vehicle and service requests after hours, then emails them to you. For Kansas repair shops and detailers.",
         "headline": "Car trouble gets searched for at night. Have the details waiting by morning.",
-        "lede": "Customers look for a shop after the commute home, or when the check engine light comes on. DeskFlyAI answers from your shop information and collects the vehicle, the problem and a phone number, so your first call of the day is already a real job.",
+        "lede": "Customers look for a shop after the commute home, or when the check engine light comes on. Circuit11 AI answers from your shop information and collects the vehicle, the problem and a phone number, so your first call of the day is already a real job.",
         "business": "Riverside Auto Care",
         "chat": [
             ("you", "My check engine light is on. Do you do diagnostics, and how soon can you look at it?"),

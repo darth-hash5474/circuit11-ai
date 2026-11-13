@@ -606,7 +606,7 @@ def test_audit_rows_cannot_be_rewritten(world):
 # =========================================================================== the generated OpenAPI
 def test_openapi_is_served_publicly_and_documents_every_scope(world):
     spec = TestClient(world.app).get("/api/v1/openapi.json").json()
-    assert spec["info"]["title"] == "DeskFlyAI API" and spec["servers"] == [{"url": "/api/v1"}]
+    assert spec["info"]["title"] == "Circuit11 AI API" and spec["servers"] == [{"url": "/api/v1"}]
     assert spec["components"]["securitySchemes"]["bearerAuth"]["scheme"] == "bearer"
     needed = {(m, p): op["security"][0]["bearerAuth"] for p, ops in spec["paths"].items() for m, op in ops.items()}
     assert needed[("get", "/agents")] == ["agents:read"] and needed[("post", "/agents/apply")] == ["agents:write"]

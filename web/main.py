@@ -1,4 +1,4 @@
-"""DeskFlyAI web app: the workshop page plus a small JSON API.
+"""Circuit11 AI web app: the workshop page plus a small JSON API.
 
     uvicorn web.main:app --reload        then open http://127.0.0.1:8000
 
@@ -324,7 +324,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
     secure_cookie = (os.environ.get("DESKFLYAI_SECURE_COOKIES") == "1"
                      or urlsplit(os.environ.get("DESKFLYAI_PUBLIC_URL", "")).scheme == "https")
     shared: dict = {}
-    app = FastAPI(title="DeskFlyAI", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Circuit11 AI", docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.exception_handler(Exception)
     async def unexpected_error(request: Request, exc: Exception):
@@ -407,7 +407,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         live_mode = key.startswith(("sk_live_", "rk_live_")) and os.environ.get("DESKFLYAI_ENABLE_LIVE_BILLING") == "1"
         return bool((test_mode or live_mode) and os.environ.get("STRIPE_WEBHOOK_SECRET") and public_url())
 
-    AGENT_TAX_CODE = "txcd_10105002"   # AI as a service, business use: what a DeskFlyAI assistant is
+    AGENT_TAX_CODE = "txcd_10105002"   # AI as a service, business use: what a Circuit11 AI assistant is
 
     def agent_checkout_extras() -> tuple[dict, dict]:
         """(product_data extras, session extras) for an assistant subscription. Stripe Managed Payments needs a tax
@@ -440,9 +440,9 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         """Embedded form on our own /pay page when a publishable key is set; otherwise Stripe's hosted page."""
         if publishable_key():
             return {"ui_mode": "embedded_page", "return_url": f"{public}/app#/shelf?checkout=success",
-                    # dark navy, rounded, DeskFlyAI blue: matches the /pay page so the form doesn't look pasted in
+                    # dark navy, rounded, Circuit11 AI blue: matches the /pay page so the form doesn't look pasted in
                     "branding_settings": {"background_color": "#111a2e", "button_color": "#2f6df6",
-                                          "border_style": "rounded", "display_name": "DeskFlyAI"}}
+                                          "border_style": "rounded", "display_name": "Circuit11 AI"}}
         return {"success_url": f"{public}/app#/shelf?checkout=success",
                 "cancel_url": f"{public}/app#/shelf?checkout=cancelled"}
 
@@ -660,8 +660,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             return False
         _, token = found_reset
         try:
-            send_mail(email, f"You're invited to manage {workspace_name} on DeskFlyAI",
-                      f"Your AI assistant for {workspace_name} is being set up by the DeskFlyAI team.\n\n"
+            send_mail(email, f"You're invited to manage {workspace_name} on Circuit11 AI",
+                      f"Your AI assistant for {workspace_name} is being set up by the Circuit11 AI team.\n\n"
                       f"Choose a password to sign in (this link works for 30 minutes, once; you can request a new "
                       f"one from the login page):\n{site_base(request)}/app#/reset/{token}\n\n"
                       "Once you're in, open the Team console to review conversations and approve go-live.")
@@ -684,13 +684,13 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         items = [{"quantity": 1, "price_data": {
             "currency": PRICING["currency"].lower(), "unit_amount": int(round(plan["monthly_usd"] * 100)),
             "recurring": {"interval": "month"},
-            "product_data": {"name": "DeskFlyAI managed assistant plan",
+            "product_data": {"name": "Circuit11 AI managed assistant plan",
                              "description": f"Set up, tested and maintained. Includes {plan['monthly_credits']} "
                                             "customer messages a month."}}}]
         if plan["setup_fee_usd"] >= 0.5:
             items.append({"quantity": 1, "price_data": {
                 "currency": PRICING["currency"].lower(), "unit_amount": int(round(plan["setup_fee_usd"] * 100)),
-                "product_data": {"name": "DeskFlyAI one-time setup"}}})
+                "product_data": {"name": "Circuit11 AI one-time setup"}}})
         import stripe
         try:
             session = make_stripe_client().v1.checkout.sessions.create({
@@ -727,8 +727,19 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         operator_unlocked=lambda request: db.operator_unlocked(request.cookies.get(SESSION_COOKIE)),
     ))
 
+    # The product used to live at ai.circuit11.com. Customers' websites still load the widget from there, and their visitors
+    # still talk to the API there, so that host KEEPS SERVING the widget, the API, the hosted chat pages and /health.
+    # Only the human-facing pages (home, app, console, legal, demos...) redirect to the new address, keeping path and query.
+    legacy_hosts = {h.strip().lower() for h in os.environ.get("DESKFLYAI_LEGACY_HOSTS", "deskflyai.com,www.deskflyai.com").split(",") if h.strip()}
+    legacy_page_prefixes = ("/app", "/console", "/demos", "/for/", "/privacy", "/terms", "/pay/", "/staff", "/sso", "/waitlist")
+
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
+        path = request.url.path
+        if (request.method in ("GET", "HEAD") and request.headers.get("host", "").split(":")[0].lower() in legacy_hosts
+                and (path == "/" or path.startswith(legacy_page_prefixes)) and public_url()):
+            target = public_url().rstrip("/") + path + (f"?{request.url.query}" if request.url.query else "")
+            return RedirectResponse(target, status_code=301)
         if (request.url.path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH", "DELETE")
                 and request.url.path != "/api/stripe/webhook"
                 and not request.url.path.startswith("/api/public/")
@@ -805,7 +816,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         if explicit:
             return explicit
         found_addr = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", os.environ.get("DESKFLYAI_FROM_EMAIL", ""))
-        return found_addr.group(0) if found_addr else "hello@deskflyai.com"
+        return found_addr.group(0) if found_addr else "hello@circuit11.com"
 
     @app.get("/privacy", response_class=HTMLResponse)
     def privacy(request: Request):
@@ -854,21 +865,21 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         return {"available": ai_available()}
 
     # ------------------------------------------------------------- accounts
-    # ------------------------------------------------------------- staff sign-in through devforgeict.com
+    # ------------------------------------------------------------- staff sign-in through circuit11.com
     sso_secret = os.environ.get("DESKFLYAI_SSO_SECRET", "")
     sso_audience = os.environ.get("DESKFLYAI_SSO_AUDIENCE", "deskflyai")
     staff_email = normalize_email(os.environ.get("DESKFLYAI_OPERATOR_EMAIL", ""))
-    staff_login_url = os.environ.get("DESKFLYAI_STAFF_LOGIN_URL", "https://devforgeict.com/dashboard")
+    staff_login_url = os.environ.get("DESKFLYAI_STAFF_LOGIN_URL", "https://circuit11.com/dashboard")
     if sso_secret and (len(sso_secret) < 32 or not staff_email):
         # A misconfigured optional feature must never take the whole site down: leave staff sign-in off and say why.
         logging.getLogger("deskflyai").error(
-            "Staff sign-in through devforgeict.com is OFF: DESKFLYAI_SSO_SECRET must be 32+ characters and "
+            "Staff sign-in through circuit11.com is OFF: DESKFLYAI_SSO_SECRET must be 32+ characters and "
             "DESKFLYAI_OPERATOR_EMAIL must be set. The site itself is running normally.")
         sso_secret = ""
 
     @app.get("/staff")
     def staff_entry():
-        """The 'Staff sign-in' link: staff sign in on devforgeict.com, then come back through /sso."""
+        """The 'Staff sign-in' link: staff sign in on circuit11.com, then come back through /sso."""
         return RedirectResponse(staff_login_url, status_code=303)
 
     @app.get("/sso")
@@ -895,10 +906,10 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         email, token = found_verification
         link = f"{site_base(request)}/app#/verify/{token}"
         try:
-            send_mail(email, "Confirm your email for DeskFlyAI",
-                      f"Welcome to DeskFlyAI! Please confirm that {email} is your email address.\n\n"
+            send_mail(email, "Confirm your email for Circuit11 AI",
+                      f"Welcome to Circuit11 AI! Please confirm that {email} is your email address.\n\n"
                       f"Open this link (it works for 24 hours, once):\n{link}\n\n"
-                      "If you didn't create a DeskFlyAI account, you can ignore this email.")
+                      "If you didn't create a Circuit11 AI account, you can ignore this email.")
         except EmailDeliveryError:
             logging.getLogger("deskflyai").warning("A confirmation email couldn't be sent.")
             return False
@@ -922,7 +933,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
         if login_limits.blocked(ip):
             raise HTTPException(429, "Too many tries. Please wait 15 minutes and try again.")
         if sso_secret and normalize_email(body.email) == staff_email:
-            raise HTTPException(403, "Staff sign in through devforgeict.com. Use the Staff sign-in link.")
+            raise HTTPException(403, "Staff sign in through circuit11.com. Use the Staff sign-in link.")
         user_id = db.authenticate(body.email, body.password)
         if user_id is None:
             login_limits.allow(ip)  # count the failure
@@ -943,7 +954,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             email, token = found_reset
             link = f"{site_base(request)}/app#/reset/{token}"
             try:
-                send_mail(email, "Reset your DeskFlyAI password",
+                send_mail(email, "Reset your Circuit11 AI password",
                           f"Someone (hopefully you) asked to reset the password for {email}.\n\n"
                           f"Choose a new password here (the link works for 30 minutes, once):\n{link}\n\n"
                           "If you didn't ask for this, you can ignore this email. Your password won't change.")
@@ -1274,7 +1285,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                         "unit_amount": amount_cents,
                         "recurring": charge["recurring"],
                         "product_data": {
-                            "name": f"DeskFlyAI: {name} ({charge['label']})",
+                            "name": f"Circuit11 AI: {name} ({charge['label']})",
                             "description": base["tagline"] if base else "Custom AI assistant",
                             **agent_checkout_extras()[0],
                         },
@@ -1380,7 +1391,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                         "unit_amount": amount_cents,
                         "recurring": charge["recurring"],
                         "product_data": {
-                            "name": f"DeskFlyAI: {name} ({charge['label']})",
+                            "name": f"Circuit11 AI: {name} ({charge['label']})",
                             "description": base["tagline"] if base else "Custom AI assistant",
                             **agent_checkout_extras()[0],
                         },
@@ -1641,7 +1652,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                                    "Already paid for; this payment was cancelled and refunded." if outcome == "duplicate" else "")
             wid = db.workspace_id_for_assistant(user_id, aid)
             if outcome == "activated" and wid is not None:
-                notifier.owner_notice(wid, "Your DeskFlyAI assistant is active",
+                notifier.owner_notice(wid, "Your Circuit11 AI assistant is active",
                                       "We received your payment and switched your assistant on. You can put it on your "
                                       f"website from your shelf: {public_url() or ''}/app#/shelf",
                                       f"link-active:{session_id}")
@@ -1715,8 +1726,8 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
             when = time.strftime("%B %d", time.gmtime(ends)) if ends else "soon"
             if owner:
                 try:
-                    send_email(owner["email"], "Your DeskFlyAI free trial ends " + when,
-                               f"Your free trial of DeskFlyAI ends on {when}. Your card on file will be charged then and "
+                    send_email(owner["email"], "Your Circuit11 AI free trial ends " + when,
+                               f"Your free trial of Circuit11 AI ends on {when}. Your card on file will be charged then and "
                                "your assistant keeps answering customers with no interruption.\n\n"
                                f"To change plans, update your card or cancel before then, open Billing: {public_url() or ''}/app\n\n"
                                f"Questions? Reply to this email or write to {contact_email()}.")
@@ -1737,7 +1748,7 @@ def create_app(llm_factory: Callable[[], LLM] | None = None, budget: SpendLedger
                     if grace:
                         when = time.strftime("%B %d", time.gmtime(grace))
                         notifier.owner_notice(
-                            wid, "Payment failed for your DeskFlyAI plan",
+                            wid, "Payment failed for your Circuit11 AI plan",
                             f"We couldn't collect your latest payment. Your assistant keeps working until {when}. "
                             f"Please update your payment method:\n{public_url() or ''}/console#/w/{wid}/billing\n\n"
                             "If it isn't updated by then, the plan is downgraded and the assistant stops answering.",

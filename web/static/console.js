@@ -1,4 +1,4 @@
-/* DeskFlyAI Team console. Plain JS, no build step. All text goes in with textContent (never HTML). */
+/* Circuit11 AI Team console. Plain JS, no build step. All text goes in with textContent (never HTML). */
 (function () {
   "use strict";
 
@@ -759,7 +759,7 @@
                 act(api("/api/workspaces/" + wid + "/test-notification", { method: "POST" })).then(function (r) { toast("Test sent to " + r.recipients.join(", ")); });
               } }))),
           card("Team",
-            h("p", { class: "lead", text: "Reviewers can read conversations, reply, approve held replies, and suggest fixes. They can't change settings or billing. They need a DeskFlyAI account first." }),
+            h("p", { class: "lead", text: "Reviewers can read conversations, reply, approve held replies, and suggest fixes. They can't change settings or billing. They need a Circuit11 AI account first." }),
             membersBox,
             h("form", { class: "row", onsubmit: function (e) {
               e.preventDefault();
@@ -870,7 +870,7 @@
       render(
         h("h1", { text: "Operator tools are locked" }),
         card("Enter your authenticator code",
-          h("p", { class: "lead", text: "Open your authenticator app and type the 6-digit code for DeskFlyAI. A recovery code also works, once." }),
+          h("p", { class: "lead", text: "Open your authenticator app and type the 6-digit code for Circuit11 AI. A recovery code also works, once." }),
           h("form", { class: "stack", onsubmit: function (e) {
             e.preventDefault();
             act(api("/api/auth/mfa/verify", { method: "POST", body: { code: code.value } }), "Unlocked").then(done);

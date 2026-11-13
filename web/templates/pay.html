@@ -6,13 +6,13 @@
   <meta name="color-scheme" content="dark">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#06140e">
-  <title>{% if ready %}Subscribe: {{ name }}{% else %}Checkout{% endif %} · DeskFlyAI</title>
+  <title>{% if ready %}Subscribe: {{ name }}{% else %}Checkout{% endif %} · Circuit11 AI</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/pay.css">
 </head>
 <body>
   <header class="pay-top">
-    <a class="pay-brand" href="/app#/shelf"><img src="/static/logo.svg" alt="" width="26" height="26"> DeskFlyAI</a>
+    <a class="pay-brand" href="/app#/shelf"><img src="/static/logo.svg" alt="" width="26" height="26"> Circuit11 AI</a>
     <a class="pay-back" href="/app#/shelf">&larr; Back to my shelf</a>
   </header>
   {% if not ready %}
@@ -36,7 +36,7 @@
         <li>Cancel any time from your shelf</li>
         <li>Receipts go to {{ email }}</li>
       </ul>
-      <p class="pay-note">Payments are processed securely by Stripe. Your card details never touch DeskFlyAI.</p>
+      <p class="pay-note">Payments are processed securely by Stripe. Your card details never touch Circuit11 AI.</p>
     </section>
     <section class="pay-form" aria-label="Payment">
       <div id="checkout" data-aid="{{ aid }}" data-key="{{ key }}"><p class="pay-loading">Loading secure payment form&hellip;</p></div>

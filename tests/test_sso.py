@@ -1,4 +1,4 @@
-"""Staff sign-in through the devforgeict.com bridge."""
+"""Staff sign-in through the circuit11.com bridge."""
 import base64
 import hashlib
 import hmac
@@ -20,7 +20,7 @@ def b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
-def token(secret=SECRET, aud="deskflyai", sub=OP, exp_in=60, sx_in=3600, jti="j1", iss="devforgeict.com"):
+def token(secret=SECRET, aud="deskflyai", sub=OP, exp_in=60, sx_in=3600, jti="j1", iss="circuit11.com"):
     now = int(time.time())
     body = b64(json.dumps({"iss": iss, "aud": aud, "sub": sub, "iat": now, "exp": now + exp_in, "jti": jti,
                            "sx": now + sx_in}).encode())
@@ -68,11 +68,11 @@ def test_the_session_never_outlives_the_access_key(client):
 
 def test_the_operator_cannot_use_a_password_when_the_bridge_is_on(client):
     r = client.post("/api/auth/login", json={"email": OP, "password": "whatever long password 1"}, headers=H)
-    assert r.status_code == 403 and "devforgeict.com" in r.json()["detail"]
+    assert r.status_code == 403 and "circuit11.com" in r.json()["detail"]
 
 
 def test_staff_link_goes_to_the_dashboard(client):
-    assert client.get("/staff").headers["location"].startswith("https://devforgeict.com")
+    assert client.get("/staff").headers["location"].startswith("https://circuit11.com")
 
 
 @pytest.mark.parametrize("secret,email", [("short", OP), (SECRET, ""), ("short", "")])

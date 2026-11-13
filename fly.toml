@@ -10,9 +10,9 @@ primary_region = "dfw"
   DESKFLYAI_DATA_DIR = "/data"
   DESKFLYAI_SECURE_COOKIES = "1"
   DESKFLYAI_ENABLE_LIVE_BILLING = "1"
-  DESKFLYAI_PUBLIC_URL = "https://deskflyai.com"
-  # Resend sender; the deskflyai.com domain must be verified in Resend (SPF/DKIM records).
-  DESKFLYAI_FROM_EMAIL = "contact@deskflyai.com"
+  DESKFLYAI_PUBLIC_URL = "https://ai.circuit11.com"
+  # Resend sender; the ai.circuit11.com domain must be verified in Resend (SPF/DKIM records).
+  DESKFLYAI_FROM_EMAIL = "contact@circuit11.com"
   # Ask new accounts to confirm their email. Needs Resend working (above); without it this switch does nothing.
   DESKFLYAI_EMAIL_VERIFICATION = "1"
   # Operator powers need an authenticator code on top of the password.

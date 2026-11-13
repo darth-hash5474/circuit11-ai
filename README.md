@@ -1,4 +1,4 @@
-# DeskFlyAI
+# Circuit11 AI
 
 **Build your own AI assistant, like a Build-a-Bear workshop.** Choose its job, give it a
 personality, pick its skills, teach it about your business, set the rules it always follows,
@@ -110,7 +110,7 @@ Endpoints: `GET /api/auth/verify` (status), `POST /api/auth/verify` (token), `PO
    STRIPE_WEBHOOK_SECRET=whsec_...
    DESKFLYAI_PUBLIC_URL=https://your-test-host.example
    RESEND_API_KEY=re_...
-   DESKFLYAI_FROM_EMAIL=DeskFlyAI <verified@your-domain.example>
+   DESKFLYAI_FROM_EMAIL=Circuit11 AI <verified@your-domain.example>
    DESKFLYAI_SECURE_COOKIES=1
    DESKFLYAI_ENABLE_LIVE_BILLING=0
    ```
@@ -145,7 +145,7 @@ Before deploying:
    `AGENT_API_KEY` separately.
 4. Deploy and verify `/health`, account signup/login, and the sample demos. Use Stripe test mode
    and confirm a webhook reaches `/api/stripe/webhook` before considering the billing flow tested.
-5. Do not attach `deskflyai.com` until confirming it should serve DeskFlyAI rather than an
+5. Do not attach `ai.circuit11.com` until confirming it should serve Circuit11 AI rather than an
    existing site. DNS and certificate changes can affect whatever currently uses that domain.
 
 The template runs one machine because SQLite and in-memory rate limits are not configured for
@@ -171,7 +171,7 @@ then and keep it somewhere else.
 
 ## Try the business demo websites
 
-Start DeskFlyAI, then open `/demos`. The Demo Lab contains six fictional businesses matching the
+Start Circuit11 AI, then open `/demos`. The Demo Lab contains six fictional businesses matching the
 workshop jobs: customer support, sales, appointments, tutoring, office help, and research. Each
 site has its own sample business information and chat assistant. Suggested questions exercise the
 same assistant prompt and response path as the workshop's Test drive.
@@ -254,7 +254,7 @@ web/static/
 tests/                  catalog, pricing, validation, API
 ```
 
-**Look and feel:** the visual brand is aerospace, matching DevForge ICT (Wichita, the Air Capital).
+**Look and feel:** the visual brand is aerospace, matching Circuit11 (Wichita, the Air Capital).
 Night-sky navy (`#0B1220`) with a blueprint grid, Air Capital sky blue (`#1F66E0`) for actions,
 cool navy-slate neutrals, and runway-light amber (`#FBBF24`) used sparingly for small highlights.
 Labels use a monospace "instrument panel" style (`// FLIGHT PLAN`). Each stylesheet declares the
@@ -272,10 +272,10 @@ recomputes it on the server, which is what checkout will trust.
 **Privacy:** accounts, sessions, assistants, and billing metadata are stored in the local SQLite
 database (`data/shelf.db`). Keep the database file private and back it up securely.
 
-## Staff sign-in through devforgeict.com
+## Staff sign-in through circuit11.com
 
-Staff (the operator) sign in on the devforgeict.com dashboard with the emailed code and the rotating access key, then
-click "Open DeskFlyAI". That hands this app a signed token (60 seconds, single use) at `/sso`, which starts an
+Staff (the operator) sign in on the circuit11.com dashboard with the emailed code and the rotating access key, then
+click "Open Circuit11 AI". That hands this app a signed token (60 seconds, single use) at `/sso`, which starts an
 operator session already unlocked for operator powers. No password and no authenticator app for staff.
 Customers keep their normal email-and-password accounts.
 
@@ -285,7 +285,7 @@ Set these (Fly secrets) to turn it on:
 | --- | --- |
 | `DESKFLYAI_SSO_SECRET` | 32+ characters; the same value as this app's `secret` in devforgeict's `SSO_APPS` |
 | `DESKFLYAI_OPERATOR_EMAIL` | the operator's email (already used for operator access) |
-| `DESKFLYAI_STAFF_LOGIN_URL` | optional; defaults to `https://devforgeict.com/dashboard` (`/staff` redirects there) |
+| `DESKFLYAI_STAFF_LOGIN_URL` | optional; defaults to `https://circuit11.com/dashboard` (`/staff` redirects there) |
 
-On devforgeict.com add to `SSO_APPS`: `"deskflyai": {"url": "https://deskflyai.com/sso", "secret": "<same secret>"}`.
-Once the secret is set, the operator's password login is refused, so devforgeict.com is the only way in as staff.
+On circuit11.com add to `SSO_APPS`: `"deskflyai": {"url": "https://ai.circuit11.com/sso", "secret": "<same secret>"}`.
+Once the secret is set, the operator's password login is refused, so circuit11.com is the only way in as staff.

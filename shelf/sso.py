@@ -1,6 +1,6 @@
-"""Staff sign-in through the devforgeict.com dashboard.
+"""Staff sign-in through the circuit11.com dashboard.
 
-The operator signs in there (emailed code + access key) and clicks "Open DeskFlyAI". They arrive here with a signed
+The operator signs in there (emailed code + access key) and clicks "Open Circuit11 AI". They arrive here with a signed
 token that is good for 60 seconds and one use. We check it and start a normal session for the operator. No password
 and no authenticator app are involved for staff: the email code plus the rotating access key are the two factors.
 The contract mirrors devforgeict `server/sso.ts` (and the outreach tool's `sso.py`)."""
@@ -32,7 +32,7 @@ def check_token(token: str, secret: str, audience: str, operator_email: str, now
         if not hmac.compare_digest(_b64d(sig), _mac(secret, body)):
             return None
         claims = json.loads(_b64d(body))
-        if claims.get("aud") != audience or claims.get("iss") != "devforgeict.com":
+        if claims.get("aud") != audience or claims.get("iss") != "circuit11.com":
             return None
         if float(claims["exp"]) < now or float(claims["iat"]) > now + 30:
             return None

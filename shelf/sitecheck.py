@@ -82,7 +82,7 @@ def fetch_homepage(host: str) -> tuple[str, dict[str, str]] | None:
         addresses = _public_addresses(host)
         conn = _Pinned(host, addresses[0])
         try:
-            conn.request("GET", path, headers={"Host": host, "User-Agent": "DeskFlyAI-SiteCheck/1.0",
+            conn.request("GET", path, headers={"Host": host, "User-Agent": "Circuit11 AI-SiteCheck/1.0",
                                                "Accept": "text/html", "Accept-Encoding": "identity"})
             resp = conn.getresponse()
             headers = {k.lower(): v for k, v in resp.getheaders()}
