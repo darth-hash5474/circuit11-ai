@@ -43,10 +43,10 @@ def send_email(to: str, subject: str, text: str, html: str | None = None) -> Non
 
 def send_go_live_code(email: str, assistant_name: str, code: str, link: str = "") -> None:
     name = assistant_name or "your AI assistant"
-    subject = "Your DeskFlyAI go-live verification code"
-    opener = f"Your DeskFlyAI verification code is {code}. Use it to confirm that you want {name} talking to real customers."
+    subject = "Your Circuit11 AI go-live verification code"
+    opener = f"Your Circuit11 AI verification code is {code}. Use it to confirm that you want {name} talking to real customers."
     tail = "This code and link expire in 10 minutes. If you didn't request it, you can ignore this email."
-    text = (f"{opener}\n\nOpen this link to confirm:\n{link}\n\nOr paste this one-time code into DeskFlyAI:\n\n{code}\n\n{tail}"
+    text = (f"{opener}\n\nOpen this link to confirm:\n{link}\n\nOr paste this one-time code into Circuit11 AI:\n\n{code}\n\n{tail}"
             if link else f"Use this one-time code to continue setting up {name}:\n\n{code}\n\n{tail}")
     send_email(email, subject, text,
                html=render_html(subject, f"{opener}\n\n{code}\n\n{tail}", code=code,

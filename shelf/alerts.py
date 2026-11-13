@@ -40,7 +40,7 @@ class Alerts:
 
         def deliver():
             try:
-                self.send(f"[DeskFlyAI] {subject}", text)
+                self.send(f"[Circuit11 AI] {subject}", text)
             except Exception as exc:   # an alert failing must never cause another error
                 self.log(f"alert email failed: {exc!r}")
         if self.background:

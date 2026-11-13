@@ -23,7 +23,7 @@ PLATFORMS: list[dict] = [
             "Open your site's dashboard and go to Settings.",
             "Under Advanced (sometimes called Development & integrations), choose Custom Code.",
             "Press + Add Custom Code and paste the code.",
-            "Under \"Add Code to Pages\", choose All pages. (Pick the exact pages in DeskFlyAI instead.)",
+            "Under \"Add Code to Pages\", choose All pages. (Pick the exact pages in Circuit11 AI instead.)",
             "Under \"Place Code in\", choose Body - end, then press Apply.",
         ],
         "note": "Wix only allows custom code on a paid plan with a connected domain.",
@@ -95,11 +95,11 @@ def install_email(platform_id: str, assistant_name: str, snippet: str, panel_url
     subject = f"How to add {name} to your {guide['name']} site" if platform_id != "other" else \
         f"How to add {name} to your website"
     text = (f"Here's how to put {name} on your website. You only do this once: after that, you choose "
-            f"which pages show the chat from DeskFlyAI.\n\n"
+            f"which pages show the chat from Circuit11 AI.\n\n"
             f"The code to paste:\n\n{snippet}\n\n"
             f"Steps for {guide['name']}:\n{steps}\n\n"
             + (f"{guide['note']}\n\n" if guide["note"] else "")
-            + f"When you're done, open your website in a browser. DeskFlyAI notices on its own and shows \"Live\" here:\n"
+            + f"When you're done, open your website in a browser. Circuit11 AI notices on its own and shows \"Live\" here:\n"
             f"{panel_url}\n\n"
             "Menu names sometimes change. If a step doesn't match what you see, look for a place to add code "
             "to every page, or paste the code just before </body>.")

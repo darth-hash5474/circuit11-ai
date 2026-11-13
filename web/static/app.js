@@ -1,4 +1,4 @@
-// DeskFlyAI workshop: one state object, re-rendered on every change.
+// Circuit11 AI workshop: one state object, re-rendered on every change.
 // All user text goes in via textContent (or escaped in figure.js), never as raw HTML.
 "use strict";
 
@@ -1296,7 +1296,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     CAT = await (await fetch("/api/catalog")).json();
   } catch (_) {
     $("auth-view").hidden = false;
-    showAuthError("Couldn't load DeskFlyAI. Refresh to try again.");
+    showAuthError("Couldn't load Circuit11 AI. Refresh to try again.");
     return;
   }
 

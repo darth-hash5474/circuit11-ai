@@ -60,8 +60,8 @@ def test_recovery_codes_are_unique_normalized_and_hashed():
 
 def test_provisioning_uri_is_what_authenticator_apps_expect():
     uri = mfa.provisioning_uri("ABCDEF", "me@example.com")
-    assert uri.startswith("otpauth://totp/DeskFlyAI%3Ame%40example.com?secret=ABCDEF")
-    assert "issuer=DeskFlyAI" in uri and "period=30" in uri and "digits=6" in uri
+    assert uri.startswith("otpauth://totp/Circuit11%20AI%3Ame%40example.com?secret=ABCDEF")
+    assert "issuer=Circuit11%20AI" in uri and "period=30" in uri and "digits=6" in uri
 
 
 # --------------------------------------------------------------------------- the gate

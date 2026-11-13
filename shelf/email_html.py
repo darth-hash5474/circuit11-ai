@@ -35,7 +35,7 @@ def _paragraph(block: str) -> str:
     for url in buttons:
         safe = html.escape(url, quote=True)
         out += (f'<p style="margin:4px 0 20px"><a href="{safe}" style="display:inline-block;background:{BLUE};color:#ffffff;'
-                f'text-decoration:none;font-weight:600;font-size:15px;padding:12px 22px;border-radius:8px">Open in DeskFlyAI</a></p>')
+                f'text-decoration:none;font-weight:600;font-size:15px;padding:12px 22px;border-radius:8px">Open in Circuit11 AI</a></p>')
     return out
 
 
@@ -56,7 +56,7 @@ def render_html(subject: str, text: str, code: str | None = None, button: tuple[
 <h1 style="margin:0 0 18px;font-size:20px;line-height:1.3;color:{INK}">{html.escape(subject)}</h1>
 {body}
 </td></tr>
-<tr><td style="padding:16px 28px 22px;border-top:1px solid {LINE};font-size:12px;line-height:1.5;color:{MUTED}">DeskFlyAI answers your customers after hours and sends you the job details. Wichita, Kansas.</td></tr>
+<tr><td style="padding:16px 28px 22px;border-top:1px solid {LINE};font-size:12px;line-height:1.5;color:{MUTED}">Circuit11 AI answers your customers after hours and sends you the job details. Wichita, Kansas.</td></tr>
 </table>
 </td></tr></table>
 </body></html>"""

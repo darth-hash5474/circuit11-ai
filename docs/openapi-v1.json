@@ -603,7 +603,7 @@
   },
   "info": {
     "description": "Programmatic access to agents and runs. Authenticate with an API token: `Authorization: Bearer cmt_...`. Create tokens in the operator console.",
-    "title": "DeskFlyAI API",
+    "title": "Circuit11 AI API",
     "version": "1.0.0"
   },
   "openapi": "3.1.0",

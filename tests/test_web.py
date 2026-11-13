@@ -18,7 +18,7 @@ H = {"x-deskflyai": "1"}
 
 def test_page_and_assets():
     r = client.get("/")
-    assert r.status_code == 200 and "DeskFlyAI" in r.text
+    assert r.status_code == 200 and "Circuit11 AI" in r.text
     for path in ("/static/app.js", "/static/figure.js", "/static/icons.js", "/static/app.css", "/static/logo.svg"):
         assert client.get(path).status_code == 200, path
     js = client.get("/static/app.js").text
@@ -57,11 +57,11 @@ def test_health():
 def test_privacy_and_terms_pages(tmp_path, monkeypatch):
     from shelf.llm import SpendLedger
     from web.main import create_app
-    monkeypatch.setenv("DESKFLYAI_FROM_EMAIL", "DeskFlyAI <agent@deskflyai.com>")
+    monkeypatch.setenv("DESKFLYAI_FROM_EMAIL", "Circuit11 AI <agent@circuit11.com>")
     c = TestClient(create_app(llm_factory=lambda: None, budget=SpendLedger(tmp_path / "s.db", daily_limit_usd=1),
                               store=__import__("shelf.accounts", fromlist=["Store"]).Store(tmp_path / "a.db")))
     p = c.get("/privacy")
-    assert p.status_code == 200 and "Anthropic" in p.text and "agent@deskflyai.com" in p.text
+    assert p.status_code == 200 and "Anthropic" in p.text and "agent@circuit11.com" in p.text
     t = c.get("/terms")
     assert t.status_code == 200 and "Kansas" in t.text
     assert 'href="/privacy"' in c.get("/").text and 'href="/terms"' in c.get("/").text

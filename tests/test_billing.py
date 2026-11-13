@@ -270,7 +270,7 @@ def test_resend_email_payload_and_errors_are_safe(monkeypatch):
     from shelf import emailer
 
     monkeypatch.setenv("RESEND_API_KEY", "re_test_secret")
-    monkeypatch.setenv("DESKFLYAI_FROM_EMAIL", "DeskFlyAI <verified@example.com>")
+    monkeypatch.setenv("DESKFLYAI_FROM_EMAIL", "Circuit11 AI <verified@example.com>")
     requests = []
 
     class Response:
@@ -381,7 +381,7 @@ def test_a_link_payment_that_cannot_be_matched_switches_nothing_on_and_alerts(bi
     pay_link(c, "cs_wrongplan", slug="agent-tutor")                 # owner has no unpaid 'tutor' assistant
     assert c.get(f"/api/assistants/{aid}").json()["active"] is False
     assert billing_app.store.link_payment("cs_nobody")["outcome"] == "unmatched"
-    assert "no DeskFlyAI account" in billing_app.store.link_payment("cs_nobody")["note"]
+    assert "no Circuit11 AI account" in billing_app.store.link_payment("cs_nobody")["note"]
     assert "no 'tutor' assistant" in billing_app.store.link_payment("cs_wrongplan")["note"]
 
 

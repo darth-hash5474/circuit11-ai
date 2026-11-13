@@ -14,7 +14,7 @@ import struct
 import time
 from urllib.parse import quote
 
-ISSUER = "DeskFlyAI"
+ISSUER = "Circuit11 AI"
 PERIOD_S = 30
 DIGITS = 6
 DRIFT_STEPS = 1              # accept the step before and after, for clock drift between phone and server
