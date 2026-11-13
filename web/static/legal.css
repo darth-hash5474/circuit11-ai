@@ -1,5 +1,5 @@
 /* Privacy and terms pages: plain, readable, dark. Same palette as the rest of DeskFlyAI / DevForge ICT. */
-:root { --bg: #0d1828; --surface: #162235; --ink: #e8ecf1; --muted: #a9b6c6; --line: #2f3f55; --link: #6ea2f0; --sky: #8EC3FF; color-scheme: dark; }
+:root { --bg: #06140e; --surface: #0d2f20; --ink: #eaf6ee; --muted: #a9c9b6; --line: #1d4a33; --link: #7ee0a6; --sky: #7ee0a6; color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.65 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 a { color: var(--link); }

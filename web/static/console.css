@@ -1,10 +1,10 @@
 /* Team console: same tokens as the workshop (app.css) and DevForge ICT, calmer layout for daily work. */
 :root {
   color-scheme: dark;
-  --bg: #0d1828; --surface: #162235; --surface-2: #1c2b40; --ink: #e8ecf1; --muted: #a9b6c6;
-  --line: #2f3f55; --line-strong: #5b6e86; --accent: #2f66c8; --accent-ink: #FFFFFF; --accent-deep: #2757a8;
-  --signal: #FBBF24; --sky: #8EC3FF; --link: #6ea2f0;
-  --blue: #2f66c8; --ok: #34c796; --warn: #f2c14e; --bad: #ff7b72; --bad-solid: #c9342b;
+  --bg: #06140e; --surface: #0d2f20; --surface-2: #11382a; --ink: #eaf6ee; --muted: #a9c9b6;
+  --line: #1d4a33; --line-strong: #2f7a52; --accent: #e6b34a; --accent-ink: #1a1204; --accent-deep: #f2c565;
+  --signal: #FBBF24; --sky: #7ee0a6; --link: #7ee0a6;
+  --blue: #e6b34a; --ok: #5ee38f; --warn: #f2c14e; --bad: #ff7b72; --bad-solid: #c9342b;
   --grid: transparent;
   --shadow: 0 4px 22px -6px rgba(0, 0, 0, .5);
   --radius: 14px;
@@ -51,7 +51,7 @@ h3 { font-size: 15px; margin: 14px 0 6px; }
 .ticket .tsum { margin: 8px 0; }
 .ticket .tools input { width: 130px; }
 .ticket .tools select { width: auto; }
-.ticket .due { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted, #a9b6c6); }
+.ticket .due { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted, #a9c9b6); }
 .ticket .due.late { color: #d97706; font-weight: 600; }
 .stat b { display: block; font-size: 26px; letter-spacing: -.03em; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -65,7 +65,7 @@ h3 { font-size: 15px; margin: 14px 0 6px; }
 .c-btn.danger { border-color: var(--bad); color: var(--bad); }
 .c-btn.ghost { background: transparent; }
 .c-btn.small { padding: 4px 10px; font-size: 13px; }
-.c-btn.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.c-btn.on { background: var(--blue); border-color: var(--blue); color: #1a1204; }
 .c-btn:disabled { opacity: .55; cursor: not-allowed; }
 
 label.f { display: block; margin: 0 0 12px; }
@@ -115,7 +115,7 @@ a.conv:hover .preview { color: var(--ink); }
 .check { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .check:last-child { border-bottom: 0; }
 .check .mark { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 900; border: 2px solid var(--line-strong); }
-.check.done .mark { background: var(--ok); border-color: var(--ok); color: #fff; }
+.check.done .mark { background: var(--ok); border-color: var(--ok); color: #04100a; }
 .hours { display: grid; grid-template-columns: 60px auto auto auto; gap: 6px 10px; align-items: center; margin-bottom: 10px; }
 
 .c-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: min(560px, 92vw); padding: 10px 16px; border-radius: 10px; background: var(--ink); color: var(--bg); box-shadow: var(--shadow); z-index: 10; }
@@ -129,7 +129,7 @@ a.conv:hover .preview { color: var(--ink); }
 }
 
 .perf { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0 14px; }
-.perf th, .perf td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line, #2f3f55); }
+.perf th, .perf td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line, #1d4a33); }
 .perf th:first-child, .perf td:first-child { text-align: left; }
 .perf-agent textarea { flex: 1 1 280px; min-height: 52px; }
 @media (max-width: 640px) { .perf { display: block; overflow-x: auto; } }
