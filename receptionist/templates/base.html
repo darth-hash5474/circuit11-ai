@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Receptionist{% endblock %}</title>
+<style>
+ /* Circuit11 "Circuit" look (shared with circuit11.com and ai.circuit11.com): solder-mask green, copper gold, silkscreen white. Every text pairing is >= 4.5:1 (WCAG AA). */
+ :root{color-scheme:dark;--bg:#06140e;--card:#0d2f20;--card2:#11382a;--raised:#14573a;--line:#1d4a33;--line2:#2f7a52;
+  --ink:#eaf6ee;--head:#f5fbf7;--mut:#a9c9b6;--acc:#e6b34a;--on-acc:#1a1204;--link:#7ee0a6;--signal:#e6b34a;--bad:#ff7b72;--ok:#5ee38f}
+ *{box-sizing:border-box}body{margin:0;background-color:var(--bg);background-image:linear-gradient(rgba(126,224,166,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(126,224,166,.04) 1px,transparent 1px);background-size:28px 28px;background-attachment:fixed;color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+ a{color:var(--link)}h1,h2{color:var(--head)}
+ header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 20px;display:flex;gap:20px;align-items:center}
+ header a{color:var(--ink);text-decoration:none;font-weight:600}header span{color:var(--mut);margin-left:auto;font-size:13px}
+ main{max-width:1000px;margin:0 auto;padding:20px}h1{font-size:22px}h2{font-size:17px;margin-top:28px}
+ .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+ input,select,textarea{background:var(--bg);color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:8px;font:inherit;width:100%}
+ input::placeholder,textarea::placeholder{color:#86a898}
+ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+ input[type=checkbox]{width:auto} label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
+ button,.btn{background:var(--acc);color:var(--on-acc);border:0;border-radius:8px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}
+ button:hover,.btn:hover{background:#f2c565}
+ .btn.alt{background:transparent;color:var(--ink);border:1px solid var(--line2)}.btn.alt:hover{background:var(--card2)}
+ button.ghost{background:transparent;border:1px solid var(--line2);color:var(--ink)}button.ghost:hover{background:var(--card2)}
+ button.danger{background:#b3261e;color:#fff}button.danger:hover{background:#c9342b}
+ button:disabled{opacity:.45;cursor:not-allowed}
+ .sevx{font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;border:1px solid}
+ .sev4{color:#ffa39b;border-color:#7a2b2b;background:#3a1518}.sev3{color:#ffc27a;border-color:#7a5420;background:#3a2610}
+ .sev2{color:#e8d77a;border-color:#6b5f1c;background:#332e10}.sev1{color:#b8d8c6;border-color:#2f7a52;background:#11382a}
+ table{width:100%;border-collapse:collapse}td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-size:14px}
+ th{color:var(--mut);font-weight:600}
+ .msg{padding:10px 14px;border-radius:8px;margin:12px 0;background:#0a2b1b;border:1px solid #2f7a52}.msg.bad{background:#3a1518;border-color:#8a2b2b}
+ .mut{color:var(--mut)} .pill{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line2);color:var(--mut)}
+ .pill.good{color:var(--ok);border-color:#1f6b52}.pill.warn{color:#ffc27a;border-color:#7a5420} .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px}
+ code{background:var(--card2);padding:1px 5px;border-radius:4px}
+ iframe.x{width:100%;height:480px;border:1px solid var(--line);border-radius:8px;background:#fff}
+ .spin{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;
+  border-radius:50%;vertical-align:-2px;margin-right:7px;animation:spin .6s linear infinite}
+ @keyframes spin{to{transform:rotate(360deg)}}
+</style></head><body>
+<header><a href="{{ base }}/">Receptionist</a><span>Circuit11 add-on</span></header>
+<main>{% if msg %}<div class="msg {{ 'bad' if bad else '' }}">{{ msg }}</div>{% endif %}{% block body %}{% endblock %}</main>
+</body></html>

@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block body %}
+<p><a href="{{ base }}/">&larr; All businesses</a></p><h1>{{ b.name }}</h1>
+<h2>1. What the assistant should know</h2>
+<form class="card" method="post" action="{{ base }}/businesses/{{ b.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+ <label>Business name</label><input name="name" value="{{ b.name }}" required maxlength="100">
+ <label>Owner's email</label><input name="owner_email" type="email" value="{{ b.owner_email }}" required>
+ <label>Hours, services, prices, policies, how to book, anything customers ask. Plain text. It only answers from this.</label>
+ <textarea name="facts" rows="12" maxlength="6000">{{ b.facts }}</textarea>
+ <label>Opening line (optional)</label><input name="greeting" value="{{ b.greeting }}" maxlength="300" placeholder="Hi! Ask me about hours, prices or booking.">
+ <label><input type="checkbox" name="active" {{ 'checked' if b.active }}> Switched on</label>
+ <p><button>Save</button></p></form>
+<h2>2. Put it on their website</h2>
+<div class="card"><p class="mut">Paste this just before the closing &lt;/body&gt; tag on every page where the chat box should appear.</p>
+<pre>{{ script }}</pre>
+<form method="post" action="{{ base }}/businesses/{{ b.id }}/new-key" onsubmit="return confirm('The current embed code will stop working. Continue?')"><input type="hidden" name="csrf" value="{{ csrf }}">
+<button class="ghost">Make a new embed code</button></form></div>
+<h2>3. Messages left for the owner</h2>
+{% for h in handoffs %}<div class="card"><b>{{ h.name or 'No name' }}</b> · {{ h.contact }} <span class="pill {{ 'good' if h.emailed else 'warn' }}">{{ 'emailed' if h.emailed else 'not emailed' }}</span>
+<p style="white-space:pre-wrap">{{ h.message }}</p></div>
+{% else %}<p class="mut">None yet.</p>{% endfor %}
+<h2>Recent conversations</h2>
+{% for c in convs %}<details class="card"><summary>{{ c.messages[0].text[:80] }}</summary>
+{% for m in c.messages %}<p><b>{{ 'Visitor' if m.role == 'user' else 'Assistant' }}:</b> {{ m.text }}</p>{% endfor %}</details>
+{% else %}<p class="mut">None yet. Conversations are deleted after 90 days.</p>{% endfor %}
+<h2>Delete</h2>
+<form method="post" action="{{ base }}/businesses/{{ b.id }}/delete" onsubmit="return confirm('Delete {{ b.name }} with all its conversations and messages? This can\'t be undone.')"><input type="hidden" name="csrf" value="{{ csrf }}">
+<button class="danger">Delete this business</button></form>
+{% endblock %}
