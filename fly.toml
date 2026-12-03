@@ -10,7 +10,7 @@ primary_region = "dfw"
   DESKFLYAI_DATA_DIR = "/data"
   DESKFLYAI_SECURE_COOKIES = "1"
   DESKFLYAI_ENABLE_LIVE_BILLING = "0"
-  DESKFLYAI_PUBLIC_URL = "https://ai.circuit11.com"
+  DESKFLYAI_PUBLIC_URL = "https://deskflyaiapp.fly.dev"
   # Resend sender; the ai.circuit11.com domain must be verified in Resend (SPF/DKIM records).
   DESKFLYAI_FROM_EMAIL = "contact@circuit11.com"
   # Ask new accounts to confirm their email. Needs Resend working (above); without it this switch does nothing.
@@ -33,7 +33,7 @@ primary_region = "dfw"
   # A copied or rebuilt agent gets a new id and key, so it is NOT exempt until you add it here.
   DESKFLYAI_EXEMPT_AGENTS = "pk_5ki0g4Yz2JNAEyT-a_1Fe5EC"
   # Own daily spend ceiling for each exempt assistant, separate from the shared budget.
-  DESKFLYAI_EXEMPT_DAILY_USD = "5.00"
+  DESKFLYAI_EXEMPT_DAILY_USD = "2.00"
   DESKFLYAI_ASSISTANT_DAILY_USD_FREE = "0.25"
   DESKFLYAI_ASSISTANT_DAILY_USD_PAID = "2.00"
   # Evals, managed plan and billing defaults.
