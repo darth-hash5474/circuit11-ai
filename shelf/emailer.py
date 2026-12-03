@@ -1,10 +1,13 @@
 """Transactional email delivery for assistant go-live verification."""
 import json
+import logging
 import os
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from .email_html import render_html
+
+log = logging.getLogger("deskflyai.access")   # same stream as the request log, so `fly logs` shows why a send failed
 
 
 class EmailDeliveryError(RuntimeError):
@@ -35,9 +38,15 @@ def send_email(to: str, subject: str, text: str, html: str | None = None) -> Non
         with urlopen(request, timeout=10) as response:
             if not 200 <= response.status < 300:
                 raise EmailDeliveryError("The email service couldn't send the message.")
-    except HTTPError:
+    except HTTPError as exc:
+        try:
+            detail = json.loads(exc.read()[:2000]).get("message", "")[:300]   # Resend's own reason: describes the request, never the key
+        except Exception:   # noqa: BLE001
+            detail = ""
+        log.error("EMAIL SEND FAILED status=%s sender=%s resend said: %s", exc.code, sender, detail)
         raise EmailDeliveryError("The email service couldn't send the message.") from None
-    except URLError:
+    except URLError as exc:
+        log.error("EMAIL SEND FAILED %s", type(exc.reason).__name__)
         raise EmailDeliveryError("The email service couldn't be reached. Please try again.") from None
 
 
