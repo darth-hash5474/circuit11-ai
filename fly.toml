@@ -1,5 +1,5 @@
-# The Fly app and volume names are internal and never shown to customers; they must match what exists on Fly.
-app = "deskflyai"
+# The Fly app (deskflyaiapp: "deskflyai" was taken) and volume names are internal and never shown to customers; they must match what exists on Fly.
+app = "deskflyaiapp"
 primary_region = "dfw"
 
 [build]
@@ -9,7 +9,7 @@ primary_region = "dfw"
   PORT = "8080"
   DESKFLYAI_DATA_DIR = "/data"
   DESKFLYAI_SECURE_COOKIES = "1"
-  DESKFLYAI_ENABLE_LIVE_BILLING = "1"
+  DESKFLYAI_ENABLE_LIVE_BILLING = "0"
   DESKFLYAI_PUBLIC_URL = "https://ai.circuit11.com"
   # Resend sender; the ai.circuit11.com domain must be verified in Resend (SPF/DKIM records).
   DESKFLYAI_FROM_EMAIL = "contact@circuit11.com"
