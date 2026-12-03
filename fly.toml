@@ -31,7 +31,7 @@ primary_region = "dfw"
   # Assistants that are never charged or blocked by anyone else's usage. Exact match only, comma separated:
   # an agent id (stable, never reused) or a site key (pk_..., changes if you rotate it, which ends the exemption).
   # A copied or rebuilt agent gets a new id and key, so it is NOT exempt until you add it here.
-  DESKFLYAI_EXEMPT_AGENTS = "pk_5ki0g4Yz2JNAEyT-a_1Fe5EC"
+  DESKFLYAI_EXEMPT_AGENTS = "pk_5ki0g4Yz2JNAEyT-a_1Fe5EC,pk_4MOBjhmR9Yu-zgryK-xVjVtd"
   # Own daily spend ceiling for each exempt assistant, separate from the shared budget.
   DESKFLYAI_EXEMPT_DAILY_USD = "2.00"
   DESKFLYAI_ASSISTANT_DAILY_USD_FREE = "0.25"
