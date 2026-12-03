@@ -1,5 +1,5 @@
-# The Fly app and volume names are internal and never shown to customers; they must match what exists on Fly.
-app = "deskflyai"
+# The Fly app (deskflyaiapp: "deskflyai" was taken) and volume names are internal and never shown to customers; they must match what exists on Fly.
+app = "deskflyaiapp"
 primary_region = "dfw"
 
 [build]

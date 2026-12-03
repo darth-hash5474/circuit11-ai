@@ -1,5 +1,5 @@
 # Deploy deskflyai to Fly. Manual only: run it from the Actions tab, or let devforgeict's "Deploy all" run it for you.
-# One-time setup: add a repository secret named FLY_API_TOKEN, made with: fly tokens create deploy -a deskflyai
+# One-time setup: add a repository secret named FLY_API_TOKEN, made with: fly tokens create deploy -a deskflyaiapp
 name: Deploy
 
 on:
@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
       - uses: superfly/flyctl-actions/setup-flyctl@fc53c09e1bc3be6f54706524e3b82c4f462f77be # 1.5
       - name: Deploy to Fly
-        run: flyctl deploy --remote-only -a deskflyai
+        run: flyctl deploy --remote-only -a deskflyaiapp
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
       - name: Check the live site answers
