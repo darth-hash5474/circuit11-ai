@@ -60,7 +60,7 @@
         <p class="h-msg h-you">Our water heater is leaking. Can someone come tomorrow?</p>
         <p class="h-msg h-bot">I'm an AI assistant, so I can't schedule a visit, but I can pass this to the team right now. What's your name, phone number and address?</p>
         <p class="h-msg h-you">Dan, 316-555-0142, on Elm Street in Derby.</p>
-        <p class="h-msg h-bot">Thanks, Dan. I've sent this to the team. They reply during business hours (Mon to Fri, 7 AM to 5 PM).</p>
+        <p class="h-msg h-bot">Thanks, Dan. I've sent your details to the team. They reply during business hours (Mon to Fri, 7 AM to 5 PM).</p>
         <p class="h-chat-note">Example only. Prairie Plumbing is not a real customer.</p>
       </div>
     </div>
@@ -114,7 +114,7 @@
     <h2 id="ctl-h">You stay in control</h2>
     <div class="h-grid">
       <article><h3>Your information only</h3><p>It answers from what you provide. Add to it or correct it any time.</p></article>
-      <article><h3>Approve before it emails</h3><p>When a customer leaves a message, it drafts a reply. You approve, edit or discard it before anything is sent.</p></article>
+      <article><h3>You approve replies</h3><p>When a customer leaves a request, you are emailed the details right away. Any follow-up reply it drafts to the customer is held until you approve, edit or discard it.</p></article>
       <article><h3>Built-in cost limits</h3><p>Monthly message allowances and daily spending caps mean no surprise bills.</p></article>
       <article><h3>Private by default</h3><p>Conversations are encrypted at rest and deleted on a schedule you choose. You can export or delete everything.</p></article>
     </div>
@@ -133,7 +133,8 @@
     <ul class="h-list h-terms-list">
       <li>{{ paid_messages }} customer messages a month, with daily spending limits so there are no surprise bills</li>
       <li>Your card is charged automatically when the trial ends. Cancel before then and you pay nothing</li>
-      <li>Extra skills and extra information cost ${{ pricing.extra_skill_usd }} and ${{ pricing.extra_knowledge_usd }} each beyond what is included, shown before you pay</li>
+      <li>Cancel online any time from Manage billing. Your plan stays active until the end of the period you have paid for, and partial periods are not refunded (see the <a href="/terms">terms</a>)</li>
+      <li>Extra skills cost ${{ pricing.extra_skill_usd }} a month each and extra information sources ${{ pricing.extra_knowledge_usd }} a month each, beyond what is included. The total is shown before you pay</li>
     </ul>
     <p><a class="h-btn" href="/app#/signup">Start free trial</a></p>
   </section>
@@ -155,12 +156,12 @@
     <h2 id="faq-h">Questions owners ask</h2>
     <div class="h-faq">
       <details><summary>Do I need to be technical?</summary><p>No. You fill in plain-language steps. Putting it on your site means pasting one line, or sharing a link if you do not have a website. If you would rather we do it, ask.</p></details>
-      <details><summary>Will it make things up?</summary><p>It is told to answer only from your information and to say it is not sure otherwise. Topics you flag go straight to a person, and you can test it with trick questions before it goes live.</p></details>
+      <details><summary>Will it make things up?</summary><p>It is instructed to answer only from your information and to say it is not sure otherwise. That is an instruction to the AI, not a guarantee, so test it before it goes live: the test view shows which of your information each answer used, and topics you flag go straight to a person.</p></details>
       <details><summary>Will customers know it is an AI?</summary><p>Yes, always. The chat is labeled "AI assistant", it says so when asked, and there is a "Talk to a person" button.</p></details>
       <details><summary>What can it not do yet?</summary><p>It does not book into your calendar, send text messages, take payments or answer phone calls. It collects requests and passes them to you by email.</p></details>
       <details><summary>What happens if I go over my messages?</summary><p>Nothing extra is charged. Once the month's messages are used, customers are asked to contact you directly until next month, and you get an email before that happens.</p></details>
       <details><summary>How does the free trial work?</summary><p>You get {{ trial_days }} days free. We take a card when you put the assistant on your website, email you before the trial ends, then charge the plan you chose. Cancel before then and you are not charged.</p></details>
-      <details><summary>How do I cancel?</summary><p>Online, any time, from Manage billing.</p></details>
+      <details><summary>How do I cancel?</summary><p>Online, any time, from Manage billing. Your plan stays active until the end of the period you have paid for. Partial periods are not refunded.</p></details>
     </div>
   </section>
 
