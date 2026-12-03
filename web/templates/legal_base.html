@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#06140e">
+  <title>{% block title %}{% endblock %} · Circuit11 AI</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/legal.css">
+</head>
+<body>
+  <header class="lg-head"><a href="/" class="lg-brand"><img src="/static/logo.svg" alt="" width="32" height="32">Circuit11 AI</a><nav><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav></header>
+  <main class="lg">
+    {% block body %}{% endblock %}
+    <p class="lg-contact">Questions? Email <a href="mailto:{{ contact }}">{{ contact }}</a>.</p>
+  </main>
+</body>
+</html>

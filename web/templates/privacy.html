@@ -1,0 +1,88 @@
+{% extends "legal_base.html" %}
+{% block title %}Privacy policy{% endblock %}
+{% block body %}
+<h1>Privacy policy</h1>
+<p class="lg-date">Last updated November 9, 2026</p>
+
+<div class="lg-summary">
+  <strong>The short version</strong>
+  <ul>
+    <li>We collect account and workspace details, assistant setups, billing records, and limited service-usage metadata.</li>
+    <li>When someone chats with an assistant, their messages are sent to our AI provider (Anthropic) to write a reply.</li>
+    <li>We don't sell your data, and we don't use it for advertising.</li>
+    <li>You can delete your account and everything in it at any time.</li>
+  </ul>
+</div>
+
+<h2>Who we are</h2>
+<p>Circuit11 AI ("we", "us") lets businesses build AI assistants and put them on their own websites. This policy covers
+two groups of people: <strong>owners</strong>, who create a Circuit11 AI account, and <strong>visitors</strong>, who
+chat with an owner's assistant on the owner's website, on a Circuit11 AI chat page, or on our sample demo sites.</p>
+
+<h2>What we collect from owners</h2>
+<table>
+  <tr><th>What</th><th>Why</th></tr>
+  <tr><td>Email address</td><td>To log you in, send confirmation codes and password reset links, and contact you about your account.</td></tr>
+  <tr><td>Password</td><td>Stored only as a scrambled one-way hash. We can't see or recover it.</td></tr>
+  <tr><td>Your assistants</td><td>Everything you put in them: name, job, personality, skills, info about your business, and rules.</td></tr>
+  <tr><td>Websites you list</td><td>So your assistant only works on the sites you choose.</td></tr>
+  <tr><td>Billing records</td><td>Subscription status and amount. Card details are handled by Stripe; we never see or store your card number.</td></tr>
+  <tr><td>Workspace membership</td><td>The account email and role of each person an owner or operator adds to a workspace, so we can control access.</td></tr>
+  <tr><td>Service usage and audit records</td><td>Model names, token counts, costs, and metadata about workspace or assistant changes. These records do not include chat or setup content.</td></tr>
+  <tr><td>A login cookie</td><td>One cookie that keeps you logged in. We don't use advertising or tracking cookies.</td></tr>
+  <tr><td>Waitlist requests</td><td>Your email and the connection you asked about, so we can send one notice if it becomes available. You can unsubscribe or ask us to delete it at any time.</td></tr>
+</table>
+
+<h2>What happens when a visitor chats</h2>
+<p>A visitor's messages, together with the assistant's setup, are sent to Anthropic, our AI provider, so it can write
+a reply. Each question and the assistant's reply are saved for 30 days so the business owner can see what customers
+ask and improve the assistant; after that they're deleted automatically, and owners can delete them sooner. We also
+briefly keep the visitor's internet (IP) address in memory to stop abuse, such as someone sending thousands of
+messages. The chat bubble itself stores nothing on the visitor's device.</p>
+<p>If a business turns on "Leave a message", a visitor can choose to leave their name, an email address or phone
+number, and a note. We email that to the business owner so they can get back to the visitor, and keep it for 30 days.</p>
+<p>Visitors: please don't share passwords, card numbers, or health details in a chat. The assistant doesn't need them,
+and it's an AI, not a person.</p>
+<p>Owners are responsible for telling their own website visitors that the chat uses an AI service, for example in their
+own privacy policy.</p>
+
+<h2>Companies that help us run the service</h2>
+<table>
+  <tr><th>Company</th><th>What they do for us</th></tr>
+  <tr><td>Anthropic</td><td>AI model that writes the assistant's replies.</td></tr>
+  <tr><td>Stripe</td><td>Payments and subscriptions.</td></tr>
+  <tr><td>Resend</td><td>Sends our emails (codes, reset links, notifications).</td></tr>
+  <tr><td>Fly.io</td><td>Hosts our servers and database.</td></tr>
+</table>
+<p>They only get what they need to do that job. We don't sell or rent personal information to anyone.</p>
+
+<h2>How long we keep things</h2>
+<ul>
+  <li>Your account and assistants: until you delete them.</li>
+  <li>Customer questions and replies, and messages customers leave for a business: 30 days.</li>
+  <li>Waitlist requests: until you unsubscribe or ask us to delete them.</li>
+  <li>Login sessions: up to 30 days. Confirmation codes and reset links: minutes, then they're useless.</li>
+  <li>Billing records: as long as the law requires us to keep them, even after you delete your account.</li>
+  <li>Content-free usage and audit records: retained for service accounting and security. Account deletion removes the workspace and account-linked content, but pseudonymous record IDs and change metadata may remain.</li>
+  <li>Backups: copies of our database are kept for a short time to recover from accidents, then deleted.</li>
+</ul>
+
+<h2>Your choices</h2>
+<ul>
+  <li>Change or delete any assistant at any time from your shelf.</li>
+  <li>Delete your whole account from your account menu. This removes your assistants and takes them off every website.</li>
+  <li>Ask us what we have about you, or ask us to correct it, by emailing us.</li>
+</ul>
+
+<h2>Security</h2>
+<p>Passwords are hashed, login cookies can't be read by scripts, one-time links and codes are stored only in scrambled
+form, and connections to the live service are encrypted. The current SQLite database does not encrypt assistant or
+visitor-message content at the field level; access is restricted by account and workspace permissions. No system is
+perfectly secure, so if something goes wrong that affects your data, we'll tell you.</p>
+
+<h2>Children</h2>
+<p>Circuit11 AI accounts are for businesses and adults. We don't knowingly collect information from children under 13.</p>
+
+<h2>Changes</h2>
+<p>If we change this policy in a way that matters, we'll update the date above and let account holders know by email.</p>
+{% endblock %}
