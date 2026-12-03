@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#06140e">
+  <title>Circuit11 AI | Automated receptionist for your website, day and night</title>
+  <meta name="description" content="Circuit11 AI answers customer questions on your website from your own information, says it is an AI, and emails you the details when someone wants a job done. Made in Wichita, Kansas. Free to try.">
+  {% if site %}<link rel="canonical" href="{{ site }}/">{% endif %}
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Circuit11 AI | Website assistant for small businesses">
+  <meta property="og:description" content="Answers customer questions from your own information and emails you the job details. Always says it is an AI. Free to try.">
+  {% if site %}<meta property="og:url" content="{{ site }}/">{% endif %}
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/b612-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/home.css">
+  <script src="/static/home.js" defer></script>
+  <script type="application/ld+json">
+  {"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Circuit11 AI",
+   "applicationCategory": "BusinessApplication", "operatingSystem": "Web",
+   "description": "A chat assistant for small business websites. It answers from the business's own information, says it is an AI, and emails the owner the details when a customer wants a job done.",
+   "offers": [{"@type": "Offer", "price": "0", "priceCurrency": "USD", "name": "{{ trial_days }}-day free trial"},
+              {"@type": "Offer", "price": "{{ offer.price_usd }}", "priceCurrency": "USD", "name": "Per month"}]}
+  </script>
+</head>
+<body>
+<header class="h-top">
+  <div class="h-top-in">
+    <a class="h-brand" href="/"><img src="/static/logo.svg" alt="" width="34" height="34"> <span>DeskFly<b>AI</b></span></a>
+    <nav class="h-nav" aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#samples">Samples</a>
+      <a href="#faq">Questions</a>
+      <a href="/app#/login">Log in</a>
+      <a class="h-btn h-btn-small" href="/app#/signup">Start free trial</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="h-hero-band" aria-labelledby="hero-h">
+    <div class="h-hero">
+      <div class="h-hero-copy">
+        <h1 id="hero-h">An automated receptionist for your website that works after hours.</h1>
+        <p class="h-lede">Circuit11 AI is a chat assistant for your website. It answers customers from the information you give it, tells them plainly that it is an AI, and when someone wants work done, it collects the details and emails them to you.</p>
+        <div class="h-cta-row">
+          <a class="h-btn h-btn-gold" href="/app#/signup">Start free trial</a>
+          <a class="h-btn h-btn-ghost" href="#samples">See a sample conversation</a>
+        </div>
+        <p class="h-fine">{{ trial_days }}-day free trial. You can build and test it first. A card is needed to put it on your website, and you can cancel before the trial ends and pay nothing.</p>
+      </div>
+      <div class="h-chat" role="img" aria-label="Sample conversation with a plumbing company's assistant">
+        <div class="h-chat-head"><b>Prairie Plumbing</b><small>Sample business &middot; AI assistant</small></div>
+        <p class="h-msg h-you">Our water heater is leaking. Can someone come tomorrow?</p>
+        <p class="h-msg h-bot">I'm an AI assistant, so I can't schedule a visit, but I can pass this to the team right now. What's your name, phone number and address?</p>
+        <p class="h-msg h-you">Dan, 316-555-0142, on Elm Street in Derby.</p>
+        <p class="h-msg h-bot">Thanks, Dan. I've sent this to the team. They reply during business hours (Mon to Fri, 7 AM to 5 PM).</p>
+        <p class="h-chat-note">Example only. Prairie Plumbing is not a real customer.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="h-section" aria-labelledby="ind-h">
+    <h2 id="ind-h">Built for home service companies</h2>
+    <p class="h-sub">Plumbing, HVAC, electrical, roofing, cleaning, landscaping and other trades. Homeowners search when something breaks, often after you have closed. <a href="/for/home-services">See how it works for your trade</a>.</p>
+  </section>
+
+  <section class="h-section h-alt" aria-labelledby="does-h">
+    <h2 id="does-h">What it does, and what it does not</h2>
+    <p class="h-sub">We would rather you know exactly what you are getting.</p>
+    <div class="h-two">
+      <div>
+        <h3>It will</h3>
+        <ul class="h-list h-yes">
+          <li>Answer questions about your hours, services, areas and policies, using only what you wrote down</li>
+          <li>Say it does not know, rather than guess</li>
+          <li>Tell customers it is an AI, and offer a "Talk to a person" button</li>
+          <li>Collect a name, phone number and what the job is, then email you the details</li>
+          <li>Send topics you flag, such as pricing, refunds, legal and medical, to you instead of answering</li>
+          <li>Tell customers when you will actually reply, based on your business hours</li>
+        </ul>
+      </div>
+      <div>
+        <h3>It will not</h3>
+        <ul class="h-list h-no">
+          <li>Book into your calendar or confirm an appointment</li>
+          <li>Send text messages, answer phone calls or take payments</li>
+          <li>Quote a price you have not given it</li>
+          <li>Pretend to be a person</li>
+          <li>Make changes to its own rules without your approval</li>
+        </ul>
+        <p class="h-fine">Calendar, text and payment support are on the list. We will not promise a date.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="how" class="h-section h-alt" aria-labelledby="how-h">
+    <h2 id="how-h">Live on your website in four steps</h2>
+    <ol class="h-steps">
+      <li><b>Tell it about your business.</b> Paste your hours, services, areas you cover and common questions. Plain language, nothing to install.</li>
+      <li><b>Test it like a customer.</b> Ask it the questions your customers ask, and the awkward ones. It shows which of your information it used.</li>
+      <li><b>Add one line to your site.</b> A chat bubble appears. No website? Share a hosted chat link or a QR code.</li>
+      <li><b>Check your email.</b> Each request arrives with the customer's details and a short summary, and you decide what to do next.</li>
+    </ol>
+  </section>
+
+  <section class="h-section" aria-labelledby="ctl-h">
+    <h2 id="ctl-h">You stay in control</h2>
+    <div class="h-grid">
+      <article><h3>Your information only</h3><p>It answers from what you provide. Add to it or correct it any time.</p></article>
+      <article><h3>Approve before it emails</h3><p>When a customer leaves a message, it drafts a reply. You approve, edit or discard it before anything is sent.</p></article>
+      <article><h3>Built-in cost limits</h3><p>Monthly message allowances and daily spending caps mean no surprise bills.</p></article>
+      <article><h3>Private by default</h3><p>Conversations are encrypted at rest and deleted on a schedule you choose. You can export or delete everything.</p></article>
+    </div>
+  </section>
+
+  <section id="pricing" class="h-section h-alt" aria-labelledby="price-h">
+    <h2 id="price-h">Simple pricing</h2>
+    <p class="h-sub">One assistant. Try it free for {{ trial_days }} days, then it renews on the plan you pick. We email you before the trial ends.</p>
+    <div class="h-plans h-terms">
+      {% for t in terms %}<article class="h-plan{% if t.term == 'monthly' %} h-plan-main{% endif %}">
+        <h3>{{ t.label }}</h3>
+        <p class="h-amount">${{ t.total_usd }}<small>{% if t.months == 1 %} a month{% elif t.months == 12 %} a year{% else %} every {{ t.months }} months{% endif %}</small></p>
+        {% if t.months > 1 %}<p class="h-fine">${{ '%.2f'|format(t.per_month_usd) }} a month. Saves ${{ t.saves_usd }}.</p>{% else %}<p class="h-fine">Cancel any time.</p>{% endif %}
+      </article>{% endfor %}
+    </div>
+    <ul class="h-list h-terms-list">
+      <li>{{ paid_messages }} customer messages a month, with daily spending limits so there are no surprise bills</li>
+      <li>Your card is charged automatically when the trial ends. Cancel before then and you pay nothing</li>
+      <li>Extra skills and extra information cost ${{ pricing.extra_skill_usd }} and ${{ pricing.extra_knowledge_usd }} each beyond what is included, shown before you pay</li>
+    </ul>
+    <p><a class="h-btn" href="/app#/signup">Start free trial</a></p>
+  </section>
+
+  <section id="samples" class="h-section" aria-labelledby="samp-h">
+    <h2 id="samp-h">Try it on a sample trade business</h2>
+    <p class="h-sub">These are made-up businesses so you can see how it behaves. Ask them anything, including things it should not answer.</p>
+    <ul class="h-demos">
+      {% for s in scenarios %}<li><a href="/demos/{{ s.id }}"><b>{{ s.business }}</b><span>{{ s.category }}</span></a></li>{% endfor %}
+    </ul>
+  </section>
+
+  <section class="h-section h-alt" aria-labelledby="who-h">
+    <h2 id="who-h">Made in Wichita</h2>
+    <p class="h-prose">Circuit11 AI is a product of Circuit11, a small web studio in Wichita, Kansas. We are a small business too, and we built this for the kind of owner who is on a job site or behind the chair when the phone rings. We work with you by Zoom, phone and email, and you can reach us directly at <a href="mailto:{{ contact }}">{{ contact }}</a>.</p>
+  </section>
+
+  <section class="h-section" id="faq" aria-labelledby="faq-h">
+    <h2 id="faq-h">Questions owners ask</h2>
+    <div class="h-faq">
+      <details><summary>Do I need to be technical?</summary><p>No. You fill in plain-language steps. Putting it on your site means pasting one line, or sharing a link if you do not have a website. If you would rather we do it, ask.</p></details>
+      <details><summary>Will it make things up?</summary><p>It is told to answer only from your information and to say it is not sure otherwise. Topics you flag go straight to a person, and you can test it with trick questions before it goes live.</p></details>
+      <details><summary>Will customers know it is an AI?</summary><p>Yes, always. The chat is labeled "AI assistant", it says so when asked, and there is a "Talk to a person" button.</p></details>
+      <details><summary>What can it not do yet?</summary><p>It does not book into your calendar, send text messages, take payments or answer phone calls. It collects requests and passes them to you by email.</p></details>
+      <details><summary>What happens if I go over my messages?</summary><p>Nothing extra is charged. Once the month's messages are used, customers are asked to contact you directly until next month, and you get an email before that happens.</p></details>
+      <details><summary>How does the free trial work?</summary><p>You get {{ trial_days }} days free. We take a card when you put the assistant on your website, email you before the trial ends, then charge the plan you chose. Cancel before then and you are not charged.</p></details>
+      <details><summary>How do I cancel?</summary><p>Online, any time, from Manage billing.</p></details>
+    </div>
+  </section>
+
+  <section class="h-final" aria-labelledby="end-h">
+    <h2 id="end-h">Let your website answer the easy questions.</h2>
+    <a class="h-btn h-btn-gold" href="/app#/signup">Start free trial</a>
+    <p class="h-fine">Questions? <a href="mailto:{{ contact }}">{{ contact }}</a></p>
+  </section>
+</main>
+
+<footer class="h-foot">
+  <span>Circuit11 AI &middot; a Circuit11 product &middot; Wichita, Kansas</span>
+  <nav aria-label="Footer"><a href="/demos">Samples</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:{{ contact }}">Contact</a></nav>
+</footer>
+</body>
+</html>

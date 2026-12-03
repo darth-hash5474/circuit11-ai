@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#06140e">
+  <title>Circuit11 AI</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/icons.js" defer></script>
+  <script src="/static/figure.js" defer></script>
+  <script src="/static/app.js" defer></script>
+  <script src="/static/launch.js" defer></script>
+  <script src="/static/billing.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" aria-label="Circuit11 AI home">
+      <img src="/static/logo.svg" alt="" width="36" height="36">
+      <span class="word">DeskFly<b>AI</b></span>
+    </a>
+    <p class="tag">After-hours receptionist for home services</p>
+    <a class="btn ghost small" id="to-shelf" href="#/shelf" hidden>← My shelf</a>
+    <span class="save-state" id="save-state" hidden aria-live="polite"></span>
+    <button class="btn small tech-btn" id="tech-open" type="button" aria-controls="tech" aria-expanded="false" hidden>
+      <span class="tech-dot" aria-hidden="true"></span>Ask for help
+    </button>
+    <div class="account" id="account" hidden>
+      <a class="btn ghost small" href="/console" title="Customer conversations, handoffs, and approvals">Team inbox</a>
+      <span class="account-email" id="account-email"></span>
+      <button class="btn ghost small" id="logout-btn" type="button">Log out</button>
+    </div>
+  </header>
+
+  <!-- Log in / sign up -->
+  <section class="auth-view" id="auth-view" hidden>
+    <div class="auth-pitch">
+      <h1>Catch the job requests that come in <span class="hl">after hours</span>.</h1>
+      <p class="lead">Answer a few questions about your company. We build your chat receptionist, you test it, then put it on your website.</p>
+      <ul class="auth-points">
+        <li>No tech skills needed. Setup takes about ten minutes</li>
+        <li>Free for 14 days. Cancel before it ends and you pay nothing</li>
+        <li>It always says it is an AI, and emails you each request</li>
+      </ul>
+    </div>
+    <div class="panel auth-card">
+      <div class="auth-tabs" role="tablist">
+        <button type="button" role="tab" id="tab-login" aria-selected="true">Log in</button>
+        <button type="button" role="tab" id="tab-signup" aria-selected="false">Sign up</button>
+      </div>
+      <form id="auth-form" autocomplete="on" novalidate>
+        <p class="auth-lead" id="auth-lead" hidden></p>
+        <div id="auth-email-row">
+          <label for="auth-email" class="label">Email</label>
+          <input id="auth-email" type="email" autocomplete="email" maxlength="254" required>
+        </div>
+        <div id="auth-password-row">
+          <label for="auth-password" class="label" id="auth-password-label">Password</label>
+          <input id="auth-password" type="password" autocomplete="current-password" maxlength="200" required>
+        </div>
+        <p class="muted tiny" id="auth-hint" hidden>At least 10 characters. A short phrase works well.</p>
+        <p class="auth-error" id="auth-error" role="alert"></p>
+        <p class="auth-ok" id="auth-ok" role="status"></p>
+        <button class="btn auth-submit" id="auth-submit" type="submit">Log in</button>
+      </form>
+      <p class="muted tiny auth-legal">By using Circuit11 AI you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy policy</a>.</p>
+      <div class="auth-links">
+        <button type="button" class="text-action" id="auth-forgot">Forgot your password?</button>
+        <button type="button" class="text-action" id="auth-back" hidden>Back to log in</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- My Shelf -->
+  <section class="shelf-view" id="shelf-view" hidden>
+    <div class="shelf-head">
+      <div>
+        <h1>Your receptionist</h1>
+        <p class="muted">Test it, put it on your website and manage your plan.</p>
+      </div>
+      <div class="shelf-head-actions">
+        <button class="btn ghost" id="sample-btn" type="button" title="Adds a ready-made plumbing company you can test">Add sample</button>
+        <button class="btn" id="add-btn" type="button">Set up a receptionist</button>
+      </div>
+    </div>
+    <div class="verify-banner" id="verify-banner" role="status" hidden>
+      <span id="verify-text">Please confirm your email address.</span>
+      <button class="btn ghost" id="verify-resend" type="button">Send me a new link</button>
+    </div>
+    <p class="billing-notice">Stripe is in test mode. <a href="/demos">See sample trade businesses</a> to watch one at work.</p>
+    <div class="shelf-filters" role="tablist" id="shelf-filters"></div>
+    <div class="shelf-list" id="shelf-list" aria-live="polite"></div>
+    <p class="shelf-foot"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> ·
+      <button type="button" class="text-action danger" id="delete-account-open">Delete my account</button></p>
+  </section>
+
+  <!-- Edit the receptionist: name, business info, test, put on website -->
+  <section class="start-view" id="edit-view" hidden>
+    <div class="panel start-card" id="edit-card">
+      <h1>Your receptionist</h1>
+      <p class="muted">This is everything it knows. It answers only from what you write here. Your plan is managed from the main page.</p>
+      <label class="label" for="ed-name">Company name</label>
+      <input id="ed-name" maxlength="40">
+      <div id="ed-info"></div>
+      <p class="auth-error" id="ed-error" role="alert"></p>
+      <div class="start-actions">
+        <button class="btn" id="ed-save" type="button">Save changes</button>
+        <button class="btn ghost" id="ed-test" type="button">Test it</button>
+        <button class="btn ghost" id="ed-site" type="button">Put it on my website</button>
+        <a class="btn ghost" href="#/shelf">Back</a>
+      </div>
+      <p class="muted tiny" id="ed-status" role="status"></p>
+    </div>
+  </section>
+
+  <!-- Set up the receptionist -->
+  <section class="start-view" id="start-view" hidden>
+    <form class="panel start-card" id="start-form" autocomplete="off">
+      <h1>Set up your receptionist</h1>
+      <p class="muted">Plain answers are fine. It only knows what you write here, and you can change it any time.</p>
+      <label class="label" for="st-business">Company name</label>
+      <input id="st-business" maxlength="40" required placeholder="Prairie Plumbing">
+      <label class="label" for="st-trade">What kind of work?</label>
+      <select id="st-trade">
+        <option>Plumbing</option><option>Heating and air</option><option>Electrical</option><option>Roofing</option>
+        <option>Cleaning</option><option>Landscaping</option><option>Other home service</option>
+      </select>
+      <label class="label" for="st-services">What jobs do you do?</label>
+      <textarea id="st-services" rows="3" maxlength="600" required placeholder="Leaks, drain cleaning, water heater repair and replacement"></textarea>
+      <label class="label" for="st-not">What do you not do? (optional)</label>
+      <textarea id="st-not" rows="2" maxlength="400" placeholder="Commercial work, septic systems"></textarea>
+      <label class="label" for="st-towns">Which towns do you serve?</label>
+      <textarea id="st-towns" rows="2" maxlength="400" required placeholder="Your city and the towns around it"></textarea>
+      <label class="label" for="st-hours">Office hours</label>
+      <input id="st-hours" maxlength="200" required placeholder="Monday to Friday, 7am to 5pm">
+      <label class="label" for="st-reply">When do you answer after-hours requests? (optional)</label>
+      <input id="st-reply" maxlength="200" placeholder="First thing the next business morning">
+      <label class="label" for="st-emergency">What should it say in an emergency? (optional)</label>
+      <textarea id="st-emergency" rows="2" maxlength="400" placeholder="For a gas smell, leave the house and call 911. For a burst pipe, shut off the main valve and tell us."></textarea>
+      <label class="label" for="st-pricing">What can it say about prices? (optional)</label>
+      <textarea id="st-pricing" rows="2" maxlength="400" placeholder="Service calls start at $89. We give a written estimate before work."></textarea>
+      <p class="muted tiny">If you leave prices blank, it will not quote any and will pass the request to you.</p>
+      <p class="auth-error" id="start-error" role="alert"></p>
+      <div class="start-actions">
+        <button class="btn" id="start-submit" type="submit">Build my receptionist</button>
+        <a class="btn ghost" href="#/shelf">Cancel</a>
+      </div>
+    </form>
+  </section>
+
+  <dialog class="panel confirm-dialog" id="delete-dialog" aria-labelledby="delete-title">
+    <form id="delete-form" method="dialog">
+      <h2 id="delete-title">Delete your account?</h2>
+      <p>This permanently deletes your account and every assistant on your shelf. Any assistant on a website stops
+        working right away, and paid subscriptions are canceled so you won't be charged again. This can't be undone.</p>
+      <label class="label" for="delete-password">Type your password to confirm</label>
+      <input id="delete-password" type="password" autocomplete="current-password" maxlength="200" required>
+      <p class="auth-error" id="delete-error" role="alert"></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn ghost" id="delete-cancel">Keep my account</button>
+        <button type="submit" class="btn danger-fill" id="delete-confirm">Delete everything</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="panel waitlist-dialog" id="waitlist-dialog" aria-labelledby="waitlist-title">
+    <div class="waitlist-dialog-head">
+      <div>
+        <p class="eyebrow">Join the waitlist</p>
+        <h2 id="waitlist-title">Join the waitlist</h2>
+      </div>
+      <button class="icon-btn" id="waitlist-close" type="button" aria-label="Close"></button>
+    </div>
+    <p id="waitlist-copy">This connection isn't available yet. Leave your email and we'll let you know once when it launches.</p>
+    <label class="label" for="waitlist-email">Email</label>
+    <input id="waitlist-email" type="email" autocomplete="email" maxlength="254" required>
+    <p class="auth-error" id="waitlist-error" role="alert"></p>
+    <div class="waitlist-actions">
+      <button class="btn" id="waitlist-submit" type="button">Join the waitlist</button>
+      <button class="btn ghost" id="waitlist-cancel" type="button">Not now</button>
+    </div>
+  </dialog>
+
+  <div id="workshop-view" hidden>
+  <nav class="steps" aria-label="Build steps">
+    <ol id="steps"></ol>
+  </nav>
+
+  <main class="workshop">
+    <!-- Parts bin: the current step's parts -->
+    <section class="panel bin" aria-labelledby="bin-title">
+      <div class="bin-head">
+        <p class="eyebrow" id="bin-step"></p>
+        <h1 id="bin-title"></h1>
+        <p class="muted" id="bin-help"></p>
+      </div>
+      <div id="bin-parts" class="parts"></div>
+
+      <!-- Knowledge form lives outside the re-rendered area so typing never loses focus -->
+      <form id="knowledge-form" class="knowledge-form" hidden autocomplete="off">
+        <div class="chips" id="knowledge-types" role="radiogroup" aria-label="Knowledge type"></div>
+        <label for="k-label" class="label">Name it</label>
+        <input id="k-label" maxlength="60" placeholder="e.g. Store hours">
+        <label for="k-text" class="label">What should it know?</label>
+        <textarea id="k-text" rows="4" maxlength="4000"></textarea>
+        <button class="btn" type="submit">Add this info</button>
+      </form>
+      <ul id="knowledge-list" class="knowledge-list" hidden></ul>
+
+      <div class="bin-nav">
+        <button class="btn ghost" id="back-btn" type="button">Back</button>
+        <button class="btn" id="next-btn" type="button">Next</button>
+      </div>
+    </section>
+
+    <!-- Workbench: the figure -->
+    <section class="bench" aria-label="Your AI assistant">
+      <div class="mat">
+        <svg id="figure" viewBox="0 0 260 340" role="img" aria-labelledby="figure-title">
+          <title id="figure-title">Your AI assistant</title>
+        </svg>
+      </div>
+      <p class="bench-hint" id="bench-hint"></p>
+    </section>
+
+    <!-- Spec sheet: name, readiness, price, demo booth -->
+    <aside class="panel spec" aria-label="Spec sheet">
+      <div class="name-row">
+        <label for="agent-name" class="label">Assistant's name</label>
+        <div class="name-input">
+          <input id="agent-name" maxlength="40" placeholder="Give it a name">
+          <button class="icon-btn" id="dice-btn" type="button" title="Random name" aria-label="Random name"></button>
+        </div>
+      </div>
+
+      <div class="readiness">
+        <svg viewBox="0 0 44 44" class="ring" aria-hidden="true">
+          <circle cx="22" cy="22" r="18" class="ring-bg"></circle>
+          <circle cx="22" cy="22" r="18" class="ring-fg" id="ring-fg"></circle>
+        </svg>
+        <div>
+          <b id="ready-pct">0%</b>
+          <span class="muted small" id="ready-text">Choose a job to begin</span>
+        </div>
+      </div>
+
+      <div class="price">
+        <div class="price-total"><span id="price-total">$0</span><small>/month</small></div>
+        <ul id="price-lines" class="price-lines"></ul>
+        <p class="muted tiny">Monthly price shown before checkout. Optional add-ons are itemized.</p>
+      </div>
+
+      <div class="booth-card">
+        <div class="booth-card-head">
+          <b>Try it out</b>
+          <span class="pill" id="ai-pill">Checking…</span>
+        </div>
+        <p class="muted small">Try the AI each day. Practice replies are available when AI testing is limited.</p>
+        <button class="btn booth-btn" id="booth-open" type="button">Test drive</button>
+      </div>
+    </aside>
+  </main>
+  </div>
+
+  <!-- The box: final step -->
+  <!-- Put an assistant on your website -->
+  <div class="launch-overlay" id="launch-overlay" hidden>
+    <div class="panel launch" role="dialog" aria-modal="true" aria-labelledby="launch-title">
+      <div class="launch-head">
+        <h2 id="launch-title">Put it on your website</h2>
+        <button class="icon-btn" id="launch-close" type="button" aria-label="Close"></button>
+      </div>
+      <div class="launch-body" id="launch-body" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <!-- Billing for one assistant -->
+  <div class="launch-overlay" id="billing-overlay" hidden>
+    <div class="panel launch" role="dialog" aria-modal="true" aria-labelledby="billing-title">
+      <div class="launch-head">
+        <h2 id="billing-title">Billing</h2>
+        <button class="icon-btn" id="billing-close" type="button" aria-label="Close"></button>
+      </div>
+      <div class="launch-body" id="billing-body" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <div class="box-overlay" id="box-overlay" hidden>
+    <div class="box" role="dialog" aria-modal="true" aria-labelledby="box-name">
+      <div class="box-top"><span class="box-brand">Circuit11 AI</span><span class="box-age">For businesses of all sizes</span></div>
+      <div class="box-window"><svg id="box-figure" viewBox="0 0 260 340" aria-hidden="true"></svg></div>
+      <h2 id="box-name"></h2>
+      <p class="box-sub" id="box-sub"></p>
+      <ul class="box-includes" id="box-includes"></ul>
+      <div class="box-sticker"><span id="box-price"></span><small>/mo</small></div>
+      <div class="box-actions">
+        <button class="btn" id="take-home-btn" type="button">Put it on my website</button>
+        <button class="btn ghost" id="box-try-btn" type="button">Try it first</button>
+        <button class="btn ghost" id="download-btn" type="button">Save a copy</button>
+        <button class="btn ghost" id="close-box-btn" type="button">Keep editing</button>
+        <a class="btn ghost" href="#/shelf">Back to my shelf</a>
+      </div>
+      <p class="muted tiny" id="box-note">Your assistant is saved on your shelf. Putting it on your website is free for up to 50 customer messages a month.</p>
+    </div>
+  </div>
+
+  <!-- Setup helper: workshop AI assistant -->
+  <aside class="drawer" id="tech" hidden aria-labelledby="tech-title">
+    <div class="drawer-head">
+      <span class="tech-avatar" aria-hidden="true"></span>
+      <div>
+        <b id="tech-title">Setup helper</b>
+        <span class="muted small" id="tech-sub">Helps you choose the right setup</span>
+      </div>
+      <button class="icon-btn" id="tech-close" type="button" aria-label="Close the setup helper"></button>
+    </div>
+    <div class="drawer-log" id="tech-log" aria-live="polite"></div>
+    <div class="chips starter" id="tech-starters"></div>
+    <form class="drawer-form" id="tech-form" autocomplete="off">
+      <input id="tech-input" maxlength="1000" placeholder="Tell us about your business…" aria-label="Message the setup helper">
+      <button class="btn small" type="submit">Send</button>
+    </form>
+  </aside>
+
+  <!-- The Demo Booth: try the agent before buying -->
+  <div class="booth" id="booth" hidden role="dialog" aria-modal="true" aria-labelledby="booth-title">
+    <div class="booth-bar">
+      <div>
+        <span class="eyebrow light">Test drive</span>
+        <b id="booth-title">Your AI assistant</b>
+      </div>
+      <span class="pill" id="booth-pill"></span>
+      <div class="booth-actions">
+        <button class="btn ghost on-dark" id="booth-close" type="button">Back to editing</button>
+        <button class="btn" id="booth-box" type="button">Review</button>
+      </div>
+    </div>
+    <div class="booth-stage">
+      <div class="spotlight"><svg id="booth-figure" viewBox="0 0 260 340" aria-hidden="true"></svg></div>
+      <div class="booth-chat">
+        <div class="booth-history">
+          <div class="booth-log" id="booth-log" aria-live="polite"></div>
+        </div>
+        <div class="booth-turn-count" id="booth-turn-count" aria-live="polite">AI test replies are subject to a daily account limit. Practice replies remain available.</div>
+        <div class="samples">
+          <span class="samples-label">Try asking</span>
+          <div class="chips" id="booth-samples"></div>
+        </div>
+        <form class="booth-form" id="booth-form" autocomplete="off">
+          <input id="booth-input" maxlength="1000" placeholder="Talk to it like a customer would…" aria-label="Message your AI assistant">
+          <button class="btn" type="submit">Send</button>
+        </form>
+      </div>
+    </div>
+    <div class="parts-in-use" aria-label="Parts your assistant used">
+      <span class="parts-in-use-label">Parts in use <small>light up when your assistant uses them</small></span>
+      <div class="part-tiles" id="part-tiles"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

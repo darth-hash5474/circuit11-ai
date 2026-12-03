@@ -2,7 +2,9 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    DATA_DIR=/data
+    DESKFLYAI_DATA_DIR=/data \
+    DESKFLYAI_SECURE_COOKIES=1 \
+    DESKFLYAI_ENABLE_LIVE_BILLING=0
 
 WORKDIR /app
 
@@ -12,10 +14,11 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && mkdir /data \
     && chown app:app /data
 
-COPY --chown=app:app receptionist ./receptionist
+COPY --chown=app:app shelf ./shelf
+COPY --chown=app:app web ./web
 
 USER app
 EXPOSE 8080
 
-# --no-access-log: the sign-in link carries a token in its query string.
-CMD ["uvicorn", "receptionist.app:make_app", "--factory", "--host", "::", "--port", "8080", "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# --no-access-log: the app writes its own access log without query strings (they can carry tokens).
+CMD ["uvicorn", "web.main:app", "--host", "::", "--port", "8080", "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "*"]

@@ -7,15 +7,42 @@ primary_region = "dfw"
 
 [env]
   PORT = "8080"
-  DATA_DIR = "/data"
-  # Where it is reached: https://tools.circuit11.com/receptionist
-  BASE_PATH = "/receptionist"
-  PUBLIC_URL = "https://tools.circuit11.com"
-  ALLOWED_HOSTS = "tools.circuit11.com,deskflyai.fly.dev"
-  # Secrets (fly secrets set): ANTHROPIC_API_KEY, RESEND_API_KEY, FROM_EMAIL, SSO_SECRET, OPERATOR_EMAIL.
-  CLAUDE_MODEL = "claude-haiku-5-5"
-  DAILY_MODEL_CALLS = "2000"
-  DAILY_CHATS_PER_BUSINESS = "300"
+  DESKFLYAI_DATA_DIR = "/data"
+  DESKFLYAI_SECURE_COOKIES = "1"
+  DESKFLYAI_ENABLE_LIVE_BILLING = "1"
+  DESKFLYAI_PUBLIC_URL = "https://ai.circuit11.com"
+  # Resend sender; the ai.circuit11.com domain must be verified in Resend (SPF/DKIM records).
+  DESKFLYAI_FROM_EMAIL = "contact@circuit11.com"
+  # Ask new accounts to confirm their email. Needs Resend working (above); without it this switch does nothing.
+  DESKFLYAI_EMAIL_VERIFICATION = "1"
+  # Operator powers need an authenticator code on top of the password.
+  DESKFLYAI_REQUIRE_OPERATOR_MFA = "1"
+  DESKFLYAI_MFA_WINDOW_S = "14400"
+  # Models and per-invocation limits.
+  # Claude only. Secret: fly secrets set ANTHROPIC_API_KEY=...  Optional: AGENT_MODEL=... (one model for everything), or
+  # MODEL_PREMIUM / MODEL_CHEAP. Defaults: claude-sonnet-5-5 for chats and test drives, claude-haiku-5-5 for small tasks.
+  MAX_STEPS = "8"
+  DESKFLYAI_TOKEN_BUDGET = "20000"
+  DESKFLYAI_EXECUTION_TIMEOUT_SECONDS = "60"
+  # Daily AI spend caps (USD).
+  DESKFLYAI_DAILY_BUDGET_USD = "3.00"
+  DESKFLYAI_USER_DAILY_BUDGET_USD = "3.00"
+  DESKFLYAI_REQUEST_RESERVE_USD = "0.25"
+  # Assistants that are never charged or blocked by anyone else's usage. Exact match only, comma separated:
+  # an agent id (stable, never reused) or a site key (pk_..., changes if you rotate it, which ends the exemption).
+  # A copied or rebuilt agent gets a new id and key, so it is NOT exempt until you add it here.
+  DESKFLYAI_EXEMPT_AGENTS = "pk_5ki0g4Yz2JNAEyT-a_1Fe5EC"
+  # Own daily spend ceiling for each exempt assistant, separate from the shared budget.
+  DESKFLYAI_EXEMPT_DAILY_USD = "5.00"
+  DESKFLYAI_ASSISTANT_DAILY_USD_FREE = "0.25"
+  DESKFLYAI_ASSISTANT_DAILY_USD_PAID = "2.00"
+  # Evals, managed plan and billing defaults.
+  DESKFLYAI_EVAL_PASS_THRESHOLD = "0.9"
+  # Managed (custom) plan, "starting at" $199 a month. Flip DESKFLYAI_MANAGED_ENABLED to "1" to open managed checkout, "0" to close it.
+  DESKFLYAI_MANAGED_ENABLED = "0"
+  DESKFLYAI_MANAGED_MONTHLY_USD = "199"
+  DESKFLYAI_MANAGED_MONTHLY_CREDITS = "2000"
+  DESKFLYAI_BILLING_GRACE_DAYS = "7"
 
 [http_service]
   internal_port = 8080
@@ -35,8 +62,9 @@ primary_region = "dfw"
 [[mounts]]
   source = "deskflyai_data"
   destination = "/data"
+  # Fly takes a daily snapshot of this disk; keep two weeks of them (see README "Backups").
   snapshot_retention = 14
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "256mb"
+  memory = "512mb"
