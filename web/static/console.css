@@ -1,10 +1,10 @@
 /* Team console: same tokens as the workshop (app.css) and Circuit11, calmer layout for daily work. */
 :root {
   color-scheme: dark;
-  --bg: #06140e; --surface: #0d2f20; --surface-2: #11382a; --ink: #eaf6ee; --muted: #a9c9b6;
-  --line: #1d4a33; --line-strong: #2f7a52; --accent: #e6b34a; --accent-ink: #1a1204; --accent-deep: #f2c565;
-  --signal: #FBBF24; --sky: #7ee0a6; --link: #7ee0a6;
-  --blue: #e6b34a; --ok: #5ee38f; --warn: #f2c14e; --bad: #ff7b72; --bad-solid: #c9342b;
+  --bg: #07090d; --surface: #0f131a; --surface-2: #151b24; --ink: #eaeff5; --muted: #a8b4c4;
+  --line: #1a212c; --line-strong: #2a3441; --accent: #ff5a47; --accent-ink: #1a0604; --accent-deep: #ff8a73;
+  --signal: #FBBF24; --sky: #5ee7f5; --link: #5ee7f5;
+  --blue: #ff5a47; --ok: #5ee38f; --warn: #f2c14e; --bad: #ff7b72; --bad-solid: #c9342b;
   --grid: transparent;
   --shadow: 0 4px 22px -6px rgba(0, 0, 0, .5);
   --radius: 14px;
@@ -51,7 +51,7 @@ h3 { font-size: 15px; margin: 14px 0 6px; }
 .ticket .tsum { margin: 8px 0; }
 .ticket .tools input { width: 130px; }
 .ticket .tools select { width: auto; }
-.ticket .due { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted, #a9c9b6); }
+.ticket .due { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted, #a8b4c4); }
 .ticket .due.late { color: #d97706; font-weight: 600; }
 .stat b { display: block; font-size: 26px; letter-spacing: -.03em; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -65,7 +65,7 @@ h3 { font-size: 15px; margin: 14px 0 6px; }
 .c-btn.danger { border-color: var(--bad); color: var(--bad); }
 .c-btn.ghost { background: transparent; }
 .c-btn.small { padding: 4px 10px; font-size: 13px; }
-.c-btn.on { background: var(--blue); border-color: var(--blue); color: #1a1204; }
+.c-btn.on { background: var(--blue); border-color: var(--blue); color: #1a0604; }
 .c-btn:disabled { opacity: .55; cursor: not-allowed; }
 
 label.f { display: block; margin: 0 0 12px; }
@@ -129,7 +129,7 @@ a.conv:hover .preview { color: var(--ink); }
 }
 
 .perf { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0 14px; }
-.perf th, .perf td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line, #1d4a33); }
+.perf th, .perf td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line, #1a212c); }
 .perf th:first-child, .perf td:first-child { text-align: left; }
 .perf-agent textarea { flex: 1 1 280px; min-height: 52px; }
 @media (max-width: 640px) { .perf { display: block; overflow-x: auto; } }
