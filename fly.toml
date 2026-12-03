@@ -9,7 +9,7 @@ primary_region = "dfw"
   PORT = "8080"
   DESKFLYAI_DATA_DIR = "/data"
   DESKFLYAI_SECURE_COOKIES = "1"
-  DESKFLYAI_ENABLE_LIVE_BILLING = "1"
+  DESKFLYAI_ENABLE_LIVE_BILLING = "0"
   DESKFLYAI_PUBLIC_URL = "https://ai.circuit11.com"
   # Resend sender; the ai.circuit11.com domain must be verified in Resend (SPF/DKIM records).
   DESKFLYAI_FROM_EMAIL = "contact@circuit11.com"
