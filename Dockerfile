@@ -21,4 +21,4 @@ USER app
 EXPOSE 8080
 
 # --no-access-log: the app writes its own access log without query strings (they can carry tokens).
-CMD ["uvicorn", "web.main:app", "--host", "::", "--port", "8080", "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "*"]
+CMD ["python", "-m", "web.serve"]
