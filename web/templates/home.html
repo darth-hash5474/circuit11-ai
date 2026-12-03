@@ -11,7 +11,11 @@
   <meta property="og:title" content="Circuit11 AI | Website assistant for small businesses">
   <meta property="og:description" content="Answers customer questions from your own information and emails you the job details. Always says it is an AI. Free to try.">
   {% if site %}<meta property="og:url" content="{{ site }}/">{% endif %}
-  <meta name="twitter:card" content="summary">
+  {% if site %}<meta property="og:image" content="{{ site }}/static/og-circuit11-ai.png">
+  <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Circuit11 AI: an automated receptionist that works after hours.">
+  <meta name="twitter:image" content="{{ site }}/static/og-circuit11-ai.png">{% endif %}
+  <meta name="twitter:card" content="{% if site %}summary_large_image{% else %}summary{% endif %}">
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <link rel="preload" href="/static/fonts/rajdhani-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/home.css">
