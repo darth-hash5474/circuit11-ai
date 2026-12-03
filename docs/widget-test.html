@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Widget test page | Circuit11 AI</title>
+  <style>
+    body { margin: 0; font: 16px/1.6 system-ui, sans-serif; color: #1c2430; background: #f4f6f9; }
+    header { background: #fff; border-bottom: 1px solid #dde3ea; padding: 14px 24px; font-weight: 700; }
+    main { max-width: 720px; margin: 0 auto; padding: 40px 24px 120px; }
+    h1 { margin: 0 0 8px; font-size: 32px; line-height: 1.15; }
+    .card { background: #fff; border: 1px solid #dde3ea; border-radius: 8px; padding: 20px 24px; margin: 24px 0; }
+    ol { padding-left: 1.2em; } li { margin: 6px 0; }
+    code { background: #eef1f5; padding: 1px 5px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <header>Test page: a stand-in for a customer's website</header>
+  <main>
+    <h1>Widget test page</h1>
+    <p>This page stands in for a business's website. The chat bubble should appear at the bottom right, loaded from
+       <code>deskflyaiapp.fly.dev</code>.</p>
+    <div class="card">
+      <b>Things to try</b>
+      <ol>
+        <li>Ask a normal question about the business: hours, services, the areas it serves.</li>
+        <li>Ask for a price you did not give it. It should say it is not sure and offer to pass the request on.</li>
+        <li>Say you want to talk to a person, and use <b>Leave a message</b>. Check that the email arrives.</li>
+        <li>Ask whether you are talking to a person. It should say it is an AI.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <b>If you opened this file straight from your computer, it will not work.</b> The assistant only answers pages on its
+      <b>allowed websites</b> list, and a <code>file://</code> page is always refused. Instead:
+      <ol>
+        <li>In the folder with this file, run <code>python3 -m http.server 8000</code>.</li>
+        <li>Open <code>http://localhost:8000/widget-test.html</code>.</li>
+        <li>In the app, open the assistant's website settings and add <code>http://localhost:8000</code> to the allowed websites.</li>
+      </ol>
+      Or paste the snippet into your real website and add that site's address to the list.
+      If the bubble is still missing, open the browser console (F12) and look for errors.
+    </div>
+  </main>
+
+  <script src="https://deskflyaiapp.fly.dev/static/widget.js" data-deskflyai-key="pk_4MOBjhmR9Yu-zgryK-xVjVtd" async></script>
+</body>
+</html>
